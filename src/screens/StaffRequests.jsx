@@ -45,7 +45,7 @@ export default function StaffRequests({ app, onChanged }) {
     const { error } = await app.supabase.rpc("decide_request", { p_id: r.id, p_approve: approve, p_note: notes[r.id] || null });
     setBusy("");
     if (error) { app.fail("บันทึกไม่สำเร็จ", { message: errText(error) }); return; }
-    app.flash(approve ? (r.kind === "leave" ? "อนุมัติแล้ว — ตารางกะเปลี่ยนเป็นวันลาเรียบร้อย" : "อนุมัติแล้ว — สลับในตารางกะ (และเพจที่ดูแล) ให้ทั้งสองคนแล้ว") : "บันทึกว่าไม่อนุมัติแล้ว");
+    app.flash(approve ? (r.kind === "leave" ? "อนุมัติแล้ว — ตารางวันหยุดเปลี่ยนเป็นวันลาเรียบร้อย" : "อนุมัติแล้ว — สลับในตารางกะ (และเพจที่ดูแล) ให้ทั้งสองคนแล้ว") : "บันทึกว่าไม่อนุมัติแล้ว");
     await load(); onChanged?.();
   };
   const name = (id) => (empBy[id] ? `${empBy[id].nickname} (${empBy[id].emp_code})` : "?");
@@ -57,7 +57,7 @@ export default function StaffRequests({ app, onChanged }) {
 
   return (
     <section>
-      <PageHead title="คำขอพนักงาน" sub="คำขอลาและสลับวันหยุดจากบัญชีพนักงาน · อนุมัติแล้วระบบแก้ตารางกะให้เอง และเก็บประวัติก่อน/หลังไว้" />
+      <PageHead title="คำขอพนักงาน" sub="คำขอลาและสลับวันหยุดจากบัญชีพนักงาน · อนุมัติแล้วระบบแก้ตารางวันหยุดให้เอง และเก็บประวัติก่อน/หลังไว้" />
       <div className="org-tabs">
         <button className={"org-tab" + (view === "pending" ? " active" : "")} onClick={() => setView("pending")}>รออนุมัติ</button>
         <button className={"org-tab" + (view === "done" ? " active" : "")} onClick={() => setView("done")}>ประวัติ</button>
@@ -78,7 +78,7 @@ export default function StaffRequests({ app, onChanged }) {
               {r.status === "pending" && (
                 <>
                   <div className="req-now small">
-                    ตอนนี้ในตารางกะ: {r.kind === "leave"
+                    ตอนนี้ในตารางวันหยุด: {r.kind === "leave"
                       ? Array.from({ length: Math.min(31, (new Date(r.date_to) - new Date(r.date_from)) / 864e5 + 1) }, (_, i) => { const d = new Date(new Date(r.date_from).getTime() + i * 864e5).toISOString().slice(0, 10); return `${fmtShort(d)} ${cell(r.employee_id, d)}`; }).join(" · ")
                       : [...new Set([r.date_from, r.swap_date])].map((d, i) => <span key={d}>{i ? " · " : ""}{fmtShort(d)}: {empBy[r.employee_id]?.nickname} {cell(r.employee_id, d)} ⇄ {empBy[r.swap_with]?.nickname} {cell(r.swap_with, d)}</span>)}
                   </div>
@@ -88,7 +88,7 @@ export default function StaffRequests({ app, onChanged }) {
                       <button className="btn-primary" disabled={busy === r.id || (r.kind !== "leave" && r.partner_status !== "accepted")} title={r.kind !== "leave" && r.partner_status !== "accepted" ? "รอเพื่อนที่ถูกขอสลับกดตกลงก่อน" : ""} onClick={() => decide(r, true)}><Check size={14} /> อนุมัติ</button>
                       <button className="btn-ghost" disabled={busy === r.id} onClick={() => decide(r, false)}><X size={14} /> ไม่อนุมัติ</button>
                     </div>
-                  ) : <div className="muted small">ต้องมีสิทธิ์จัดกะจึงอนุมัติได้</div>}
+                  ) : <div className="muted small">ต้องมีสิทธิ์จัดตารางวันหยุดจึงอนุมัติได้</div>}
                   {can && r.kind !== "leave" && r.partner_status !== "accepted" && <div className="muted small">อนุมัติได้หลังจาก {empBy[r.swap_with]?.nickname || "เพื่อน"} กดตกลง{r.partner_status === "declined" ? " (ตอนนี้ปฏิเสธอยู่ — ไม่อนุมัติได้เลย)" : ""}</div>}
                 </>
               )}

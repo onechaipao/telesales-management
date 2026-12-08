@@ -12,7 +12,7 @@ function EmployeeModal({ app, row, onClose }) {
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setV({ ...v, [k]: e.target.value });
   const submit = async () => {
-    if (!v.emp_code.trim()) { setErr("กรุณากรอกรหัสพนักงาน (ใช้รหัสเดียวกับใน BC เช่น SCM_0001)"); return; }
+    if (!v.emp_code.trim()) { setErr("กรุณากรอกรหัสพนักงาน (ใช้รหัสเดียวกับในชีต Runrat เช่น ATLS_0001)"); return; }
     setBusy(true);
     const out = {
       emp_code: v.emp_code.trim(), first_name: v.first_name.trim(), last_name: v.last_name.trim(), nickname: v.nickname.trim(),
@@ -27,13 +27,13 @@ function EmployeeModal({ app, row, onClose }) {
   return (
     <Modal title={row ? "แก้ไขพนักงาน" : "เพิ่มพนักงาน"} onClose={onClose}>
       <div className="form-grid">
-        <Field label="รหัสพนักงาน (ตรงกับ BC)"><input value={v.emp_code} onChange={set("emp_code")} placeholder="SCM_0005" /></Field>
+        <Field label="รหัสพนักงาน (ตรงกับ BC)"><input value={v.emp_code} onChange={set("emp_code")} placeholder="ATLS_0001" /></Field>
         <Field label="ชื่อเล่น"><input value={v.nickname} onChange={set("nickname")} /></Field>
         <Field label="ชื่อ"><input value={v.first_name} onChange={set("first_name")} /></Field>
         <Field label="นามสกุล"><input value={v.last_name} onChange={set("last_name")} /></Field>
         <Field label="ทีม"><select value={v.team || ""} onChange={set("team")}><option value="">— ไม่ระบุ —</option>{teams.map((t) => <option key={t.code} value={t.code}>{t.name}</option>)}</select></Field>
         <Field label="สถานะ"><select value={v.status} onChange={set("status")}>{statuses.map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}</select></Field>
-        <Field label="กะประจำ (ใช้เติมตารางกะอัตโนมัติ)"><select value={v.default_shift || ""} onChange={set("default_shift")}><option value="">— ไม่มี —</option>{shifts.filter((s) => s.active).map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></Field>
+        <Field label="วันทำงานเริ่มต้น (ใช้เติมตารางวันหยุดอัตโนมัติ)"><select value={v.default_shift || ""} onChange={set("default_shift")}><option value="">— ไม่มี —</option>{shifts.filter((s) => s.active).map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></Field>
         <Field label="เบอร์โทร"><input value={v.phone || ""} onChange={set("phone")} /></Field>
         <Field label="วันที่เริ่มงาน"><input type="date" value={v.start_date || ""} onChange={set("start_date")} /></Field>
         <Field label="วันที่ลาออก/พ้นสภาพ"><input type="date" value={v.end_date || ""} onChange={set("end_date")} /></Field>
@@ -69,7 +69,7 @@ export default function Employees({ app }) {
   ), [employees, team, st, q, statuses]);
 
   const del = async (e) => {
-    if (!window.confirm(`ลบ ${e.nickname || e.first_name} (${e.emp_code})?\n\nตารางกะและการจัดเพจของคนนี้จะถูกลบด้วย ส่วนยอดขายที่นำเข้าจะยังอยู่ (แต่ไม่ผูกกับใคร)\nถ้าพนักงานลาออก แนะนำให้เปลี่ยนสถานะเป็น "ลาออก" แทนการลบ`)) return;
+    if (!window.confirm(`ลบ ${e.nickname || e.first_name} (${e.emp_code})?\n\nตารางวันหยุดของคนนี้จะถูกลบด้วย ส่วนยอดขายที่นำเข้าจะยังอยู่ (แต่ไม่ผูกกับใคร)\nถ้าพนักงานลาออก แนะนำให้เปลี่ยนสถานะเป็น "ลาออก" แทนการลบ`)) return;
     const { error } = await app.supabase.from("employees").delete().eq("id", e.id);
     if (error) { app.fail("ลบไม่สำเร็จ", error); return; }
     await app.reload("employees"); app.flash("ลบแล้ว");
@@ -84,7 +84,7 @@ export default function Employees({ app }) {
     await app.reload("employees"); setSel(new Set()); app.flash(`แก้ไขพนักงาน ${selIds.length} คนแล้ว`); return null;
   };
   const bulkDelete = async () => {
-    if (!window.confirm(`ลบพนักงาน ${selIds.length} คน?\n\nตารางกะและการจัดเพจของคนเหล่านี้จะถูกลบด้วย ถ้าลาออก แนะนำให้เปลี่ยนสถานะแทน`)) return;
+    if (!window.confirm(`ลบพนักงาน ${selIds.length} คน?\n\nตารางวันหยุดของคนเหล่านี้จะถูกลบด้วย ถ้าลาออก แนะนำให้เปลี่ยนสถานะแทน`)) return;
     for (const part of chunk(selIds, 200)) {
       const { error } = await app.supabase.from("employees").delete().in("id", part);
       if (error) { app.fail("ลบไม่สำเร็จ", error); break; }
@@ -95,7 +95,7 @@ export default function Employees({ app }) {
     name: "พนักงาน", widths: [14, 16, 16, 10, 8, 12, 10, 14, 14, 14, 20],
     aoa: [EMPLOYEE_HEADERS, ...list.map((e) => [e.emp_code, e.first_name, e.last_name, e.nickname, e.team || "", e.status, e.default_shift || "", e.start_date || "", e.end_date || "", e.phone || "", e.note || ""])],
   }]);
-  const template = () => downloadXlsx("เทมเพลตนำเข้าพนักงาน.xlsx", [{ name: "พนักงาน", widths: [14, 16, 16, 10, 8, 12, 10, 14, 14, 14, 20], aoa: [EMPLOYEE_HEADERS, ["SCM_0005", "ตัวอย่าง", "นามสกุล", "มายด์", teams[0]?.code || "", "ทำงานอยู่", shifts[0]?.code || "", "2026-11-09", "", "", ""]] }]);
+  const template = () => downloadXlsx("เทมเพลตนำเข้าพนักงาน.xlsx", [{ name: "พนักงาน", widths: [14, 16, 16, 10, 8, 12, 10, 14, 14, 14, 20], aoa: [EMPLOYEE_HEADERS, ["ATLS_0001", "ตัวอย่าง", "นามสกุล", "มายด์", teams[0]?.code || "", "ทำงานอยู่", shifts[0]?.code || "", "2026-11-09", "", "", ""]] }]);
   const importFile = async (file) => {
     try {
       const aoa = sheetAoa(await readWorkbook(file));
@@ -107,7 +107,7 @@ export default function Employees({ app }) {
         lists: {
           team: { label: "ทีม", hasCode: true, create: [["team", "เพิ่มเป็นทีมใหม่"]], options: teams.map((t) => ({ value: t.code, label: t.name })) },
           status: { label: "สถานะ", hasCode: false, create: [["status", "เพิ่มเป็นสถานะใหม่"]], options: statuses.map((x) => ({ value: x.name })) },
-          shift: { label: "กะประจำ", hasCode: true, create: [["shift", "เพิ่มเป็นกะใหม่"]], options: shifts.map((x) => ({ value: x.code, label: x.name })) },
+          shift: { label: "วันทำงานเริ่มต้น", hasCode: true, create: [["shift", "เพิ่มเป็นกะใหม่"]], options: shifts.map((x) => ({ value: x.code, label: x.name })) },
         },
         onConfirm: async (dec) => {
           const r = await applyDecisions(app.supabase, dec);
@@ -133,7 +133,7 @@ export default function Employees({ app }) {
         ...(errors.length ? [{ label: "แถวที่ข้าม", value: errors.length, tone: "bad" }] : []),
       ],
       hint: "จับคู่ด้วยรหัสพนักงาน: รหัสที่มีอยู่แล้วจะถูกอัปเดตตามไฟล์",
-      columns: [{ key: "x", label: "" }, { key: "emp_code", label: "รหัส" }, { key: "nickname", label: "ชื่อเล่น" }, { key: "name", label: "ชื่อ-นามสกุล" }, { key: "team", label: "ทีม" }, { key: "status", label: "สถานะ" }, { key: "default_shift", label: "กะประจำ" }, { key: "start_date", label: "เริ่มงาน" }],
+      columns: [{ key: "x", label: "" }, { key: "emp_code", label: "รหัส" }, { key: "nickname", label: "ชื่อเล่น" }, { key: "name", label: "ชื่อ-นามสกุล" }, { key: "team", label: "ทีม" }, { key: "status", label: "สถานะ" }, { key: "default_shift", label: "วันทำงานเริ่มต้น" }, { key: "start_date", label: "เริ่มงาน" }],
       rows: rows.map((r) => ({ ...r, x: have.has(r.emp_code) ? "อัปเดต" : "ใหม่", name: `${r.first_name} ${r.last_name}`.trim(), status: r.status || "ทำงานอยู่" })),
       errors,
       okLabel: `ยืนยันนำเข้า ${rows.length} คน`,
@@ -149,7 +149,7 @@ export default function Employees({ app }) {
 
   return (
     <section>
-      <PageHead title="พนักงาน (แอดมิน)" sub="รหัสพนักงานต้องตรงกับรหัสในไฟล์ BC export เพื่อให้ยอดขายผูกกับคนได้อัตโนมัติ">
+      <PageHead title="พนักงาน Telesale" sub="รหัสพนักงานต้องตรงกับรหัสในชีต Runrat และไฟล์ BC export เพื่อให้ยอดขายผูกกับคนได้อัตโนมัติ">
         <button className="btn-secondary" onClick={exportXlsx}><Download size={15} /> ส่งออก Excel</button>
         {can && <><button className="btn-ghost" onClick={template}>เทมเพลต</button><FileButton label="นำเข้า Excel" icon={Upload} accept=".xlsx,.xls,.csv" onFile={importFile} />
           <button className="btn-primary" onClick={() => setEdit("new")}><Plus size={15} /> เพิ่มพนักงาน</button></>}
@@ -170,7 +170,7 @@ export default function Employees({ app }) {
         {list.length ? (
           <div className="preview-scroll">
             <SortTable className="tbl">
-              <thead><tr>{can && <th className="check-col"><input type="checkbox" aria-label="เลือกทั้งหมด" checked={allSel} onChange={() => setSel(allSel ? new Set() : new Set(list.map((e) => e.id)))} /></th>}<th>รหัส</th><th>ชื่อเล่น</th><th>ชื่อ-นามสกุล</th><th>ทีม</th><th>สถานะ</th><th>กะประจำ</th><th>เริ่มงาน</th><th></th></tr></thead>
+              <thead><tr>{can && <th className="check-col"><input type="checkbox" aria-label="เลือกทั้งหมด" checked={allSel} onChange={() => setSel(allSel ? new Set() : new Set(list.map((e) => e.id)))} /></th>}<th>รหัส</th><th>ชื่อเล่น</th><th>ชื่อ-นามสกุล</th><th>ทีม</th><th>สถานะ</th><th>วันทำงาน</th><th>เริ่มงาน</th><th></th></tr></thead>
               <tbody>
                 {list.map((e) => (
                   <tr key={e.id} className={sel.has(e.id) ? "selected" : ""}>
@@ -195,7 +195,7 @@ export default function Employees({ app }) {
       {bulk && <BulkEditModal title="แก้ไขพนักงานหลายคน" count={selIds.length} onClose={() => setBulk(false)} onApply={bulkApply} fields={[
         { key: "team", label: "ทีม", options: [...teams.map((t) => ({ value: t.code, label: t.name })), { value: "__null", label: "(ไม่ระบุทีม)" }] },
         { key: "status", label: "สถานะ", options: statuses.map((s) => ({ value: s.name, label: s.name })) },
-        { key: "default_shift", label: "กะประจำ", options: [...shifts.filter((s) => s.active).map((s) => ({ value: s.code, label: `${s.code} · ${s.name}` })), { value: "__null", label: "(ไม่มีกะประจำ)" }] },
+        { key: "default_shift", label: "วันทำงานเริ่มต้น", options: [...shifts.filter((s) => s.active).map((s) => ({ value: s.code, label: `${s.code} · ${s.name}` })), { value: "__null", label: "(ไม่มีกะประจำ)" }] },
       ]} />}
       {preview && <ImportPreviewModal p={preview} onClose={() => setPreview(null)} />}
       {ask && <NewItemsModal {...ask} suggestFn={suggest} onClose={() => setAsk(null)} />}

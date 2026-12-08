@@ -40,7 +40,7 @@ const CONFIG = {
   },
   teams: {
     title: "ทีม", table: "teams", pk: "code", perm: "manageEmployees", reloadKey: "teams",
-    hint: "รหัสทีมเริ่มต้นตั้งตามรหัสพนักงานใน BC (A_ / B_ / SCM_) เปลี่ยนชื่อได้ตามจริง",
+    hint: "รหัสทีมตั้งตามตัวอักษรแรกของรหัสพนักงาน (ATLS_ = A, BTLS_ = B, CTLS_ = C) เปลี่ยนชื่อได้ตามจริง",
     fields: [
       { k: "code", label: "รหัสทีม", type: "text", required: true },
       { k: "name", label: "ชื่อทีม", type: "text", required: true },
@@ -62,7 +62,7 @@ const CONFIG = {
   },
   statuses: {
     title: "สถานะพนักงาน", table: "employee_statuses", pk: "name", perm: "manageEmployees", reloadKey: "statuses",
-    hint: "สถานะที่ \"นับเป็นพนักงานปัจจุบัน\" จะแสดงในตารางกะและการจัดเพจ ส่วนสถานะอื่น (เช่น ลาออก) จะถูกซ่อน แต่ประวัติยังอยู่ครบ",
+    hint: "สถานะที่ \"นับเป็นพนักงานปัจจุบัน\" จะแสดงในตารางวันหยุดและภาพรวมผลงาน ส่วนสถานะอื่น (เช่น ลาออก) จะถูกซ่อน แต่ประวัติยังอยู่ครบ",
     fields: [
       { k: "name", label: "ชื่อสถานะ", type: "text", required: true },
       { k: "color", label: "สี", type: "color" },
@@ -222,7 +222,7 @@ export default function MasterData({ app }) {
       <PageHead title="ตั้งค่า วันหยุด / วันลา / ทีม / สถานะ" sub="ทุกรายการเพิ่ม ลบ แก้ไขได้เอง ไม่ต้องแก้โค้ด" />
       <div className="org-tabs">
         <button className={"org-tab" + (view === "rules" ? " active" : "")} onClick={() => setView("rules")}>กติกาวันหยุด</button>
-        {Object.entries(CONFIG).filter(([k]) => k !== "shifts").map(([k, c]) => (
+        {Object.entries(CONFIG).filter(([k]) => !["shifts", "reasons"].includes(k)).map(([k, c]) => (
           <button key={k} className={"org-tab" + (view === k ? " active" : "")} onClick={() => setView(k)}>{c.title}</button>
         ))}
       </div>

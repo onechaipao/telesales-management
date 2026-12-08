@@ -60,7 +60,7 @@ function PlanEditor({ app, plan, onClose, onSaved }) {
   return (
     <Modal title={plan ? `แก้ไขแผน — ${plan.name}` : "สร้างแผนค่าคอม"} wide onClose={onClose}>
       <div className="form-grid">
-        <Field label="ชื่อแผน"><input aria-label="plan name" value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} placeholder="เช่น ค่าคอมแอดมิน 2569" /></Field>
+        <Field label="ชื่อแผน"><input aria-label="plan name" value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} placeholder="เช่น ค่าคอม Telesale 2569" /></Field>
         <Field label="รูปแบบ"><Seg value={v.kind} onChange={(k) => setV({ ...v, kind: k })} options={[{ value: "tiered", label: "ขั้นบันได" }, { value: "flat", label: "คงที่ (%)" }]} /></Field>
       </div>
       {v.kind === "flat" ? (
@@ -195,7 +195,7 @@ function Estimate({ app }) {
       <div className="aa-conds">
         <label>เดือน <input type="month" aria-label="commission month" value={month} onChange={(e) => setMonth(e.target.value)} /></label>
         <label>ทีม <select value={team} onChange={(e) => setTeam(e.target.value)}><option value="">ทุกทีม</option>{app.m.teams.map((t) => <option key={t.code} value={t.code}>{t.name}</option>)}</select></label>
-        {rows?.[0]?.data_to && <span className="muted small">ยอดขายถึง {fmtDate(rows[0].data_to)} · คาดการณ์ = ยอดเฉลี่ยต่อวันที่ขายได้ × กะที่เหลือในตารางกะถึงสิ้นเดือน</span>}
+        {rows?.[0]?.data_to && <span className="muted small">ยอดขายถึง {fmtDate(rows[0].data_to)} · คาดการณ์ = ยอดเฉลี่ยต่อวันที่ขายได้ × วันทำงานที่เหลือในตารางวันหยุดถึงสิ้นเดือน</span>}
       </div>
       <div className="dash-tiles">
         <div className="dash-tile"><div className="dash-tile-k">ค่าคอมถึงวันนี้ (รวม)</div><div className="dash-tile-v">{money(tot.c)}</div></div>

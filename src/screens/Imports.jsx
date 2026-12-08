@@ -152,11 +152,11 @@ export default function Imports({ app }) {
       <PageHead title="นำเข้าข้อมูล" sub="ดึงผลงานรายวันจากชีต Runrat และนำเข้าไฟล์ BC · ดึงซ้ำได้ ระบบอัปเดตตามวันที่และพนักงาน ไม่ซ้ำซ้อน" />
       <RunratImport app={app} onImported={() => { refresh(); setFlagKey((k) => k + 1); }} />
       <FlagReview app={app} refreshKey={flagKey} />
-      {!can && <div className="banner-warn">คุณดูได้อย่างเดียว — การนำเข้าต้องมีสิทธิ์ "นำเข้ายอดขายและลีด"</div>}
+      {!can && <div className="banner-warn">คุณดูได้อย่างเดียว — การนำเข้าต้องมีสิทธิ์ "นำเข้าข้อมูล (Runrat / BC)"</div>}
       <div>
         <div className="card">
-          <h4><FileSpreadsheet size={16} style={{ verticalAlign: -3 }} /> ไฟล์ BC export (ยอดขายรายคน × รายเพจ)</h4>
-          <p className="muted small">ไฟล์ .csv หรือ .xlsx ที่มีคอลัมน์ <code>Dim Salesperson Name</code>, <code>Shop Name</code> และคอลัมน์วันที่ (เช่น 01/11/2026 หรือคู่ "01/11/2026 ยอดขาย" + "01/11/2026 ออเดอร์") — รหัสหน้าชื่อ (SCM_0001/…) ใช้ผูกกับพนักงาน</p>
+          <h4><FileSpreadsheet size={16} style={{ verticalAlign: -3 }} /> ไฟล์ BC export (ใช้กระทบยอดขายกับระบบออเดอร์)</h4>
+          <p className="muted small">ไฟล์ .csv หรือ .xlsx ที่มีคอลัมน์ <code>Dim Salesperson Name</code>, <code>Shop Name</code> และคอลัมน์วันที่ (เช่น 01/11/2026 หรือคู่ "01/11/2026 ยอดขาย" + "01/11/2026 ออเดอร์") — รหัสหน้าชื่อ (ATLS_0001/…) ใช้ผูกกับพนักงาน</p>
           {can && <FileButton label="เลือกไฟล์ BC" icon={Upload} accept=".csv,.xlsx,.xls" disabled={working} onFile={pickBc} />}
         </div>
       </div>
@@ -167,13 +167,13 @@ export default function Imports({ app }) {
           <h4>ตรวจสอบก่อนนำเข้า — {preview.fileName}</h4>
           {preview.kind === "bc_sales" ? (
             <>
-              <p>วันที่ {fmtDate(preview.dates[0])} – {fmtDate(preview.dates.at(-1))} ({preview.dates.length} วัน) · {thb(preview.rows.length)} แถว · พนักงาน {preview.people} คน · เพจ {preview.shops} เพจ · ยอดรวม <strong>฿{thb(preview.total, 2)}</strong>{preview.orders != null ? <> · ออเดอร์ <strong>{thb(preview.orders)}</strong> ใบ</> : <span className="muted"> · ไฟล์นี้ไม่มีคอลัมน์ออเดอร์ (% ปิดการขายรายคนของวันเหล่านี้จะเป็นค่าประมาณ)</span>}</p>
+              <p>วันที่ {fmtDate(preview.dates[0])} – {fmtDate(preview.dates.at(-1))} ({preview.dates.length} วัน) · {thb(preview.rows.length)} แถว · พนักงาน {preview.people} คน · ยอดรวม <strong>฿{thb(preview.total, 2)}</strong>{preview.orders != null ? <> · ออเดอร์ <strong>{thb(preview.orders)}</strong> ใบ</> : <span className="muted"> · ไฟล์นี้ไม่มีคอลัมน์ออเดอร์ (% ปิดการขายรายคนของวันเหล่านี้จะเป็นค่าประมาณ)</span>}</p>
               <div className="preview-scroll" style={{ maxHeight: 220 }}>
                 <SortTable className="tbl"><thead><tr><th>วันที่</th><th className="num">ยอดขาย</th>{preview.orders != null && <th className="num">ออเดอร์</th>}</tr></thead>
                   <tbody>{preview.byDate.map(([d, [s, o]]) => <tr key={d}><td>{fmtDate(d)}</td><td className="num">฿{thb(s, 2)}</td>{preview.orders != null && <td className="num">{thb(o)}</td>}</tr>)}</tbody></SortTable>
               </div>
               {preview.newPeople.length > 0 && <p className="small"><AlertTriangle size={13} style={{ verticalAlign: -2, color: "var(--amber)" }} /> พนักงานที่ยังไม่มีในระบบ {preview.newPeople.length} คน (นำเข้าได้ แล้วกด "สร้างพนักงานที่ยังไม่มี" ทีหลัง)</p>}
-              {preview.newShops.length > 0 && <p className="small"><AlertTriangle size={13} style={{ verticalAlign: -2, color: "var(--amber)" }} /> ชื่อเพจที่ยังไม่อยู่ในทะเบียน {preview.newShops.length} ชื่อ</p>}
+              {false && preview.newShops.length > 0 && <p className="small"><AlertTriangle size={13} style={{ verticalAlign: -2, color: "var(--amber)" }} /> ชื่อเพจที่ยังไม่อยู่ในทะเบียน {preview.newShops.length} ชื่อ</p>}
             </>
           ) : (
             <>
@@ -209,17 +209,17 @@ export default function Imports({ app }) {
       )}
       {result && (
         <div className="banner-ok">นำเข้า {result.fileName} แล้ว {thb(result.rows)} แถว
-          {result.unmatched_employees > 0 && ` · พนักงานที่ยังไม่มีในระบบ ${result.unmatched_employees} คน`}{result.unmatched_pages > 0 && ` · ชื่อเพจที่ยังไม่จับคู่ ${result.unmatched_pages} ชื่อ`}</div>
+          {result.unmatched_employees > 0 && ` · พนักงานที่ยังไม่มีในระบบ ${result.unmatched_employees} คน`}</div>
       )}
 
-      {(nPeople > 0 || nPages > 0) && (
+      {nPeople > 0 && (
         <div className="card">
-          <h4>ข้อมูลที่ยังไม่ผูกกับพนักงาน / เพจ</h4>
-          <p className="muted small">ยอดขายและลีดถูกเก็บไว้แล้ว แต่จะนับเข้ารายงานรายคน/รายเพจเมื่อผูกแล้วเท่านั้น สร้างใหม่ทั้งหมดจากที่นี่ หรือจับคู่ทีละชื่อที่ "ทะเบียนเพจ → ชื่อที่ยังไม่จับคู่"</p>
+          <h4>ยอด BC ที่ยังไม่ผูกกับพนักงาน</h4>
+          <p className="muted small">ยอดขายถูกเก็บไว้แล้ว แต่จะนับเข้ารายคนเมื่อมีพนักงานรหัสนั้นในระบบ</p>
           <div className="chip-row">
             {nPeople > 0 && can && app.perms.manageEmployees && <button className="btn-secondary" disabled={working} onClick={createEmployees}><UserPlus size={15} /> สร้างพนักงานที่ยังไม่มี ({nPeople})</button>}
-            {nPages > 0 && app.perms.managePages && <button className="btn-secondary" disabled={working} onClick={createPages}><Store size={15} /> สร้างเพจที่ยังไม่มี ({nPages})</button>}
-            {nPages > 0 && <button className="btn-link" onClick={() => app.setTab("pages")}>ไปจับคู่ชื่อเพจเอง</button>}
+            {false && nPages > 0 && app.perms.managePages && <button className="btn-secondary" disabled={working} onClick={createPages}><Store size={15} /> สร้างเพจที่ยังไม่มี ({nPages})</button>}
+            {false && nPages > 0 && <button className="btn-link" onClick={() => app.setTab("pages")}>ไปจับคู่ชื่อเพจเอง</button>}
           </div>
         </div>
       )}

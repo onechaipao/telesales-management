@@ -116,7 +116,7 @@ function StaffAccountsModal({ app, profiles, onClose, onDone }) {
   };
   return (
     <Modal title="สร้างบัญชีพนักงาน" wide onClose={onClose}>
-      <p className="muted small" style={{ marginTop: 0 }}>ชื่อผู้ใช้ = รหัสพนักงาน · ระบบสุ่มรหัสผ่านให้แต่ละคน (10 ตัวอักษร) · บัญชีพนักงานเห็นเฉพาะยอดขาย กะ และเพจของตัวเอง ยื่นขอลา/สลับกะได้ แก้ไขข้อมูลอื่นไม่ได้</p>
+      <p className="muted small" style={{ marginTop: 0 }}>ชื่อผู้ใช้ = รหัสพนักงาน · ระบบสุ่มรหัสผ่านให้แต่ละคน (10 ตัวอักษร) · บัญชีพนักงานเห็นเฉพาะผลงาน วันหยุด และเป้าของตัวเอง ยื่นขอลา/สลับวันหยุดได้ แก้ไขข้อมูลอื่นไม่ได้</p>
       <div className="aa-conds">
         <label>ทีม <select value={team} onChange={(e) => { setTeam(e.target.value); setSel(new Set(app.m.employees.filter((x) => active.has(x.status) && x.emp_code && !linked.has(x.id) && (!e.target.value || x.team === e.target.value)).map((x) => x.id))); }}>
           <option value="">ทุกทีม</option>{app.m.teams.map((t) => <option key={t.code} value={t.code}>{t.name}</option>)}</select></label>
@@ -212,8 +212,8 @@ function RoleModal({ role, onClose, onSave }) {
 
 const AUDIT_TABLE_LABELS = {
   employees: "พนักงาน", teams: "ทีม", employee_statuses: "สถานะพนักงาน", shift_types: "ประเภทกะ", leave_types: "ประเภทวันหยุด/ลา",
-  roster: "ตารางกะ", pages: "เพจ", page_aliases: "ชื่อเรียกอื่นของเพจ", page_assignments: "การจัดเพจ",
-  sales_bc: "นำเข้ายอด BC", page_daily: "นำเข้ารายงานเพจ", import_batches: "ไฟล์ที่นำเข้า", profiles: "ผู้ใช้งาน", roles: "บทบาทและสิทธิ์", user_invites: "การเพิ่มผู้ใช้", app_settings: "การตั้งค่า",
+  roster: "ตารางวันหยุด", pages: "เพจ", page_aliases: "ชื่อเรียกอื่นของเพจ", page_assignments: "การจัดเพจ",
+  sales_bc: "นำเข้ายอด BC", page_daily: "นำเข้ารายงานเพจ", tls_daily: "ผลงาน Runrat", tls_flags: "รายการรอตรวจ", daily_targets: "เป้ารายวัน", dayoff_rules: "กติกาวันหยุด", tsm_sources: "ลิงก์ชีต", import_batches: "ไฟล์ที่นำเข้า", profiles: "ผู้ใช้งาน", roles: "บทบาทและสิทธิ์", user_invites: "การเพิ่มผู้ใช้", app_settings: "การตั้งค่า",
 };
 const AUDIT_ACTION_LABELS = { INSERT: "เพิ่ม", UPDATE: "แก้ไข", DELETE: "ลบ", IMPORT: "นำเข้าไฟล์" };
 
@@ -315,7 +315,7 @@ export default function AdminPanel({ app, profiles, onChanged }) {
     setCreds({ title: "รหัสผ่านใหม่", rows: [{ code: u.employee_id ? empBy[u.employee_id]?.emp_code || u.email : u.email, nickname: u.display_name || "", password }] });
   };
   const delUser = async (u) => {
-    if (!window.confirm(`ลบบัญชี ${u.display_name || u.email} ถาวร? (ข้อมูลพนักงาน ยอดขาย และตารางกะไม่ถูกลบ)`)) return;
+    if (!window.confirm(`ลบบัญชี ${u.display_name || u.email} ถาวร? (ข้อมูลพนักงาน ยอดขาย และตารางวันหยุดไม่ถูกลบ)`)) return;
     const { error } = await supabase.rpc("admin_delete_user", { p_user: u.id });
     if (error) { app.fail("ลบไม่สำเร็จ", { message: adminErr(error) }); return; }
     setEditUser(null); await onChanged(); app.flash("ลบบัญชีแล้ว");
@@ -402,7 +402,7 @@ export default function AdminPanel({ app, profiles, onChanged }) {
           )}
           <div className="card">
             <h4>วิธีเพิ่ม Supervisor หรือผู้บริหาร</h4>
-            <p className="muted small">กด "เพิ่มผู้ใช้" → ใส่อีเมล เลือกบทบาท ตั้งรหัสผ่านเริ่มต้น → ส่งให้เจ้าตัว · ไม่มีการสมัครเอง เข้าระบบได้เฉพาะคนที่ถูกเพิ่มจากหน้านี้ · ต้องการสิทธิ์แบบใหม่ เช่น หัวหน้าทีมที่จัดกะได้แต่นำเข้ายอดไม่ได้ ให้สร้างที่แท็บ "บทบาทและสิทธิ์"</p>
+            <p className="muted small">กด "เพิ่มผู้ใช้" → ใส่อีเมล เลือกบทบาท ตั้งรหัสผ่านเริ่มต้น → ส่งให้เจ้าตัว · ไม่มีการสมัครเอง เข้าระบบได้เฉพาะคนที่ถูกเพิ่มจากหน้านี้ · ต้องการสิทธิ์แบบใหม่ เช่น หัวหน้าทีมที่จัดตารางวันหยุดได้แต่นำเข้าข้อมูลไม่ได้ ให้สร้างที่แท็บ "บทบาทและสิทธิ์"</p>
           </div>
         </>
       )}

@@ -9,7 +9,8 @@ import { Tiles, Chart, ConversionChart, Donut, topN, roll7, money, pctS, k } fro
 import { RichView, textOf } from "../lib/richText";
 import ErrorBoundary from "../components/ErrorBoundary";
 import { MyPerformance } from "./StaffTsm";
-import { CommissionCard, DayDetail, MyRoster, Home, NewsRail, Knowledge, newsWhen, CopyPages } from "./StaffParts";
+import { TsmHome, TsmRoster, TsmDayDetail } from "./StaffTsmParts";
+import { CommissionCard, NewsRail, Knowledge, newsWhen, CopyPages } from "./StaffParts";
 
 const n = (v) => Number(v) || 0;
 const div = (a, b) => (b ? a / b : null);
@@ -178,7 +179,7 @@ function DayPeople({ title, people, pick, onPick, candidates }) {
       <div className="sx-dp-h">{title}</div>
       {keys.map((k) => (
         <div key={k} className="sx-dp-g">
-          <div className="sx-dp-k">{k === "__off" ? "หยุด / ลา" : `กะ ${k} · ${who(groups[k][0]).slice(k.length + 1)}`}</div>
+          <div className="sx-dp-k">{k === "__off" ? "หยุด / ลา" : `ทำงาน · ${who(groups[k][0]).slice(k.length + 1)}`}</div>
           <div className="sx-dp-list">{groups[k].map((p) => {
             const can = candidates ? candidates.has(p.employee_id) : false;
             return (
@@ -230,7 +231,7 @@ function Incoming({ supabase, list, reload }) {
           </div>
         );
       })}
-      <p className="muted small" style={{ margin: "6px 0 0" }}>เปลี่ยนคำตอบได้จนกว่าหัวหน้าจะอนุมัติ · ตกลงแล้วยังต้องรอหัวหน้าอนุมัติ ตารางกะจึงจะเปลี่ยน</p>
+      <p className="muted small" style={{ margin: "6px 0 0" }}>เปลี่ยนคำตอบได้จนกว่าหัวหน้าจะอนุมัติ · ตกลงแล้วยังต้องรอหัวหน้าอนุมัติ ตารางวันหยุดจึงจะเปลี่ยน</p>
     </div>
   );
 }
@@ -260,7 +261,7 @@ function MyRequests({ supabase, incoming, reloadIncoming }) {
   }, [kind, dayA, dayB, meA]);
   const partner = [...(dayA || [])].find((p) => p.employee_id === f.with);
   const problem = kind === "swap" ? (meA && !works(meA) ? "วันนั้นคุณไม่มีกะ — ถ้าอยากสลับวันหยุด ให้เลือก \"สลับวันหยุด\"" : null)
-    : kind === "dayoff" ? (meA && works(meA) ? "วันแรกต้องเป็นวันหยุดของคุณ (วันที่อยากมาทำงานแทน)" : meB && !works(meB) ? "วันที่สองต้องเป็นวันที่คุณมีกะ (วันที่อยากหยุดแทน)" : null) : null;
+    : kind === "dayoff" ? (meA && works(meA) ? "วันแรกต้องเป็นวันหยุดของคุณ (วันที่อยากมาทำงานแทน)" : meB && !works(meB) ? "วันที่สองต้องเป็นวันทำงานของคุณ (วันที่อยากหยุดแทน)" : null) : null;
   const submit = async () => {
     setErr(""); setOk(""); setBusy(true);
     const { error } = await supabase.rpc("submit_request", {
@@ -307,15 +308,15 @@ function MyRequests({ supabase, incoming, reloadIncoming }) {
               <>
                 <p className="small" style={{ margin: "8px 0" }}>{kind === "swap" ? "เลือกคนที่อยู่กะที่คุณอยากไปเข้าแทน (กดได้เฉพาะคนที่สลับกันได้)" : "เลือกคนที่ทำงานวันแรกและหยุดวันที่สอง (กดได้เฉพาะคนที่สลับกันได้)"}</p>
                 <div className={kind === "dayoff" ? "grid-2" : ""}>
-                  <DayPeople title={`ใครเข้ากะ / หยุด วันที่ ${fmtDateDow(f.from)}`} people={dayA} pick={f.with} onPick={(id) => setF({ ...f, with: id })} candidates={cands} />
-                  {kind === "dayoff" && <DayPeople title={`ใครเข้ากะ / หยุด วันที่ ${fmtDateDow(f.b)}`} people={dayB} pick={f.with} onPick={(id) => setF({ ...f, with: id })} candidates={cands} />}
+                  <DayPeople title={`ใครทำงาน / หยุด วันที่ ${fmtDateDow(f.from)}`} people={dayA} pick={f.with} onPick={(id) => setF({ ...f, with: id })} candidates={cands} />
+                  {kind === "dayoff" && <DayPeople title={`ใครทำงาน / หยุด วันที่ ${fmtDateDow(f.b)}`} people={dayB} pick={f.with} onPick={(id) => setF({ ...f, with: id })} candidates={cands} />}
                 </div>
                 {dayA && !cands.size && <p className="muted small">ไม่มีเพื่อนที่สลับด้วยได้ในวันที่เลือก</p>}
               </>
             )}
             {partner && (
               <div className="sx-contact"><AlertTriangle size={16} />
-                <span>กรุณา<b>ติดต่อ {partner.nickname} ({partner.emp_code})</b> ให้เข้าระบบแล้วกด <b>"ตกลง"</b> ในเมนู ขอลา / สลับกะ — หัวหน้าจะอนุมัติได้หลังจากเพื่อนตกลงแล้ว</span></div>
+                <span>กรุณา<b>ติดต่อ {partner.nickname} ({partner.emp_code})</b> ให้เข้าระบบแล้วกด <b>"ตกลง"</b> ในเมนู ขอลา / สลับวันหยุด — หัวหน้าจะอนุมัติได้หลังจากเพื่อนตกลงแล้ว</span></div>
             )}
           </div>
         )}
@@ -500,14 +501,14 @@ export default function StaffApp({ supabase, onLogout }) {
             </button>
           )}
           {!forced && toAnswer > 0 && tab !== "req" && (
-            <button className="sx-askbar" onClick={() => setTab("req")}><AlertTriangle size={15} /><b>เพื่อนขอสลับกะ/วันหยุดกับคุณ {toAnswer} รายการ</b><span>กดเพื่อตกลงหรือปฏิเสธ</span><i>ตอบ →</i></button>
+            <button className="sx-askbar" onClick={() => setTab("req")}><AlertTriangle size={15} /><b>เพื่อนขอสลับวันหยุดกับคุณ {toAnswer} รายการ</b><span>กดเพื่อตกลงหรือปฏิเสธ</span><i>ตอบ →</i></button>
           )}
           <main className="sx-content"><ErrorBoundary resetKey={tab}>
             {forced ? <Account supabase={supabase} forced onDone={loadInfo} /> : <>
-              {tab === "home" && <Home supabase={supabase} info={info} go={setTab} openDay={setDay} unread={unread.length} />}
+              {tab === "home" && <TsmHome supabase={supabase} info={info} go={setTab} openDay={setDay} unread={unread.length} />}
               {tab === "news" && <NewsList news={news} onRead={readNews} />}
               {tab === "perf" && <MyPerformance supabase={supabase} />}
-              {tab === "roster" && <MyRoster supabase={supabase} openDay={setDay} />}
+              {tab === "roster" && <TsmRoster supabase={supabase} openDay={setDay} />}
               {tab === "pages" && <MyPages supabase={supabase} openDay={setDay} />}
               {tab === "req" && <MyRequests supabase={supabase} incoming={incoming} reloadIncoming={loadIncoming} />}
               {tab === "kb" && <Knowledge supabase={supabase} info={info} />}
@@ -516,7 +517,7 @@ export default function StaffApp({ supabase, onLogout }) {
           </ErrorBoundary></main>
         </div>
         {!forced && <NewsRail news={news} onRead={readNews} go={setTab} />}
-        {day && <DayDetail supabase={supabase} day={day} onClose={() => setDay(null)} />}
+        {day && <TsmDayDetail supabase={supabase} day={day} onClose={() => setDay(null)} />}
       </div>
       {!forced && (
         <nav className="sx-bottom">{["home", "perf", "roster", "req", "news"].map((key) => {

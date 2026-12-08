@@ -34,7 +34,7 @@ function BulkFillModal({ employees, shifts, leaves, year, month, onApply, onClos
         <Field label="ใส่ค่า">
           <select value={code} onChange={(e) => setCode(e.target.value)}>
             <option value="__default">วันทำงาน (D)</option>
-            <optgroup label="กะ">{shifts.map((s) => <option key={s.code} value={"S:" + s.code}>{s.code} · {s.name}</option>)}</optgroup>
+            <optgroup label="วันทำงาน">{shifts.map((s) => <option key={s.code} value={"S:" + s.code}>{s.code} · {s.name}</option>)}</optgroup>
             <optgroup label="วันหยุด / ลา">{leaves.map((l) => <option key={l.code} value={"L:" + l.code}>{l.code} · {l.name}</option>)}</optgroup>
             <option value="__clear">ล้างช่อง (ว่าง)</option>
           </select>
@@ -156,7 +156,7 @@ export default function Roster({ app }) {
         cells.push({ work_date: date, employee_id: e.id, value });
       }
     }
-    if (!cells.length) { app.flash("ไม่มีช่องที่ต้องเปลี่ยน (ถ้าเลือก \"กะประจำ\" ต้องตั้งกะประจำให้พนักงานก่อน)"); return; }
+    if (!cells.length) { app.flash("ไม่มีช่องที่ต้องเปลี่ยน"); return; }
     if (await writeCells(cells)) app.flash(`อัปเดต ${cells.length} ช่องแล้ว`);
     await load();
   };
@@ -177,8 +177,8 @@ export default function Roster({ app }) {
       if (!items.length) { showPreview(file, aoa, shiftCodes, leaveCodes); return; }
       setAsk({
         items,
-        lists: { code: { label: "กะ / วันหยุด / ลา", hasCode: true,
-          create: [["leave_off", "เพิ่มเป็นวันหยุด (ไม่นับเป็นวันลา)"], ["leave", "เพิ่มเป็นการลา"], ["shift", "เพิ่มเป็นกะใหม่"]],
+        lists: { code: { label: "วันทำงาน / วันหยุด / ลา", hasCode: true,
+          create: [["leave_off", "เพิ่มเป็นวันหยุด (ไม่นับเป็นวันลา)"], ["leave", "เพิ่มเป็นการลา"], ["shift", "เพิ่มเป็นรหัสวันทำงาน"]],
           options: [...shifts.map((x) => ({ value: x.code, label: x.name })), ...leaves.map((x) => ({ value: x.code, label: x.name }))] } },
         onConfirm: async (dec) => {
           const r = await applyDecisions(app.supabase, dec);

@@ -1,11 +1,11 @@
 export const PERMISSION_FIELDS = [
   { key: "manageEmployees", label: "จัดการพนักงาน", hint: "เพิ่ม/แก้ไข/ลบพนักงาน ทีม สถานะ และนำเข้าจาก Excel" },
-  { key: "manageRoster", label: "จัดตารางวันหยุด", hint: "ตารางกะรายเดือน วันหยุด/วันลา และตั้งค่าประเภทกะ/ประเภทการลา" },
+  { key: "manageRoster", label: "จัดตารางวันหยุด", hint: "ตารางวันหยุดรายเดือน วันลา กติกาวันหยุด และอนุมัติคำขอลา/สลับวันหยุด" },
   { key: "managePages", label: "จัดลีด (ยังไม่เปิดใช้)", hint: "สำรองไว้สำหรับฟังก์ชันจัดลีดที่จะวางแผนภายหลัง" },
-  { key: "manageSales", label: "นำเข้าข้อมูล (Runrat / BC)", hint: "นำเข้าไฟล์ BC export และรายงานเพจ / ลบไฟล์ที่นำเข้า / บันทึกผลตรวจในหน้ากระทบยอด" },
+  { key: "manageSales", label: "นำเข้าข้อมูล (Runrat / BC)", hint: "ดึงข้อมูลจากชีต Runrat นำเข้าไฟล์ BC ยืนยันรายการรอตรวจ และลบไฟล์ที่นำเข้า" },
   { key: "postNews", label: "เขียนข่าวสาร / ประกาศถึงพนักงาน", hint: "สร้าง แก้ไข ลบประกาศ เลือกส่งถึงทุกคน รายทีม หรือรายคน และดูว่าใครอ่านแล้ว" },
   { key: "manageCommission", label: "ตั้งเป้าและค่าคอมมิชชั่น", hint: "สร้าง/แก้ไขแผนค่าคอม (ขั้นบันได / คงที่ %) กำหนดแผนให้ทีมหรือรายคน และดูประมาณการค่าคอมของทุกคน" },
-  { key: "manageUsers", label: "จัดการผู้ใช้งานระบบ", hint: "กำหนดสิทธิ์ ระงับผู้ใช้ และดูประวัติการแก้ไข (แอดมิน)" },
+  { key: "manageUsers", label: "จัดการผู้ใช้งานระบบ", hint: "กำหนดสิทธิ์ ระงับผู้ใช้ และดูประวัติการแก้ไข" },
 ];
 export const noPerms = () => Object.fromEntries(PERMISSION_FIELDS.map((p) => [p.key, false]));
 export const ROLE_PRESETS = {
@@ -45,7 +45,7 @@ export const errText = (err) => {
   if (/duplicate key/.test(m)) return "ข้อมูลนี้มีอยู่แล้ว (รหัส/ชื่อซ้ำ)";
   if (/violates foreign key/.test(m)) return "ยังมีข้อมูลอื่นใช้รายการนี้อยู่ จึงลบไม่ได้";
   if (/permission denied|row-level security/.test(m)) return "คุณไม่มีสิทธิ์ทำรายการนี้";
-  if (/roster_one_kind/.test(m)) return "ช่องหนึ่งต้องเป็นกะ หรือวันหยุด/ลา อย่างใดอย่างหนึ่ง";
+  if (/roster_one_kind/.test(m)) return "ช่องหนึ่งต้องเป็นวันทำงาน หรือวันหยุด/ลา อย่างใดอย่างหนึ่ง";
   return m;
 };
 

@@ -611,7 +611,7 @@ function Lesson({ supabase, info, a, lessons, onBack, onGo, onDone }) {
   const idx = lessons.findIndex((x) => x.id === a.id);
   const prev = idx > 0 ? lessons[idx - 1] : null, next = idx >= 0 && idx < lessons.length - 1 ? lessons[idx + 1] : null;
   const nd = new Date(), p2 = (x) => String(x).padStart(2, "0");
-  const mark = `${info.emp_code} ${nd.getFullYear()}-${p2(nd.getMonth() + 1)}-${p2(nd.getDate())} ${p2(nd.getHours())}:${p2(nd.getMinutes())} Sale Chat`;
+  const mark = `${info.emp_code} ${nd.getFullYear()}-${p2(nd.getMonth() + 1)}-${p2(nd.getDate())} ${p2(nd.getHours())}:${p2(nd.getMinutes())} TSM`;
   const complete = useCallback(async () => {
     if (done) return;
     setDone(true);

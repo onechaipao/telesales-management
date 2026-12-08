@@ -35,7 +35,7 @@ function Editor({ app, row, onClose, onSaved }) {
   };
   return (
     <Modal title={row ? "แก้ไขประกาศ" : "เขียนประกาศใหม่"} wide onClose={onClose}>
-      <Field label="หัวข้อ"><input aria-label="news title" value={v.title} maxLength={140} onChange={(e) => setV({ ...v, title: e.target.value })} placeholder="เช่น แจ้งวันหยุดปีใหม่ / เปลี่ยนเวลาเข้ากะ" /></Field>
+      <Field label="หัวข้อ"><input aria-label="news title" value={v.title} maxLength={140} onChange={(e) => setV({ ...v, title: e.target.value })} placeholder="เช่น แจ้งวันหยุดปีใหม่ / สินค้าใหม่ที่ต้องเสนอ" /></Field>
       <div style={{ height: 10 }} />
       <Field plain label="รายละเอียด"><RichEditor label="news body" value={v.body} onChange={(h) => setV((x) => ({ ...x, body: h }))} placeholder="ข้อความถึงพนักงาน · แทรกรูป วิดีโอ หรือลิงก์ได้จากแถบเครื่องมือ" /></Field>
       <div className="aa-conds" style={{ marginTop: 12 }}>
