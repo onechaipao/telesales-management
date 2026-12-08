@@ -234,7 +234,7 @@ export default function Roster({ app }) {
 
   return (
     <section>
-      <PageHead title="ตารางวันหยุด" sub="ช่อง D = วันทำงาน · เลือกวันหยุดหรือการลาในแต่ละช่อง ระบบบันทึกทันที">
+      <PageHead title="ตารางวันหยุด" sub="ช่องว่างคือวันทำงาน กดที่ช่องเพื่อเลือกวันหยุดหรือการลา ระบบบันทึกทันที">
         <button className="btn-secondary" onClick={exportXlsx}><Download size={15} /> ส่งออก Excel</button>
         {can && <><FileButton label="นำเข้า Excel" icon={Upload} accept=".xlsx,.xls" onFile={importXlsx} />
           <button className="btn-primary" onClick={() => setBulk(true)}><Wand2 size={15} /> เติมหลายช่อง</button></>}
@@ -252,8 +252,7 @@ export default function Roster({ app }) {
         <Field label="ค้นหาพนักงาน"><input aria-label="search roster" value={eq} onChange={(e) => setEq(e.target.value)} placeholder="ชื่อเล่น ชื่อ หรือรหัส" style={{ width: 170 }} /></Field>
         <Field label="ทีม"><select value={team} onChange={(e) => setTeam(e.target.value)}><option value="">ทุกทีม</option>{teams.map((t) => <option key={t.code} value={t.code}>{t.name}</option>)}</select></Field>
         <div className="legend">
-          {shifts.filter((s) => s.active).map((s) => <CodeChip key={s.code} code={s.code} color={s.color} title={s.name} small />)}
-          {leaves.filter((l) => l.active).map((l) => <CodeChip key={l.code} code={l.code} color={l.color} title={l.name} small />)}
+                    {leaves.filter((l) => l.active).map((l) => <CodeChip key={l.code} code={l.code} color={l.color} title={l.name} small />)}
         </div>
       </div>
       {ruleText.length > 0 && (
@@ -273,9 +272,14 @@ export default function Roster({ app }) {
               </tr>
             </thead>
             <tbody>
-              {emps.filter((e) => matchEmp(e, eq)).map((e) => {
+              {emps.filter((e) => matchEmp(e, eq)).map((e, i, arr) => {
                 let w = 0, off = 0, lv = 0;
-                return (
+                const newTeam = i === 0 || arr[i - 1].team !== e.team;
+                const teamSize = newTeam ? arr.filter((x) => x.team === e.team).length : 0;
+                return [
+                  newTeam && (
+                    <tr key={"t" + (e.team || "")} className="rg-team"><td className="rg-name" style={{ "--c": teamBy[e.team]?.color || "#98A2B3" }}>{teamBy[e.team]?.name || "ไม่มีทีม"} <span className="muted small">({teamSize} คน)</span></td><td colSpan={dates.length + 3} /></tr>
+                  ),
                   <tr key={e.id}>
                     <td className="rg-name"><strong>{e.nickname || e.first_name}</strong> <span className="muted small mono">{e.emp_code}</span></td>
                     {dates.map((d) => {
@@ -285,9 +289,9 @@ export default function Roster({ app }) {
                       const v = valueOf(r);
                       const iss = cellIssues(d, e, r);
                       return (
-                        <td key={d} className={"rg-cell" + ([0, 6].includes(dowOf(d)) ? " wkend" : "") + (iss.length ? " rule-bad" : "")} title={iss.length ? iss.join("\n") : leaveBy[r?.leave_code]?.name || shiftBy[r?.shift_code]?.name} style={c ? { background: c, color: contrastText(c) } : undefined}>
+                        <td key={d} className={"rg-cell" + ([0, 6].includes(dowOf(d)) ? " wkend" : "") + (d === today ? " today" : "") + (r?.leave_code ? " rg-leave" : r?.shift_code ? " rg-work" : "") + (iss.length ? " rule-bad" : "")} title={iss.length ? iss.join("\n") : leaveBy[r?.leave_code]?.name || shiftBy[r?.shift_code]?.name} style={r?.leave_code && c ? { "--c": c } : undefined}>
                           {can ? (
-                            <select aria-label={`${e.emp_code} ${d}`} value={v} onChange={(ev) => setCell(d, e, ev.target.value)} style={c ? { color: contrastText(c) } : undefined}>
+                            <select aria-label={`${e.emp_code} ${d}`} value={v} onChange={(ev) => setCell(d, e, ev.target.value)}>
                               <option value=""></option>
                               {shifts.filter((s) => s.active || v.startsWith("S:" + s.code + "|")).map((s) => <option key={s.code} value={"S:" + s.code + "|" + (s.default_work_mode || "OFFICE")}>{s.code}</option>)}
                               {leaves.filter((l) => l.active || v === "L:" + l.code).map((l) => <option key={l.code} value={"L:" + l.code}>{l.code}</option>)}
@@ -296,15 +300,15 @@ export default function Roster({ app }) {
                         </td>
                       );
                     })}
-                    <td className="rg-sum">{w}</td><td className={"rg-sum" + (overOff(e) ? " rule-bad" : "")} title={overOff(e) ? `OFF เกินกำหนด ${rules.max_off_month} วัน` : undefined}>{off}</td><td className="rg-sum">{lv}</td>
-                  </tr>
-                );
+                    <td className="rg-sum muted">{w}</td><td className={"rg-sum" + (overOff(e) ? " rule-bad" : "")} title={overOff(e) ? `OFF เกินกำหนด ${rules.max_off_month} วัน` : undefined}>{off}</td><td className="rg-sum">{lv}</td>
+                  </tr>,
+                ];
               })}
             </tbody>
             <tfoot>
               {shifts.filter((s) => s.active).map((s) => (
                 <tr key={s.code}>
-                  <td className="rg-name"><CodeChip code={s.code} color={s.color} small /> <span className="muted small">จำนวนคน</span></td>
+                  <td className="rg-name"><span className="muted small">คนทำงาน</span></td>
                   {dates.map((d) => <td key={d} className="rg-count">{emps.filter((e) => rows.get(keyOf(d, e.id))?.shift_code === s.code).length || ""}</td>)}
                   <td colSpan={3} />
                 </tr>
