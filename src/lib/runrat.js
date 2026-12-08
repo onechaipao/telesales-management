@@ -181,4 +181,6 @@ export function parseSheetLink(url) {
   return id ? { id, gid } : null;
 }
 export const csvUrl = ({ id, gid }) => `https://docs.google.com/spreadsheets/d/${id}/export?format=csv${gid ? `&gid=${gid}` : ""}`;
+// ดึงแท็บตามชื่อ (ใช้กับแท็บ Daily ในไฟล์เดียวกัน)
+export const csvByNameUrl = ({ id }, name) => `https://docs.google.com/spreadsheets/d/${id}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(name)}`;
 export const cellUrl = ({ id, gid }, line) => `https://docs.google.com/spreadsheets/d/${id}/edit#gid=${gid ?? 0}&range=A${line}`;

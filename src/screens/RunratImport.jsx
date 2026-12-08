@@ -6,7 +6,7 @@ import { FileButton, Seg } from "../ui";
 import { thb, fmtDate, todayIso } from "../lib/helpers";
 import { fetchAll } from "../lib/db";
 import { chunk } from "../lib/parsers";
-import { parseRunrat, validateRunrat, parseDaily, parseSheetLink, csvUrl, cellUrl } from "../lib/runrat";
+import { parseRunrat, validateRunrat, parseDaily, parseSheetLink, csvUrl, csvByNameUrl, cellUrl } from "../lib/runrat";
 
 const CHUNK = 500;
 const keyOf = (d, c) => `${d}|${c}`;
@@ -17,11 +17,11 @@ const prevMonth = (iso) => { const [y, m] = iso.split("-").map(Number); return n
 const aoaOfCsv = (text) => { const wb = XLSX.read(text, { type: "string", raw: true }); return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: "" }); };
 const CHOICES = [["flag", "ติดธงไว้ ตรวจทีหลัง"], ["ok", "นำเข้า (ถูกต้องแล้ว)"], ["skip", "ยังไม่นำเข้า"]];
 
-async function fetchCsv(link) {
+async function fetchCsv(link, tabName) {
   const p = parseSheetLink(link);
   if (!p) throw new Error("ลิงก์ไม่ใช่ลิงก์ Google Sheet");
   let res;
-  try { res = await fetch(csvUrl(p)); } catch { throw new Error("ดึงชีตไม่ได้ — ตรวจว่าชีตแชร์แบบ \"ทุกคนที่มีลิงก์\" หรือดาวน์โหลดเป็น CSV แล้วแนบไฟล์แทน"); }
+  try { res = await fetch(tabName ? csvByNameUrl(p, tabName) : csvUrl(p)); } catch { throw new Error("ดึงชีตไม่ได้ — ตรวจว่าชีตแชร์แบบ \"ทุกคนที่มีลิงก์\" หรือดาวน์โหลดเป็น CSV แล้วแนบไฟล์แทน"); }
   if (!res.ok) throw new Error(`ดึงชีตไม่ได้ (รหัส ${res.status}) — ตรวจการแชร์ของชีต`);
   const text = await res.text();
   if (/^\s*<!DOCTYPE html/i.test(text)) throw new Error("ชีตยังไม่ได้แชร์แบบ \"ทุกคนที่มีลิงก์\" (ได้หน้าล็อกอินแทนข้อมูล)");
@@ -30,7 +30,7 @@ async function fetchCsv(link) {
 
 export function RunratImport({ app, onImported }) {
   const can = app.perms.manageSales;
-  const [links, setLinks] = useState({ runrat: "", daily: "" });
+  const [links, setLinks] = useState({ runrat: "" });
   const [range, setRange] = useState("this");
   const [custom, setCustom] = useState({ from: monthStart(todayIso()), to: todayIso() });
   const [withTargets, setWithTargets] = useState(false);
@@ -45,7 +45,7 @@ export function RunratImport({ app, onImported }) {
   useEffect(() => {
     app.supabase.from("tsm_sources").select("*").then(({ data }) => {
       const m = Object.fromEntries((data || []).map((x) => [x.key, x.url]));
-      setLinks({ runrat: m.runrat || "", daily: m.daily || "" });
+      setLinks({ runrat: m.runrat || "" });
     });
     // ยังไม่มีเป้าในระบบ = ดึงครั้งแรก -> ติ๊กดึงเป้าให้อัตโนมัติ
     app.supabase.from("daily_targets").select("work_date").limit(1).then(({ data }) => setWithTargets(!(data || []).length));
@@ -120,8 +120,16 @@ export function RunratImport({ app, onImported }) {
   const pull = async () => {
     setErr(""); setDone(""); setPv(null); setBusy("กำลังดึงชีต Runrat…");
     try {
-      const aoa = await fetchCsv(links.runrat);
-      const daily = withTargets && links.daily ? (setBusy("กำลังดึงแท็บ Daily…"), await fetchCsv(links.daily)) : null;
+      // แท็บ Runrat = แท็บในลิงก์ (หรือแท็บแรกของไฟล์) · แท็บ Daily = ดึงตามชื่อจากไฟล์เดียวกัน
+      let aoa = await fetchCsv(links.runrat);
+      // ถ้าลิงก์เปิดค้างไว้ที่แท็บอื่น (เช่น Daily) ให้ใช้แท็บแรกของไฟล์ (Runrat)
+      if (parseRunrat(aoa).fatal && parseSheetLink(links.runrat)?.gid) aoa = await fetchCsv(links.runrat.replace(/[#&?]gid=\d+/, ""));
+      let daily = null;
+      if (withTargets) {
+        setBusy("กำลังดึงแท็บ Daily…");
+        for (const name of ["Daily ", "Daily"]) { try { daily = await fetchCsv(links.runrat, name); if (parseDaily(daily).targets.length) break; daily = null; } catch { daily = null; } }
+        if (!daily) throw new Error("ไม่พบแท็บ Daily ในไฟล์นี้ — ยกเลิกการติ๊ก \"ดึงเป้า\" หรือตรวจชื่อแท็บ");
+      }
       setBusy("กำลังตรวจข้อมูล…");
       await analyse(aoa, daily);
     } catch (e) { setErr(e.message); }
@@ -204,10 +212,7 @@ export function RunratImport({ app, onImported }) {
   return (
     <div className="card">
       <h4>ผลงาน Telesale จากชีต Runrat</h4>
-      <div className="form-grid">
-        <label className="field"><span>ลิงก์แท็บ Runrat</span><input value={links.runrat} disabled={!can} onChange={(e) => setLinks({ ...links, runrat: e.target.value })} placeholder="วางลิงก์ Google Sheet (เปิดแท็บ Runrat แล้วคัดลอกลิงก์)" /></label>
-        <label className="field"><span>ลิงก์แท็บ Daily (เป้ายอด)</span><input value={links.daily} disabled={!can} onChange={(e) => setLinks({ ...links, daily: e.target.value })} placeholder="ลิงก์ของแท็บ Daily ในไฟล์เดียวกัน" /></label>
-      </div>
+      <label className="field"><span>ลิงก์ไฟล์ Call performance (ระบบอ่านแท็บ Runrat และแท็บ Daily ให้เอง)</span><input value={links.runrat} disabled={!can} onChange={(e) => setLinks({ runrat: e.target.value })} placeholder="วางลิงก์ Google Sheet" /></label>
       <div className="inline-row" style={{ flexWrap: "wrap", gap: 12, marginTop: 10 }}>
         <Seg value={range} onChange={setRange} options={[{ value: "this", label: "เดือนนี้" }, { value: "prev", label: "เดือนก่อน" }, { value: "all", label: "ทั้งหมด" }, { value: "custom", label: "เลือกช่วง" }]} />
         {range === "custom" && <span className="inline-row"><input type="date" value={custom.from} onChange={(e) => setCustom({ ...custom, from: e.target.value })} /> ถึง <input type="date" value={custom.to} onChange={(e) => setCustom({ ...custom, to: e.target.value })} /></span>}
