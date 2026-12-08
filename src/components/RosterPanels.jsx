@@ -3,7 +3,7 @@ import { Modal, Kpi, CodeChip } from "../ui";
 import { thb, fmtDateDow, fmtShort } from "../lib/helpers";
 
 const money = (v) => (v == null ? "–" : `฿${thb(v)}`);
-const NOTE = "ยอดคาดการณ์ = ค่าเฉลี่ยยอดต่อวันของแต่ละคนใน 8 สัปดาห์ก่อนหน้า (คนที่มีประวัติน้อยใช้ค่าเฉลี่ยทีมช่วย) × ปัจจัยวันในสัปดาห์ของทีม ใช้เฉพาะข้อมูลก่อนวันนั้น";
+const NOTE = "ผลกระทบ = ยอดที่คนนั้นน่าจะขายได้ถ้ามาทำงานวันนั้น · ยอดคาดการณ์ = ค่าเฉลี่ยยอดต่อวันของแต่ละคนใน 8 สัปดาห์ก่อนหน้า (คนที่มีประวัติน้อยใช้ค่าเฉลี่ยทีมช่วย) × ปัจจัยวันในสัปดาห์ของทีม ใช้เฉพาะข้อมูลก่อนวันนั้น";
 
 export function DayPanel({ date, emps, rows, keyOf, leaveBy, teamBy, fc, actualOf, onClose }) {
   const working = [], off = [], leave = [];
@@ -42,9 +42,9 @@ export function DayPanel({ date, emps, rows, keyOf, leaveBy, teamBy, fc, actualO
           {!working.length && <p className="muted">ยังไม่มีคนลงตารางทำงานวันนี้</p>}
         </div>
         <div>
-          <h4 className="rp-h">ลา</h4>
+          <h4 className="rp-h">ลา และผลกระทบต่อยอดขาย</h4>
           <table className="rp-tbl"><tbody>
-            {lost.map((e) => <tr key={e.id}><td><CodeChip code={e.code} color={leaveBy[e.code]?.color} small /> {e.nickname} <span className="muted small">{teamBy[e.team]?.name}</span></td><td className="num coral" title="ยอดที่คาดว่าจะขายได้ถ้ามาทำงาน">{e.exp ? "−" + money(e.exp) : ""}</td></tr>)}
+            {lost.map((e) => <tr key={e.id}><td><CodeChip code={e.code} color={leaveBy[e.code]?.color} small /> {e.nickname} <span className="muted small">{teamBy[e.team]?.name}</span></td><td className="num coral" title="ผลกระทบ: ยอดที่หายไปเพราะไม่ได้มาทำงาน">{e.exp ? "−" + money(e.exp) : ""}</td></tr>)}
             {!lost.length && <tr><td className="muted">ไม่มีคนลา</td></tr>}
           </tbody></table>
           <h4 className="rp-h" style={{ marginTop: 14 }}>วันหยุด</h4>
@@ -75,17 +75,17 @@ export function PersonPanel({ emp, dates, rows, keyOf, leaveBy, teamBy, fc, actu
       <div className="kpi-grid">
         <Kpi label="วันลาเดือนนี้" value={`${leaveDays.length} วัน`} sub={Object.entries(byCode).map(([c, n]) => `${leaveBy[c]?.name || c} ${n}`).join(", ") || "ไม่มีวันลา"} />
         <Kpi label="วันหยุด" value={`${offDays.length} วัน`} />
-        <Kpi label="ยอดที่เสียไปจากการลา" value={lost ? money(lost) : "–"} tone={lost ? "coral" : "ink"} sub={lost && potential ? `คิดเป็น ${thb((lost / potential) * 100, 1)}% ของยอดที่ควรทำได้ทั้งเดือน (${money(potential)})` : ""} />
+        <Kpi label="ผลกระทบจากการลา" value={lost ? "−" + money(lost) : "–"} tone={lost ? "coral" : "ink"} sub={lost && potential ? `หายไป ${thb((lost / potential) * 100, 1)}% ของยอดที่ทำได้ทั้งเดือน (${money(potential)})` : ""} />
         <Kpi label="ยอดขายจริงเดือนนี้" value={actual ? money(actual) : "–"} sub={base?.own != null ? `เฉลี่ย ${money(base.own)} ต่อวันทำงาน (${base.n} วันใน 8 สัปดาห์)` : ""} />
       </div>
       <table className="rp-tbl" style={{ marginTop: 12 }}>
-        <thead><tr><th>วันที่ลา</th><th>ประเภท</th><th className="num">ยอดที่คาดว่าจะขายได้</th><th>ฐานที่ใช้คำนวณ</th></tr></thead>
+        <thead><tr><th>วันที่ลา</th><th>ประเภท</th><th className="num">ผลกระทบ</th><th>ฐานที่ใช้คำนวณ</th></tr></thead>
         <tbody>
           {leaveDays.map((x) => <tr key={x.d}><td>{fmtDateDow(x.d)}</td><td><CodeChip code={x.code} color={leaveBy[x.code]?.color} small /> {leaveBy[x.code]?.name}</td><td className="num coral">{x.exp?.value ? "−" + money(x.exp.value) : "–"}</td><td className="muted small">{x.exp?.basis || ""}</td></tr>)}
           {!leaveDays.length && <tr><td colSpan={4} className="muted">เดือนนี้ไม่มีวันลา</td></tr>}
         </tbody>
       </table>
-      {offDays.length > 0 && <p style={{ marginTop: 10, fontSize: 12.5 }}>วันหยุด: {offDays.map(fmtShort).join(", ")} <span className="muted">(วันหยุดตามตารางไม่นับเป็นยอดที่เสียไป)</span></p>}
+      {offDays.length > 0 && <p style={{ marginTop: 10, fontSize: 12.5 }}>วันหยุด: {offDays.map(fmtShort).join(", ")} <span className="muted">(วันหยุดตามตารางไม่นับเป็นผลกระทบ)</span></p>}
       <p className="muted small">{NOTE}</p>
     </Modal>
   );

@@ -295,7 +295,7 @@ export default function Roster({ app }) {
                     <tr key={"t" + (e.team || "")} className="rg-team"><td className="rg-name" style={{ "--c": teamBy[e.team]?.color || "#98A2B3" }}>{teamBy[e.team]?.name || "ไม่มีทีม"} <span className="muted small">({teamSize} คน)</span></td><td colSpan={dates.length + 3} /></tr>
                   ),
                   <tr key={e.id}>
-                    <td className="rg-name rg-click" onClick={() => setEmpOpen(e)} title="ดูวันลาและยอดที่เสียไป"><strong>{e.nickname || e.first_name}</strong> <span className="muted small mono">{e.emp_code}</span></td>
+                    <td className="rg-name rg-click" onClick={() => setEmpOpen(e)} title="ดูวันลาและผลกระทบต่อยอดขาย"><strong>{e.nickname || e.first_name}</strong> <span className="muted small mono">{e.emp_code}</span></td>
                     {dates.map((d) => {
                       const r = rows.get(keyOf(d, e.id));
                       if (r?.shift_code) w++; else if (r?.leave_code) (leaveBy[r.leave_code]?.is_day_off ? off++ : lv++);
