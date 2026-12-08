@@ -1219,3 +1219,12 @@ input.changed { border-color:#C98A3A !important; background:#FFFBF2; }
 .rr-sec.warn { border-color:#F5D59A; background:#FFFCF5; } .rr-sec.warn summary { color:#93370D; }
 .rr-sec .rp-tbl { margin-top:8px; background:#fff; }
 .rr-sec select { font-size:12px; padding:2px 4px; min-width:170px; height:30px; }
+
+/* TSM: ตาราง 9 ช่อง */
+.nine-box { display:grid; grid-template-columns:28px repeat(3, 1fr); grid-template-rows:repeat(3, minmax(78px, auto)) 24px; gap:6px; }
+.nb-ylab { grid-row:1 / 4; writing-mode:vertical-rl; transform:rotate(180deg); text-align:center; font-size:12px; color:var(--slate); }
+.nb-xlab { grid-column:2 / 5; text-align:center; font-size:12px; color:var(--slate); }
+.nb-cell { border:1px solid #E4E7EC; border-left:4px solid var(--c); border-radius:8px; padding:8px 10px; background:#fff; }
+.nb-h { font-weight:700; font-size:12.5px; color:var(--c); display:flex; justify-content:space-between; }
+.nb-names { font-size:12px; color:#344054; margin-top:4px; line-height:1.5; }
+.row-dirty td { background:#FFFBEB; }

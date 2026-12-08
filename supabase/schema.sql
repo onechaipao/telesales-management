@@ -2740,7 +2740,7 @@ alter table public.import_batches add constraint import_batches_kind_check check
 
 -- ลิงก์แหล่งข้อมูลที่วางไว้ (แท็บ Runrat / แท็บ Daily) ใช้ร่วมกันทุกคน
 create table if not exists public.tsm_sources (
-  key text primary key check (key in ('runrat', 'daily')),
+  key text primary key check (key in ('runrat', 'daily', 'trainer')),
   url text not null,
   updated_by text,
   updated_at timestamptz not null default now()
@@ -2827,7 +2827,7 @@ end; $$;
 do $$ declare t text; begin
   foreach t in array array['roles', 'user_invites', 'teams', 'employee_statuses', 'shift_types', 'leave_types', 'employees', 'roster', 'pages',
                            'page_aliases', 'page_assignments', 'app_settings', 'analysis_settings', 'recon_reasons', 'recon_reviews', 'announcements',
-                           'commission_plans', 'commission_targets', 'kb_articles', 'sales_targets', 'kb_categories'] loop
+                           'commission_plans', 'commission_targets', 'kb_articles', 'sales_targets', 'kb_categories', 'daily_targets', 'dayoff_rules', 'tls_flags', 'tsm_sources'] loop
     execute format('drop trigger if exists %I on public.%I', 'audit_' || t, t);
     execute format('create trigger %I after insert or update or delete on public.%I for each row execute function public.audit_row()', 'audit_' || t, t);
   end loop;

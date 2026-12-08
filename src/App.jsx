@@ -7,7 +7,8 @@ import { supabase, isSupabaseConfigured } from "./supabaseClient";
 import { Modal, Field, NavItem } from "./ui";
 import { PERMISSION_FIELDS, noPerms, errText } from "./lib/helpers";
 import { fetchAll } from "./lib/db";
-import Dashboard from "./screens/Dashboard";
+import Dashboard from "./screens/TsmDashboard";
+import Targets from "./screens/Targets";
 import Employees from "./screens/Employees";
 import Roster from "./screens/Roster";
 import Assign from "./screens/Assign";
@@ -277,12 +278,10 @@ export default function App() {
     { key: "dashboard", icon: LayoutDashboard, label: "ภาพรวมผลงาน" },
     { key: "roster", icon: CalendarDays, label: "ตารางวันหยุด" },
     // TSM: เมนูเพจ (จัดเพจ / แผน vs ยอดจริง / ทะเบียนเพจ) ซ่อนไว้ รอแปลงเป็น "จัดลีด"
-    { key: "recon", icon: Scale, label: "กระทบยอด" },
-    { key: "analysis", icon: TrendingUp, label: "วิเคราะห์ผลงาน" },
-    { key: "deep", icon: Microscope, label: "รายงานเชิงลึก" },
+    // TSM: รายงานเพจของ Salechat (กระทบยอด / วิเคราะห์ / เชิงลึก) ซ่อนไว้ ใช้ภาพรวมผลงานแทน
     { key: "requests", icon: Inbox, label: "คำขอพนักงาน", badge: pendingReq },
     { key: "news", icon: Megaphone, label: "ข่าวสาร / คลังความรู้" },
-    ...(perms.manageCommission ? [{ key: "commission", icon: Coins, label: "ค่าคอม / เป้ายอดขาย" }] : []),
+    ...(perms.manageCommission ? [{ key: "targets", icon: TrendingUp, label: "เป้าหมาย" }, { key: "commission", icon: Coins, label: "ค่าคอม" }] : []),
     { key: "imports", icon: Upload, label: "นำเข้าข้อมูล" },
     { key: "employees", icon: Users, label: "พนักงาน" },
     { key: "master", icon: Settings2, label: "ตั้งค่า ลา / ทีม" },
@@ -328,6 +327,7 @@ export default function App() {
         {tab === "requests" && <StaffRequests app={app} onChanged={loadPending} />}
         {tab === "news" && <News app={app} />}
         {tab === "commission" && perms.manageCommission && <Commission app={app} />}
+        {tab === "targets" && perms.manageCommission && <Targets app={app} />}
         {tab === "imports" && <Imports app={app} />}
         {tab === "pages" && <Pages app={app} />}
         {tab === "employees" && <Employees app={app} />}
