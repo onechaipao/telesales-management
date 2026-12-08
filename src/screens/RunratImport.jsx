@@ -1,12 +1,12 @@
 // TSM: ดึงข้อมูลจากชีต Runrat ตรวจก่อนนำเข้า และรายการรอตรวจ
 import { useState, useEffect, useCallback, useMemo } from "react";
 import * as XLSX from "xlsx";
-import { RefreshCw, Upload, AlertTriangle, CheckCircle2, ExternalLink, Info, XCircle, Save } from "lucide-react";
+import { RefreshCw, Upload, AlertTriangle, CheckCircle2, ExternalLink, Info, XCircle, Save, Download } from "lucide-react";
 import { FileButton, Seg } from "../ui";
 import { thb, fmtDate, todayIso } from "../lib/helpers";
 import { fetchAll } from "../lib/db";
 import { chunk } from "../lib/parsers";
-import { parseRunrat, validateRunrat, parseSheetLink, csvUrl, cellUrl } from "../lib/runrat";
+import { parseRunrat, validateRunrat, parseSheetLink, csvUrl, cellUrl, issueSheetRows } from "../lib/runrat";
 
 const CHUNK = 500;
 const keyOf = (d, c) => `${d}|${c}`;
@@ -97,7 +97,7 @@ export function RunratImport({ app, onImported }) {
     app.m.employees.filter((e) => app.m.statuses.find((s) => s.name === e.status)?.is_active && rows.some((r) => r.emp_code === e.emp_code))
       .forEach((e) => { const miss = byDate.filter((d) => !has.has(keyOf(d, e.emp_code))); if (miss.length) missing.push({ e, miss }); });
     setChoice(Object.fromEntries(warns.map((r) => [r.key, "flag"])));
-    setPv({ rows, errors, warns, infos, changes, newEmp: [...newEmp.values()], unknownCodes: [...unknownCodes], missing, accepted, lo, hi, total: rows.length - errors.length });
+    setPv({ col: parsed.col, rows, errors, warns, infos, changes, newEmp: [...newEmp.values()], unknownCodes: [...unknownCodes], missing, accepted, lo, hi, total: rows.length - errors.length });
   };
 
   const pull = async () => {
@@ -179,6 +179,17 @@ export function RunratImport({ app, onImported }) {
 
   const src = parseSheetLink(links.runrat);
   const toCell = (line) => (src ? <a href={cellUrl(src, line)} target="_blank" rel="noreferrer" className="btn-link small">แถว {line} <ExternalLink size={11} /></a> : `แถว ${line}`);
+  // ส่งออกแถวที่มีปัญหาเป็น Excel → นำเข้าเป็นแท็บใหม่ในไฟล์ Runrat แล้วกดเมนู TSM › ใส่เหตุผลลงแถว
+  const exportIssues = () => {
+    const list = [...pv.errors.map((r) => [r, r.issues.filter((x) => x.level === "error")]),
+      ...pv.warns.filter((r) => choice[r.key] !== "ok").map((r) => [r, r.open])];
+    const aoa = issueSheetRows(list, pv.col);
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws["!cols"] = [{ wch: 7 }, { wch: 12 }, { wch: 22 }, { wch: 9 }, { wch: 12 }, { wch: 80 }, { wch: 12 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "TSM ปัญหา");
+    XLSX.writeFile(wb, `TSM-ปัญหา-Runrat-${pv.lo || "all"}-${pv.hi || ""}.xlsx`);
+  };
   const setAll = (v) => setChoice(Object.fromEntries(pv.warns.map((r) => [r.key, v])));
   const nSkip = pv ? pv.warns.filter((r) => choice[r.key] === "skip").length : 0;
 
@@ -233,6 +244,7 @@ export function RunratImport({ app, onImported }) {
 
           <div className="modal-foot" style={{ justifyContent: "flex-start" }}>
             <button className="btn-primary" disabled={!!busy} onClick={confirm}><Save size={15} /> นำเข้า {thb(pv.total - nSkip)} แถว</button>
+            {(pv.errors.length > 0 || pv.warns.length > 0) && <button className="btn-secondary" disabled={!!busy} onClick={exportIssues}><Download size={15} /> ส่งออกปัญหา (Excel)</button>}
             <button className="btn-ghost" disabled={!!busy} onClick={() => setPv(null)}>ยกเลิก ไปแก้ชีตก่อน</button>
           </div>
         </div>

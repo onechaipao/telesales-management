@@ -82,18 +82,18 @@ export function parseRunrat(aoa) {
     const get = (k) => (col[k] == null ? null : r[col[k]]);
     if (!String(get("date") ?? "").trim() && !String(get("name") ?? "").trim()) continue;
     const row = { line: i + 1, raw_date: get("date"), raw_name: String(get("name") ?? "").trim(), team: String(get("team") ?? "").trim() || null, issues: [] };
-    const bad = (msg) => row.issues.push({ level: LEVEL.error, kind: "format", msg });
+    const bad = (msg, cols) => row.issues.push({ level: LEVEL.error, kind: "format", msg, cols });
     // ช่องตัวเลขที่อ่านไม่ได้: นำเข้าแถวได้ แต่ช่องนั้นว่าง และติดธงให้ตรวจ
-    const badField = (msg) => row.issues.push({ level: LEVEL.warn, kind: "field", msg });
+    const badField = (msg, cols) => row.issues.push({ level: LEVEL.warn, kind: "field", msg, cols });
     row.work_date = parseDate(get("date"));
-    if (!row.work_date) bad(`วันที่อ่านไม่ได้: "${get("date") ?? ""}"`);
+    if (!row.work_date) bad(`วันที่อ่านไม่ได้: "${get("date") ?? ""}"`, ["date"]);
     const nm = splitName(row.raw_name);
-    if (!nm) bad(`ชื่อไม่ตรงรูปแบบ "รหัส ชื่อเล่น": "${row.raw_name}"`);
+    if (!nm) bad(`ชื่อไม่ตรงรูปแบบ "รหัส ชื่อเล่น": "${row.raw_name}"`, ["name"]);
     else Object.assign(row, nm);
     const sales = parseNum(get("sales"));
     if (sales && typeof sales === "object") { row.status_code = sales.text.toUpperCase(); row.sales = null; }
     else row.sales = sales;
-    const num = (k, label) => { const v = parseNum(get(k)); if (v && typeof v === "object") { badField(`${label} ไม่ใช่ตัวเลข: "${v.text}"`); return null; } return v; };
+    const num = (k, label) => { const v = parseNum(get(k)); if (v && typeof v === "object") { badField(`${label} ไม่ใช่ตัวเลข: "${v.text}"`, [k]); return null; } return v; };
     // เวลาที่พิมพ์แบบ 2:05 หรือ 2:05:00 ก็อ่านได้
     const time = (k, label) => { const v0 = get(k); if (v0 instanceof Date) return v0.getHours() + v0.getMinutes() / 100; const raw = String(v0 ?? "").trim(), m = raw.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/); if (m) return +m[1] + +m[2] / 100; return num(k, label); };
     row.orders = num("orders", "Order"); row.basket = num("basket", "Basket"); row.calls = num("calls", "Total Call");
@@ -103,29 +103,30 @@ export function parseRunrat(aoa) {
     const talk = time("talk", "Talk Time"), avg = time("avg", "Avg Talk Time");
     row.talk_raw = talk; row.avg_raw = avg;
     row.talk_hours = talk == null ? null : hmToHours(talk);
-    if (talk != null && row.talk_hours == null) badField(`เวลาคุย ${talk}: ส่วนนาทีเกิน 59 (ต้องเป็น ชม.นาที)`);
+    if (talk != null && row.talk_hours == null) badField(`เวลาคุย ${talk}: ส่วนนาทีเกิน 59 (ต้องเป็น ชม.นาที)`, ["talk"]);
     row.avg_talk_sec = avg == null ? null : msToSec(avg);
-    if (avg != null && row.avg_talk_sec == null) badField(`เวลาเฉลี่ย ${avg}: ส่วนวินาทีเกิน 59 (ต้องเป็น นาที.วินาที)`);
-    if (row.contactable != null && row.leads_called != null && row.contactable > row.leads_called) row.issues.push({ level: LEVEL.warn, kind: "contact_gt_called", msg: `ลีดติดต่อได้ (${row.contactable}) มากกว่าลีดที่โทร (${row.leads_called})` });
+    if (avg != null && row.avg_talk_sec == null) badField(`เวลาเฉลี่ย ${avg}: ส่วนวินาทีเกิน 59 (ต้องเป็น นาที.วินาที)`, ["avg"]);
+    if (row.contactable != null && row.leads_called != null && row.contactable > row.leads_called) row.issues.push({ level: LEVEL.warn, kind: "contact_gt_called", msg: `ลีดติดต่อได้ (${row.contactable}) มากกว่าลีดที่โทร (${row.leads_called})`, cols: ["contactable", "called"] });
     rows.push(row);
   }
-  return { rows };
+  return { rows, col };
 }
 
 const median = (a) => { if (!a.length) return 0; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+const fmtHM = (h) => { let H = Math.floor(h), M = Math.round((h - H) * 60); if (M === 60) { H++; M = 0; } return `${H}.${String(M).padStart(2, "0")}`; };
 const fmtSec = (s) => `${Math.floor(s / 60)} นาที ${Math.round(s % 60)} วินาที`;
 export const DEFAULT_LIMITS = { avgGapSec: 60, maxAvgSec: 600, spikeX: 3, basketTol: 0.02, successTol: 1 };
 
 // ตรวจความผิดปกติ (แถวทั้งไฟล์ใช้เป็นฐานเปรียบเทียบ) ; today = วันนี้ (ห้ามวันในอนาคต)
 export function validateRunrat(rows, { today, limits = DEFAULT_LIMITS } = {}) {
   const L = { ...DEFAULT_LIMITS, ...limits };
-  const warn = (r, kind, msg) => r.issues.push({ level: LEVEL.warn, kind, msg });
+  const warn = (r, kind, msg, cols) => r.issues.push({ level: LEVEL.warn, kind, msg, cols });
   const seen = new Map();
   rows.forEach((r) => {
     if (!r.work_date || !r.emp_code) return;
-    if (today && r.work_date > today) r.issues.push({ level: LEVEL.error, kind: "future", msg: `วันที่ ${r.work_date} เป็นวันในอนาคต` });
+    if (today && r.work_date > today) r.issues.push({ level: LEVEL.error, kind: "future", msg: `วันที่ ${r.work_date} เป็นวันในอนาคต`, cols: ["date"] });
     const k = r.work_date + "|" + r.emp_code;
-    if (seen.has(k)) r.issues.push({ level: LEVEL.error, kind: "dup", msg: `ซ้ำกับแถว ${seen.get(k).line} (วันเดียวกัน คนเดียวกัน)` });
+    if (seen.has(k)) r.issues.push({ level: LEVEL.error, kind: "dup", msg: `ซ้ำกับแถว ${seen.get(k).line} (วันเดียวกัน คนเดียวกัน)`, cols: ["date", "name"] });
     else seen.set(k, r);
   });
   // ค่ากลางยอดต่อวันของแต่ละคน (ใช้จับตัวเลขพิมพ์ผิดหลัก)
@@ -140,19 +141,19 @@ export function validateRunrat(rows, { today, limits = DEFAULT_LIMITS } = {}) {
       const H = r.answered || 0;
       if (r.talk_hours != null && r.avg_talk_sec != null && H > 0) {
         const per = (r.talk_hours * 3600) / H;
-        if (Math.abs(per - r.avg_talk_sec) > L.avgGapSec) warn(r, "talk_vs_avg", `เวลาคุยรวม ÷ สายรับ = ${fmtSec(per)} ต่อสาย แต่เวลาเฉลี่ยในชีต = ${fmtSec(r.avg_talk_sec)}`);
-      } else if (r.talk_hours != null && H > 0 && (r.talk_hours * 3600) / H > L.maxAvgSec) warn(r, "talk_long", `คุยเฉลี่ย ${fmtSec((r.talk_hours * 3600) / H)} ต่อสาย (ปกติ 1–3 นาที)`);
-      if ((r.sales || 0) > 0 && !r.orders) warn(r, "sales_no_order", `มียอดขาย ${r.sales} แต่ออเดอร์เป็น 0`);
-      if (!(r.sales > 0) && r.orders > 0) warn(r, "order_no_sales", `มีออเดอร์ ${r.orders} แต่ไม่มียอดขาย`);
-      if (r.orders > 0 && r.answered != null && r.orders > r.answered) warn(r, "orders_gt_answer", `ออเดอร์ (${r.orders}) มากกว่าสายที่ลูกค้ารับ (${r.answered})`);
-      if (r.basket != null && r.orders > 0 && r.sales > 0) { const b = r.sales / r.orders; if (Math.abs(r.basket - b) > Math.max(1.5, b * L.basketTol)) warn(r, "basket", `Basket ในชีต ${r.basket} ไม่ตรงกับยอด ÷ ออเดอร์ = ${Math.round(b)}`); }
-      if (r.success != null && r.answered > 0 && r.orders != null) { const sr = (r.orders / r.answered) * 100; if (Math.abs(r.success - sr) > L.successTol) warn(r, "success", `% Success ในชีต ${r.success}% ไม่ตรงกับออเดอร์ ÷ สายรับ = ${sr.toFixed(2)}%`); }
+        if (Math.abs(per - r.avg_talk_sec) > L.avgGapSec) warn(r, "talk_vs_avg", `เวลาคุยรวม ÷ สายรับ = ${fmtSec(per)} ต่อสาย แต่เวลาเฉลี่ยในชีต = ${fmtSec(r.avg_talk_sec)} (ถ้าเฉลี่ยถูก เวลาคุยรวมควรเป็น ${fmtHM((r.avg_talk_sec * H) / 3600)})`, ["talk", "avg"]);
+      } else if (r.talk_hours != null && H > 0 && (r.talk_hours * 3600) / H > L.maxAvgSec) warn(r, "talk_long", `คุยเฉลี่ย ${fmtSec((r.talk_hours * 3600) / H)} ต่อสาย (ปกติ 1–3 นาที)`, ["talk"]);
+      if ((r.sales || 0) > 0 && !r.orders) warn(r, "sales_no_order", `มียอดขาย ${r.sales} แต่ออเดอร์เป็น 0`, ["sales", "orders"]);
+      if (!(r.sales > 0) && r.orders > 0) warn(r, "order_no_sales", `มีออเดอร์ ${r.orders} แต่ไม่มียอดขาย`, ["sales", "orders"]);
+      if (r.orders > 0 && r.answered != null && r.orders > r.answered) warn(r, "orders_gt_answer", `ออเดอร์ (${r.orders}) มากกว่าสายที่ลูกค้ารับ (${r.answered})`, ["orders", "answered"]);
+      if (r.basket != null && r.orders > 0 && r.sales > 0) { const b = r.sales / r.orders; if (Math.abs(r.basket - b) > Math.max(1.5, b * L.basketTol)) warn(r, "basket", `Basket ในชีต ${r.basket} ไม่ตรงกับยอด ÷ ออเดอร์ = ${Math.round(b)}`, ["basket"]); }
+      if (r.success != null && r.answered > 0 && r.orders != null) { const sr = (r.orders / r.answered) * 100; if (Math.abs(r.success - sr) > L.successTol) warn(r, "success", `% Success ในชีต ${r.success}% ไม่ตรงกับออเดอร์ ÷ สายรับ = ${sr.toFixed(2)}%`, ["success"]); }
       const m = med.get(r.emp_code);
-      if (m > 0 && r.sales > 0 && (r.sales > m * L.spikeX || r.sales < m / L.spikeX)) warn(r, "spike", `ยอด ${r.sales} ต่างจากปกติของคนนี้ (${Math.round(m)}) เกิน ${L.spikeX} เท่า`);
+      if (m > 0 && r.sales > 0 && (r.sales > m * L.spikeX || r.sales < m / L.spikeX)) warn(r, "spike", `ยอด ${r.sales} ต่างจากปกติของคนนี้ (${Math.round(m)}) เกิน ${L.spikeX} เท่า`, ["sales"]);
     }
     const p = prevOf.get(r.emp_code);
-    if (p && worked && r.sales > 0 && ["sales", "orders", "answered", "talk_raw", "leads_called"].every((k) => r[k] === p[k])) warn(r, "copy", `ตัวเลขทุกช่องเหมือนวันที่ ${p.work_date} (ลืมแก้หลังคัดลอก?)`);
-    if (p && r.team && p.team && r.team !== p.team) r.issues.push({ level: LEVEL.info, kind: "team_change", msg: `ทีมเปลี่ยนจาก ${p.team} เป็น ${r.team}` });
+    if (p && worked && r.sales > 0 && ["sales", "orders", "answered", "talk_raw", "leads_called"].every((k) => r[k] === p[k])) warn(r, "copy", `ตัวเลขทุกช่องเหมือนวันที่ ${p.work_date} (ลืมแก้หลังคัดลอก?)`, ["sales", "orders", "answered", "talk", "called"]);
+    if (p && r.team && p.team && r.team !== p.team) r.issues.push({ level: LEVEL.info, kind: "team_change", msg: `ทีมเปลี่ยนจาก ${p.team} เป็น ${r.team}`, cols: ["team"] });
     prevOf.set(r.emp_code, r);
   });
   return rows;
@@ -166,3 +167,18 @@ export function parseSheetLink(url) {
 }
 export const csvUrl = ({ id, gid }) => `https://docs.google.com/spreadsheets/d/${id}/export?format=csv${gid ? `&gid=${gid}` : ""}`;
 export const cellUrl = ({ id, gid }, line) => `https://docs.google.com/spreadsheets/d/${id}/edit#gid=${gid ?? 0}&range=A${line}`;
+
+// ตาราง "TSM ปัญหา" สำหรับส่งออก: items = [[row, issues]], col = ตำแหน่งคอลัมน์จาก parseRunrat
+// รหัสสี "I=W,N=W" บอกช่องที่ต้องทาสี (E = แดง ผิดพลาด, W = เหลือง ผิดปกติ) ให้ Apps Script ในชีต Runrat
+export function issueSheetRows(items, col) {
+  const letter = (k) => (col[k] == null ? null : String.fromCharCode(65 + col[k]));
+  const rawDate = (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v ?? ""));
+  const out = [["แถว", "วันที่", "ชื่อ", "ระดับ", "ช่องที่ต้องดู", "เหตุผล", "รหัสสี"]];
+  [...items].sort((a, b) => a[0].line - b[0].line).forEach(([r, iss]) => {
+    const code = new Map();
+    iss.forEach((x) => (x.cols || []).map(letter).filter(Boolean).forEach((c) => { if (x.level === "error" || !code.has(c)) code.set(c, x.level === "error" ? "E" : "W"); }));
+    out.push([r.line, r.work_date || rawDate(r.raw_date), r.raw_name, iss.some((x) => x.level === "error") ? "ผิดพลาด" : "ผิดปกติ",
+      [...code.keys()].sort().join(", "), iss.map((x) => x.msg).join(" · "), [...code].map(([c, l]) => c + "=" + l).join(",")]);
+  });
+  return out;
+}
