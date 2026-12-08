@@ -349,10 +349,9 @@ export function Home({ supabase, info, go, openDay, unread }) {
         <div className="sx-hero-today">
           <div className="sx-hero-k">วันนี้</div>
           {today?.leave_code ? <b>{today.leave_name || today.leave_code}</b>
-            : today?.shift_code ? <b>กะ {today.shift_code} · {(today.start_time || "").slice(0, 5)}–{(today.end_time || "").slice(0, 5)}</b> : <b>ไม่มีกะ</b>}
-          <div className="sx-hero-s">{today?.work_mode ? (today.work_mode === "WFH" ? "WFH · " : "Onsite · ") : ""}ดูแล {d.asg.length} เพจ{pending ? ` · คำขอรออนุมัติ ${pending}` : ""}{unread ? ` · ข่าวใหม่ ${unread}` : ""}</div>
+            : today?.shift_code ? <b>วันทำงาน</b> : <b>ยังไม่ได้ลงตาราง</b>}
+          <div className="sx-hero-s">{[pending && `คำขอรออนุมัติ ${pending}`, unread && `ข่าวใหม่ ${unread}`].filter(Boolean).join(" · ")}</div>
           <div className="sx-hero-btns">
-            <button className="sx-btn-light" onClick={() => go("pages")}><Store size={14} /> เพจวันนี้</button>
             {calc.lastData && <button className="sx-btn-light" onClick={() => openDay(calc.lastData)}><TrendingUp size={14} /> ผลงานล่าสุด ({fmtShortD(calc.lastData)})</button>}
           </div>
           <div className="sx-hero-note">ยอดขายอัปเดตตามรอบนำเข้า · ล่าสุดถึง {calc.lastData ? fmtDate(calc.lastData) : "–"}</div>

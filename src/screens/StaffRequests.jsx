@@ -57,7 +57,7 @@ export default function StaffRequests({ app, onChanged }) {
 
   return (
     <section>
-      <PageHead title="คำขอพนักงาน" sub="คำขอลา สลับกะ และสลับวันหยุดจากบัญชีพนักงาน · อนุมัติแล้วระบบแก้ตารางกะให้เอง และเก็บประวัติก่อน/หลังไว้" />
+      <PageHead title="คำขอพนักงาน" sub="คำขอลาและสลับวันหยุดจากบัญชีพนักงาน · อนุมัติแล้วระบบแก้ตารางกะให้เอง และเก็บประวัติก่อน/หลังไว้" />
       <div className="org-tabs">
         <button className={"org-tab" + (view === "pending" ? " active" : "")} onClick={() => setView("pending")}>รออนุมัติ</button>
         <button className={"org-tab" + (view === "done" ? " active" : "")} onClick={() => setView("done")}>ประวัติ</button>
@@ -73,6 +73,7 @@ export default function StaffRequests({ app, onChanged }) {
                 <div className="row-actions">{r.status === "pending" && pstat(r)}<span className="pill" style={{ background: color + "1A", color }}>{label}</span></div>
               </div>
               {r.reason && <div className="small">เหตุผล: {r.reason}</div>}
+              {r.rule_warnings?.length > 0 && <div className="banner-warn small" style={{ margin: "4px 0" }}>ผิดกติกาวันหยุด: {r.rule_warnings.join(" · ")}</div>}
               <div className="muted small">ยื่นเมื่อ {when(r.created_at)}{r.decided_at ? ` · ตัดสินโดย ${r.decided_by || "-"} ${when(r.decided_at)}` : ""}{r.decision_note ? ` · หมายเหตุ: ${r.decision_note}` : ""}</div>
               {r.status === "pending" && (
                 <>

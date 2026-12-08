@@ -1178,3 +1178,8 @@ input.changed { border-color:#C98A3A !important; background:#FFFBF2; }
 
 .admin-watermark { opacity:.04; z-index:9000; }
 @media print { .admin-watermark { opacity:.08; } }
+
+/* TSM: ช่องที่ผิดกติกาวันหยุด */
+.rgrid td.rule-bad { box-shadow: inset 0 0 0 3px #C1443B; position: relative; }
+.rgrid td.rule-bad::after { content: "!"; position: absolute; top: 1px; right: 3px; font-size: 10px; font-weight: 800; color: #fff; background: #C1443B; border-radius: 6px; padding: 0 3px; line-height: 12px; }
+.rgrid td.rg-sum.rule-bad { color: #C1443B; font-weight: 700; }

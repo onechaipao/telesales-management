@@ -210,7 +210,7 @@ create table if not exists public.teams (
 );
 select public.apply_std_policies('teams', 'manageEmployees');
 insert into public.teams (code, name, color, sort_order) values
-  ('A', 'ทีม A', '#3E7CB1', 1), ('B', 'ทีม B', '#C98A3A', 2), ('SCM', 'ทีม SCM', '#2F6F5E', 3)
+  ('A', 'ทีม A', '#3E7CB1', 1), ('B', 'ทีม B', '#C98A3A', 2), ('C', 'ทีม C', '#2F6F5E', 3), ('P', 'ทีม P', '#8B5E83', 4)
 on conflict (code) do nothing;
 
 create table if not exists public.employee_statuses (
@@ -238,9 +238,8 @@ create table if not exists public.shift_types (
 );
 select public.apply_std_policies('shift_types', 'manageRoster');
 insert into public.shift_types (code, name, start_time, end_time, color, sort_order) values
-  ('M06', 'กะเช้า 06:00–15:00', '06:00', '15:00', '#E0A43A', 1),
-  ('M08', 'กะเช้า 08:00–17:00', '08:00', '17:00', '#2F6F5E', 2),
-  ('A15', 'กะบ่าย 15:00–24:00', '15:00', '00:00', '#3E5C9A', 3)
+  -- TSM: ทีม Telesale ทำงานกะเดียว ช่องที่ไม่ใช่วันหยุด/ลา = วันทำงาน (D)
+  ('D', 'วันทำงาน', null, null, '#E6F0EB', 1)
 on conflict (code) do nothing;
 
 -- work location (Onsite = เข้าออฟฟิศ / WFH = ทำงานที่บ้าน). Each shift has a default;
@@ -249,7 +248,6 @@ do $$ begin
   if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'shift_types' and column_name = 'default_work_mode') then
     alter table public.shift_types add column default_work_mode text not null default 'OFFICE'
       constraint shift_types_work_mode_chk check (default_work_mode in ('OFFICE', 'WFH'));
-    update public.shift_types set default_work_mode = 'WFH' where code = 'A15';
   end if;
 end $$;
 
@@ -265,13 +263,25 @@ create table if not exists public.leave_types (
 );
 select public.apply_std_policies('leave_types', 'manageRoster');
 insert into public.leave_types (code, name, color, is_day_off, paid, sort_order) values
-  ('OFF', 'วันหยุด', '#98A2B3', true, true, 1),
-  ('SICK', 'ลาป่วย', '#C1443B', false, true, 2),
-  ('PERS', 'ลากิจ', '#B2730D', false, true, 3),
-  ('VAC', 'ลาพักร้อน', '#8B5E83', false, true, 4),
-  ('NOPAY', 'ลาไม่รับค่าจ้าง', '#475467', false, false, 5),
-  ('TRIP', 'เที่ยวบริษัท / Outing', '#0E9384', true, true, 6)
+  ('OFF', 'วันหยุดประจำสัปดาห์', '#98A2B3', true, true, 1),
+  ('PH', 'วันหยุดนักขัตฤกษ์', '#5FA8A0', true, true, 2),
+  ('SL', 'ลาป่วย', '#C1443B', false, true, 3),
+  ('BL', 'ลากิจ', '#B2730D', false, true, 4),
+  ('VAC', 'ลาพักร้อน', '#8B5E83', false, true, 5),
+  ('ML', 'ลาคลอด', '#D98880', false, true, 6),
+  ('OL', 'ลาอุปสมบท (ลาบวช)', '#E0A43A', false, true, 7),
+  ('MIL', 'ลารับราชการทหาร', '#1B2A4C', false, true, 8),
+  ('TL', 'ลาฝึกอบรม', '#3E5C9A', false, true, 9),
+  ('UL', 'ลาไม่รับค่าจ้าง', '#475467', false, false, 10),
+  ('ABS', 'ขาดงาน', '#7A271A', false, false, 11),
+  ('TRIP', 'เที่ยวบริษัท / Outing', '#0E9384', true, true, 12)
 on conflict (code) do nothing;
+-- TSM: rule_exempt = ไม่อยู่ภายใต้กติกาวันหยุด
+alter table public.leave_types add column if not exists rule_exempt boolean not null default false;
+update public.leave_types set rule_exempt = true where code in ('SL', 'ML', 'MIL', 'ABS', 'PH', 'TRIP');
+-- พนักงานยื่นขอได้เฉพาะประเภทลา (วันหยุด / นักขัตฤกษ์ / เที่ยวบริษัท / ขาดงาน หัวหน้าเป็นคนลงตาราง)
+alter table public.leave_types add column if not exists requestable boolean not null default true;
+update public.leave_types set requestable = false where code in ('OFF', 'PH', 'TRIP', 'ABS');
 
 -- ---------------------------------------------------------------------------
 -- employees (admins). emp_code = the code used in the BC export, e.g. SCM_0001
@@ -1916,7 +1926,7 @@ $$;
 create or replace function public.my_leave_types()
 returns table (code text, name text, color text, is_day_off boolean)
 language sql stable security definer set search_path = public as $$
-  select code, name, color, is_day_off from public.leave_types where public.my_employee() is not null order by sort_order, code;
+  select code, name, color, is_day_off from public.leave_types where public.my_employee() is not null and active and requestable order by sort_order, code;
 $$;
 
 -- own pages: close rate vs the page's average
@@ -2091,17 +2101,69 @@ begin
 end; $$;
 
 drop function if exists public.submit_request(text, date, date, text, uuid, date, text);
+-- ---------------------------------------------------------------------------
+-- TSM: กติกาวันหยุด (ตั้งค่าได้ ค่าเริ่มต้น = ไม่จำกัด)
+-- รหัสที่ rule_exempt = true (ลาป่วย ลาคลอด ขาดงาน ฯลฯ) ไม่อยู่ภายใต้กติกา
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.dayoff_rules (
+  id int primary key default 1 check (id = 1),
+  max_off_month int check (max_off_month is null or max_off_month >= 0),          -- วัน OFF สูงสุดต่อคนต่อเดือน
+  max_away_team_day int check (max_away_team_day is null or max_away_team_day >= 0), -- หยุด/ลาพร้อมกันสูงสุดต่อทีมต่อวัน
+  blocked_weekdays int[] not null default '{}',                                   -- 1 = จันทร์ ... 7 = อาทิตย์
+  blocked_dates date[] not null default '{}',
+  mode text not null default 'warn' check (mode in ('warn', 'block')),            -- ผิดกติกา: แค่เตือน / ไม่ให้ยื่น
+  updated_at timestamptz not null default now()
+);
+select public.apply_std_policies('dayoff_rules', 'manageRoster');
+insert into public.dayoff_rules (id) values (1) on conflict (id) do nothing;
+alter table public.staff_requests add column if not exists rule_warnings text[];
+
+-- what would break if p_emp stops working on p_dates with p_code; p_freed = dates p_emp goes back to work in the same request
+create or replace function public._rule_issues(p_emp uuid, p_dates date[], p_code text, p_freed date[] default '{}', p_check_team boolean default true)
+returns text[] language plpgsql stable security definer set search_path = public as $$
+declare r public.dayoff_rules%rowtype; ex boolean; out text[] := '{}'; d date; tm text; n int; m date;
+begin
+  select * into r from public.dayoff_rules where id = 1;
+  select rule_exempt into ex from public.leave_types where code = p_code;
+  if r.id is null or coalesce(ex, false) then return out; end if;
+  select team into tm from public.employees where id = p_emp;
+  foreach d in array p_dates loop
+    if extract(isodow from d)::int = any(r.blocked_weekdays) then out := out || format('%s เป็นวันในสัปดาห์ที่ห้ามหยุด', to_char(d, 'DD/MM')); end if;
+    if d = any(r.blocked_dates) then out := out || format('%s เป็นวันห้ามหยุด', to_char(d, 'DD/MM')); end if;
+    if p_check_team and r.max_away_team_day is not null then
+      select count(*) into n from public.roster ro join public.employees e on e.id = ro.employee_id
+        join public.leave_types lt on lt.code = ro.leave_code
+      where ro.work_date = d and e.team is not distinct from tm and e.id <> p_emp and not lt.rule_exempt;
+      if n + 1 > r.max_away_team_day then out := out || format('%s ทีม %s จะหยุด/ลาพร้อมกัน %s คน (กำหนดไม่เกิน %s)', to_char(d, 'DD/MM'), coalesce(tm, '-'), n + 1, r.max_away_team_day); end if;
+    end if;
+  end loop;
+  if p_code = 'OFF' and r.max_off_month is not null then
+    for m in select distinct date_trunc('month', x)::date from unnest(p_dates) x loop
+      select count(*) into n from public.roster where employee_id = p_emp and leave_code = 'OFF'
+        and date_trunc('month', work_date)::date = m and work_date <> all(p_dates) and work_date <> all(p_freed);
+      n := n + (select count(*) from unnest(p_dates) x where date_trunc('month', x)::date = m);
+      if n > r.max_off_month then out := out || format('เดือน %s วันหยุด OFF รวม %s วัน (กำหนดไม่เกิน %s)', to_char(m, 'MM/YYYY'), n, r.max_off_month); end if;
+    end loop;
+  end if;
+  return out;
+end; $$;
+revoke all on function public._rule_issues(uuid, date[], text, date[], boolean) from public, authenticated;
+
 create or replace function public.submit_request(p_kind text, p_from date, p_to date, p_leave_code text, p_with uuid, p_with_date date, p_reason text)
 returns uuid language plpgsql security definer set search_path = public as $$
-declare me uuid := public.my_employee(); rid uuid; mine text; theirs text;
+declare me uuid := public.my_employee(); rid uuid; mine text; theirs text; w text[] := '{}'; blk boolean;
 begin
+  select mode = 'block' into blk from public.dayoff_rules where id = 1;
   if me is null then raise exception 'สำหรับบัญชีพนักงานเท่านั้น'; end if;
   if p_from is null or p_from < current_date - 31 then raise exception 'วันที่ไม่ถูกต้อง'; end if;
   if p_kind = 'leave' then
     if p_to is null or p_to < p_from or p_to - p_from > 31 then raise exception 'ช่วงวันลาไม่ถูกต้อง (ไม่เกิน 31 วัน)'; end if;
     if not exists (select 1 from public.leave_types where code = p_leave_code) then raise exception 'ไม่รู้จักประเภทการลา'; end if;
-    insert into public.staff_requests (employee_id, kind, date_from, date_to, leave_code, reason)
-    values (me, 'leave', p_from, p_to, p_leave_code, nullif(trim(p_reason), '')) returning id into rid;
+    w := public._rule_issues(me, array(select generate_series(p_from, p_to, interval '1 day')::date), p_leave_code);
+    if coalesce(blk, false) and cardinality(w) > 0 then raise exception 'ผิดกติกาวันหยุด: %', array_to_string(w, ' · '); end if;
+    insert into public.staff_requests (employee_id, kind, date_from, date_to, leave_code, reason, rule_warnings)
+    values (me, 'leave', p_from, p_to, p_leave_code, nullif(trim(p_reason), ''), nullif(w, '{}')) returning id into rid;
     return rid;
   end if;
   if p_kind not in ('swap', 'dayoff') then raise exception 'ประเภทคำขอไม่ถูกต้อง'; end if;
@@ -2125,8 +2187,12 @@ begin
     if public._works(me, p_from) then raise exception 'วันแรกต้องเป็นวันหยุดของคุณ'; end if;
     if not public._works(me, p_with_date) then raise exception 'วันที่จะหยุดแทนต้องเป็นวันที่คุณมีกะ'; end if;
     if not public._works(p_with, p_from) or public._works(p_with, p_with_date) then raise exception 'เพื่อนต้องเข้ากะในวันหยุดของคุณ และหยุดในวันที่คุณจะหยุดแทน'; end if;
-    insert into public.staff_requests (employee_id, kind, date_from, date_to, swap_with, swap_date, reason, partner_status)
-    values (me, 'dayoff', p_from, p_from, p_with, p_with_date, nullif(trim(p_reason), ''), 'pending') returning id into rid;
+    -- ฉันหยุดวัน p_with_date แทน p_from / เพื่อนหยุดวัน p_from แทน p_with_date (ในทีมเดียวกัน จำนวนคนหยุดต่อวันจึงไม่เปลี่ยน)
+    w := public._rule_issues(me, array[p_with_date], 'OFF', array[p_from], false)
+      || public._rule_issues(p_with, array[p_from], 'OFF', array[p_with_date], false);
+    if coalesce(blk, false) and cardinality(w) > 0 then raise exception 'ผิดกติกาวันหยุด: %', array_to_string(w, ' · '); end if;
+    insert into public.staff_requests (employee_id, kind, date_from, date_to, swap_with, swap_date, reason, partner_status, rule_warnings)
+    values (me, 'dayoff', p_from, p_from, p_with, p_with_date, nullif(trim(p_reason), ''), 'pending', nullif(w, '{}')) returning id into rid;
   end if;
   return rid;
 end; $$;

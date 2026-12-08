@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { TH_DOW } from "../lib/helpers";
 import { Plus, Pencil, Trash2, Save } from "lucide-react";
 import { Modal, Field, PageHead, CodeChip } from "../ui";
 import { fmtTime, errText } from "../lib/helpers";
@@ -30,6 +31,8 @@ const CONFIG = {
       { k: "color", label: "สี", type: "color" },
       { k: "is_day_off", label: "เป็นวันหยุดประจำ (ไม่ใช่การลา)", type: "bool", def: false },
       { k: "paid", label: "ได้รับค่าจ้าง", type: "bool", def: true },
+      { k: "rule_exempt", label: "ไม่อยู่ภายใต้กติกาวันหยุด (เช่น ลาป่วย)", type: "bool", def: false },
+      { k: "requestable", label: "พนักงานยื่นขอเองได้", type: "bool", def: true },
       { k: "sort_order", label: "ลำดับ", type: "number" },
       { k: "active", label: "ใช้งาน", type: "bool", def: true },
     ],
@@ -166,17 +169,64 @@ function MasterList({ app, cfgKey }) {
   );
 }
 
+// TSM: กติกาวันหยุด (แถวเดียว) ค่าว่าง = ไม่จำกัด
+function DayoffRules({ app }) {
+  const can = app.perms.manageRoster;
+  const [r, setR] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [newDate, setNewDate] = useState("");
+  useEffect(() => { app.supabase.from("dayoff_rules").select("*").eq("id", 1).maybeSingle().then(({ data }) => setR(data || { id: 1, blocked_weekdays: [], blocked_dates: [], mode: "warn" })); }, []);
+  if (!r) return <div className="card muted">กำลังโหลด…</div>;
+  const num = (v) => (v === "" || v == null ? null : Math.max(0, Math.round(+v)));
+  const wd = new Set(r.blocked_weekdays || []);
+  const toggleWd = (iso) => { const n = new Set(wd); n.has(iso) ? n.delete(iso) : n.add(iso); setR({ ...r, blocked_weekdays: [...n].sort() }); };
+  const save = async () => {
+    setBusy(true);
+    const { error } = await app.supabase.from("dayoff_rules").upsert({ id: 1, max_off_month: r.max_off_month, max_away_team_day: r.max_away_team_day, blocked_weekdays: r.blocked_weekdays || [], blocked_dates: r.blocked_dates || [], mode: r.mode, updated_at: new Date().toISOString() });
+    setBusy(false);
+    if (error) app.fail("บันทึกกติกาไม่สำเร็จ", error); else app.flash("บันทึกกติกาวันหยุดแล้ว");
+  };
+  return (
+    <div className="card">
+      <p className="muted small">ช่องที่เว้นว่าง = ไม่จำกัด · กติกาใช้กับวันหยุด (OFF) และการลาที่ไม่ได้ยกเว้น ส่วนลาป่วย ลาคลอด ขาดงาน ฯลฯ ไม่นับ (ตั้งได้ที่แท็บ "ประเภทวันหยุด / การลา")</p>
+      <div className="form-grid">
+        <Field label="วันหยุด OFF สูงสุดต่อคนต่อเดือน"><input type="number" min={0} disabled={!can} value={r.max_off_month ?? ""} onChange={(e) => setR({ ...r, max_off_month: num(e.target.value) })} placeholder="ไม่จำกัด" /></Field>
+        <Field label="หยุด/ลาพร้อมกันสูงสุดต่อทีมต่อวัน (คน)"><input type="number" min={0} disabled={!can} value={r.max_away_team_day ?? ""} onChange={(e) => setR({ ...r, max_away_team_day: num(e.target.value) })} placeholder="ไม่จำกัด" /></Field>
+        <Field label="เมื่อผิดกติกา (คำขอของพนักงาน)">
+          <select disabled={!can} value={r.mode} onChange={(e) => setR({ ...r, mode: e.target.value })}>
+            <option value="warn">แค่เตือน — ส่งคำขอได้ หัวหน้าเห็นคำเตือน</option>
+            <option value="block">ไม่ให้ยื่น — ระบบปฏิเสธคำขอ</option>
+          </select>
+        </Field>
+      </div>
+      <div className="field" style={{ marginTop: 10 }}><span>วันในสัปดาห์ที่ห้ามหยุด</span>
+        <div className="chip-row">{[1, 2, 3, 4, 5, 6, 7].map((iso) => (
+          <label key={iso} className={"chip" + (wd.has(iso) ? " chip-on" : "")}><input type="checkbox" disabled={!can} checked={wd.has(iso)} onChange={() => toggleWd(iso)} /> {TH_DOW[iso % 7]}</label>
+        ))}</div>
+      </div>
+      <div className="field" style={{ marginTop: 10 }}><span>วันที่ห้ามหยุด (เช่น วันแคมเปญ)</span>
+        <div className="chip-row">
+          {(r.blocked_dates || []).map((d) => <span key={d} className="chip chip-on">{d} {can && <button type="button" className="btn-link" aria-label={`ลบ ${d}`} onClick={() => setR({ ...r, blocked_dates: r.blocked_dates.filter((x) => x !== d) })}>×</button>}</span>)}
+          {can && <span className="inline-row"><input type="date" value={newDate} onChange={(e) => setNewDate(e.target.value)} /><button type="button" className="btn-secondary" disabled={!newDate} onClick={() => { setR({ ...r, blocked_dates: [...new Set([...(r.blocked_dates || []), newDate])].sort() }); setNewDate(""); }}><Plus size={14} /> เพิ่ม</button></span>}
+        </div>
+      </div>
+      {can && <div className="modal-foot"><button className="btn-primary" disabled={busy} onClick={save}><Save size={15} /> {busy ? "กำลังบันทึก…" : "บันทึกกติกา"}</button></div>}
+    </div>
+  );
+}
+
 export default function MasterData({ app }) {
-  const [view, setView] = useState("shifts");
+  const [view, setView] = useState("rules");
   return (
     <section>
-      <PageHead title="ตั้งค่า กะ / วันลา / ทีม / สถานะ / สาเหตุ" sub="ทุกรายการเพิ่ม ลบ แก้ไขได้เอง ไม่ต้องแก้โค้ด" />
+      <PageHead title="ตั้งค่า วันหยุด / วันลา / ทีม / สถานะ" sub="ทุกรายการเพิ่ม ลบ แก้ไขได้เอง ไม่ต้องแก้โค้ด" />
       <div className="org-tabs">
-        {Object.entries(CONFIG).map(([k, c]) => (
+        <button className={"org-tab" + (view === "rules" ? " active" : "")} onClick={() => setView("rules")}>กติกาวันหยุด</button>
+        {Object.entries(CONFIG).filter(([k]) => k !== "shifts").map(([k, c]) => (
           <button key={k} className={"org-tab" + (view === k ? " active" : "")} onClick={() => setView(k)}>{c.title}</button>
         ))}
       </div>
-      <MasterList key={view} app={app} cfgKey={view} />
+      {view === "rules" ? <DayoffRules app={app} /> : <MasterList key={view} app={app} cfgKey={view} />}
     </section>
   );
 }

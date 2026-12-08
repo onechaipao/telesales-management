@@ -464,7 +464,7 @@ function MyRequests({ supabase, incoming, reloadIncoming }) {
       <Incoming supabase={supabase} list={incoming} reload={reloadIncoming} />
       <div className="card">
         <h4>ยื่นคำขอใหม่</h4>
-        <Seg value={kind} onChange={(k) => { setKind(k); setErr(""); setOk(""); }} options={[{ value: "leave", label: "ขอลา" }, { value: "swap", label: "ขอสลับกะ" }, { value: "dayoff", label: "ขอสลับวันหยุด" }]} />
+        <Seg value={kind} onChange={(k) => { setKind(k); setErr(""); setOk(""); }} options={[{ value: "leave", label: "ขอลา" }, { value: "dayoff", label: "ขอสลับวันหยุด" }]} />
         <div className="staff-form">
           {kind === "leave" && (
             <>
@@ -611,12 +611,12 @@ function NewsList({ news, onRead }) {
 
 /* ---------------- shell ---------------- */
 const SECTIONS = {
-  home: [HomeIcon, "หน้าแรก"], perf: [TrendingUp, "ผลงานของฉัน"], roster: [CalendarDays, "กะของฉัน"], pages: [LayoutGrid, "เพจของฉัน"],
-  req: [Inbox, "ขอลา / สลับกะ"], kb: [BookOpen, "คลังความรู้"], news: [Megaphone, "ข่าวสาร"], acc: [Settings, "โปรไฟล์ / ตั้งค่า"],
+  home: [HomeIcon, "หน้าแรก"], perf: [TrendingUp, "ผลงานของฉัน"], roster: [CalendarDays, "วันหยุดของฉัน"],
+  req: [Inbox, "ขอลา / สลับวันหยุด"], kb: [BookOpen, "คลังความรู้"], news: [Megaphone, "ข่าวสาร"], acc: [Settings, "โปรไฟล์ / ตั้งค่า"],
 };
 const SUBTITLE = {
-  home: "ภาพรวมวันนี้และเดือนนี้", perf: "ยอดขาย ออเดอร์ Conversion และเทียบกับค่ากลางของทีม", roster: "ตารางกะรายเดือน · คลิกวันที่เพื่อดูผลงานวันนั้น",
-  pages: "เพจที่ได้รับมอบหมายในแต่ละวัน", req: "ยื่นและติดตามคำขอลา / สลับกะ", kb: "สคริปต์ ข้อมูลสินค้า และวิธีทำงาน", news: "ประกาศจากหัวหน้าและผู้ดูแล", acc: "ข้อมูลของฉัน และการเปลี่ยนรหัสผ่าน",
+  home: "ภาพรวมวันนี้และเดือนนี้", perf: "ยอดขาย ออเดอร์ Conversion และเทียบกับค่ากลางของทีม", roster: "ตารางวันหยุดรายเดือน · คลิกวันที่เพื่อดูผลงานวันนั้น",
+  pages: "เพจที่ได้รับมอบหมายในแต่ละวัน", req: "ยื่นและติดตามคำขอลา / สลับวันหยุด", kb: "สคริปต์ ข้อมูลสินค้า และวิธีทำงาน", news: "ประกาศจากหัวหน้าและผู้ดูแล", acc: "ข้อมูลของฉัน และการเปลี่ยนรหัสผ่าน",
 };
 export default function StaffApp({ supabase, onLogout }) {
   const [info, setInfo] = useState(null);
