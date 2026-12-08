@@ -1210,3 +1210,12 @@ input.changed { border-color:#C98A3A !important; background:#FFFBF2; }
 .rp-tbl .num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .rp-tbl .coral { color:#B42318; }
 .kpi-coral .kpi-value { color:#B42318; }
+
+/* TSM: หน้าตรวจก่อนนำเข้า Runrat */
+.rr-preview { margin-top:14px; border-top:1px solid var(--border); padding-top:14px; }
+.rr-sec { border:1px solid #E4E7EC; border-radius:10px; padding:10px 12px; margin-top:10px; }
+.rr-sec summary { cursor:pointer; font-weight:600; display:flex; gap:6px; align-items:center; }
+.rr-sec.bad { border-color:#F4B8B2; background:#FFF8F7; } .rr-sec.bad summary { color:#B42318; }
+.rr-sec.warn { border-color:#F5D59A; background:#FFFCF5; } .rr-sec.warn summary { color:#93370D; }
+.rr-sec .rp-tbl { margin-top:8px; background:#fff; }
+.rr-sec select { font-size:12px; padding:2px 4px; min-width:170px; height:30px; }

@@ -2734,6 +2734,51 @@ select public.apply_std_policies('tls_daily', 'manageSales');
 create index if not exists idx_tls_daily_emp on public.tls_daily(employee_id, work_date);
 create index if not exists idx_tls_daily_date on public.tls_daily(work_date);
 
+-- import_batches รับการนำเข้า Runrat ด้วย
+alter table public.import_batches drop constraint if exists import_batches_kind_check;
+alter table public.import_batches add constraint import_batches_kind_check check (kind in ('bc_sales', 'page_report', 'runrat'));
+
+-- ลิงก์แหล่งข้อมูลที่วางไว้ (แท็บ Runrat / แท็บ Daily) ใช้ร่วมกันทุกคน
+create table if not exists public.tsm_sources (
+  key text primary key check (key in ('runrat', 'daily')),
+  url text not null,
+  updated_by text,
+  updated_at timestamptz not null default now()
+);
+select public.apply_std_policies('tsm_sources', 'manageSales');
+
+-- แถวที่ติดธง "ผิดปกติ" ให้ตรวจ · status: open = รอตรวจ, ok = ยืนยันว่าถูกต้อง
+-- row_sig = ลายเซ็นตัวเลขของแถว ถ้าแถวถูกแก้ในชีตจนตัวเลขเปลี่ยน ธงที่ยืนยันแล้วจะกลับมารอตรวจ
+create table if not exists public.tls_flags (
+  id bigint generated always as identity primary key,
+  work_date date not null,
+  emp_code text not null,
+  kind text not null,
+  message text not null,
+  sheet_line int,
+  row_sig text,
+  status text not null default 'open' check (status in ('open', 'ok')),
+  note text,
+  decided_by text,
+  decided_at timestamptz,
+  created_at timestamptz not null default now(),
+  unique (work_date, emp_code, kind)
+);
+select public.apply_std_policies('tls_flags', 'manageSales');
+create index if not exists idx_tls_flags_open on public.tls_flags(status, work_date);
+
+-- เป้ายอดรายคนรายวัน · source: sheet = ดึงจากแท็บ Daily, manual = ตั้งใน TSM (การดึงครั้งต่อไปไม่เขียนทับ)
+create table if not exists public.daily_targets (
+  work_date date not null,
+  employee_id uuid not null references public.employees(id) on delete cascade,
+  target numeric(14,2) not null check (target >= 0),
+  source text not null default 'sheet' check (source in ('sheet', 'manual')),
+  updated_by text,
+  updated_at timestamptz not null default now(),
+  primary key (work_date, employee_id)
+);
+select public.apply_std_policies('daily_targets', 'manageCommission');
+
 -- reports read many rows: give logged-in users more time than Supabase's default 8 s
 alter role authenticated set statement_timeout = '30s';
 notify pgrst, 'reload config';

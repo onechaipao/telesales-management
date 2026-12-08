@@ -5,6 +5,7 @@ import { thb, fmtDate } from "../lib/helpers";
 import { readWorkbook } from "../lib/io";
 import { parseBcWorkbook, parseFbWorkbook, parseSalesperson, chunk, normName } from "../lib/parsers";
 import { fetchAll } from "../lib/db";
+import { RunratImport, FlagReview } from "./RunratImport";
 
 const CHUNK = 1500;
 
@@ -26,6 +27,7 @@ export default function Imports({ app }) {
   const [result, setResult] = useState(null);
   const [unmatched, setUnmatched] = useState([]);
   const [working, setWorking] = useState(false);
+  const [flagKey, setFlagKey] = useState(0);
 
   const refresh = useCallback(async () => {
     const [b, a, u] = await Promise.all([
@@ -147,18 +149,15 @@ export default function Imports({ app }) {
 
   return (
     <section>
-      <PageHead title="นำเข้ายอดขาย / ลีด" sub="นำเข้าไฟล์เดิมหรือวันที่ซ้ำได้ ระบบจะแทนที่ข้อมูลของวันที่นั้นให้ (ไม่นับซ้ำ)" />
+      <PageHead title="นำเข้าข้อมูล" sub="ดึงผลงานรายวันจากชีต Runrat และนำเข้าไฟล์ BC · ดึงซ้ำได้ ระบบอัปเดตตามวันที่และพนักงาน ไม่ซ้ำซ้อน" />
+      <RunratImport app={app} onImported={() => { refresh(); setFlagKey((k) => k + 1); }} />
+      <FlagReview app={app} refreshKey={flagKey} />
       {!can && <div className="banner-warn">คุณดูได้อย่างเดียว — การนำเข้าต้องมีสิทธิ์ "นำเข้ายอดขายและลีด"</div>}
-      <div className="grid-2">
+      <div>
         <div className="card">
           <h4><FileSpreadsheet size={16} style={{ verticalAlign: -3 }} /> ไฟล์ BC export (ยอดขายรายคน × รายเพจ)</h4>
           <p className="muted small">ไฟล์ .csv หรือ .xlsx ที่มีคอลัมน์ <code>Dim Salesperson Name</code>, <code>Shop Name</code> และคอลัมน์วันที่ (เช่น 01/11/2026 หรือคู่ "01/11/2026 ยอดขาย" + "01/11/2026 ออเดอร์") — รหัสหน้าชื่อ (SCM_0001/…) ใช้ผูกกับพนักงาน</p>
           {can && <FileButton label="เลือกไฟล์ BC" icon={Upload} accept=".csv,.xlsx,.xls" disabled={working} onFile={pickBc} />}
-        </div>
-        <div className="card">
-          <h4><FileSpreadsheet size={16} style={{ verticalAlign: -3 }} /> รายงานเพจ Facebook (ลีด / ออเดอร์ / ยอดขายรายเพจ)</h4>
-          <p className="muted small">ไฟล์ Sale Report ที่มี 1 ชีตต่อ 1 วัน (หัวรายงาน "วันที่ 1 พ.ย. 2569") — แถวที่ชื่อเพจว่างจะถูกนับเป็นแคมเปญของเพจด้านบนให้อัตโนมัติ ชีตอื่นที่ไม่ใช่รายงานรายวันจะถูกข้าม</p>
-          {can && <FileButton label="เลือกไฟล์รายงานเพจ" icon={Upload} accept=".xlsx,.xls" disabled={working} onFile={pickFb} />}
         </div>
       </div>
 
@@ -234,9 +233,9 @@ export default function Imports({ app }) {
               <tbody>{batches.map((b) => (
                 <tr key={b.id}>
                   <td className="mono">{new Date(b.created_at).toLocaleString("th-TH")}</td>
-                  <td>{b.kind === "bc_sales" ? "BC export" : "รายงานเพจ"}{b.status !== "done" && <span className="pill" style={{ marginLeft: 6, color: "var(--coral)" }}>ไม่สมบูรณ์</span>}</td>
+                  <td>{b.kind === "bc_sales" ? "BC export" : b.kind === "runrat" ? "Runrat" : "รายงานเพจ"}{b.status !== "done" && <span className="pill" style={{ marginLeft: 6, color: "var(--coral)" }}>ไม่สมบูรณ์</span>}</td>
                   <td>{b.file_name}</td><td>{fmtDate(b.date_from)} – {fmtDate(b.date_to)}</td><td className="num">{thb(b.row_count)}</td><td className="small">{b.created_by_email}</td>
-                  <td className="row-actions">{can && <button className="icon-btn danger" aria-label="ลบ" onClick={() => delBatch(b)}><Trash2 size={14} /></button>}</td>
+                  <td className="row-actions">{can && b.kind !== "runrat" && <button className="icon-btn danger" aria-label="ลบ" onClick={() => delBatch(b)}><Trash2 size={14} /></button>}</td>
                 </tr>
               ))}</tbody>
             </SortTable>
