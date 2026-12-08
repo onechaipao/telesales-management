@@ -37,18 +37,18 @@ function run(grid, extraShift) {
 // 1) ปกติ: เหตุผลลงตรงแถวทุกแถว รวมแถวซ้ำ
 const grid = aoa.map((r) => r.map((x) => x));
 const A = run(grid);
-const rc = A.runrat.g[0].indexOf("เหตุผลจาก TSM");
-assert(rc === 14, "เหตุผลควรอยู่คอลัมน์ O (index 14) ได้ " + rc);
+const rc = A.runrat.g[0].indexOf("เหตุผลจาก TSM"), tc = A.runrat.g[0].indexOf("ประเภทปัญหา (TSM)");
+assert(tc === 14 && rc === 15, "ประเภทควรอยู่ O และเหตุผลอยู่ P ได้ " + tc + "," + rc);
 let hit = 0;
-A.tab.slice(1).forEach(([line, , , , , why, code]) => { assert(String(A.runrat.g[line - 1][rc]).includes(why), "แถว " + line + " เหตุผลไม่ตรง"); assert(A.runrat.g[line - 1][rc + 1] === code, "รหัสสีแถว " + line); hit++; });
+A.tab.slice(1).forEach(([line, , , , , why, code]) => { assert(String(A.runrat.g[line - 1][rc]) === why, "แถว " + line + " เหตุผลไม่ตรง"); assert(A.runrat.g[line - 1][tc] === A.tab.find((x) => x[0] === line)[3] && /^ผิด(พลาด|ปกติ)$/.test(A.runrat.g[line - 1][tc]), "ประเภทแถว " + line); assert(A.runrat.g[line - 1][rc + 1] === code, "รหัสสีแถว " + line); hit++; });
 const filled = A.runrat.g.slice(1).filter((r) => r[rc]).length;
 assert(filled === A.tab.length - 1, `จำนวนแถวที่มีเหตุผล ${filled} ≠ ${A.tab.length - 1}`);
 const dups = A.tab.filter((r) => String(r[5]).includes("ซ้ำกับแถว")).length;
-assert(A.runrat.cf.length === 2 && A.runrat.hidden.includes(16), "กฎสี 2 ข้อ + ซ่อนคอลัมน์ P");
+assert(A.runrat.cf.length === 2 && A.runrat.hidden.includes(17), "กฎสี 2 ข้อ + ซ่อนคอลัมน์ P");
 console.log(`ok ใส่ครบ ${hit} แถว (ซ้ำ ${dups}) · ${A.alertMsg.split("\n")[0]}`);
 // รันซ้ำ: ไม่เพิ่มคอลัมน์/กฎสีซ้ำ
 A.ctx.tsmApplyReasons();
-assert(A.runrat.g[0].filter((x) => x === "เหตุผลจาก TSM").length === 1 && A.runrat.cf.length === 2, "รันซ้ำแล้วซ้อน");
+assert(A.runrat.g[0].filter((x) => x === "ประเภทปัญหา (TSM)").length === 1 && A.runrat.cf.length === 2, "รันซ้ำแล้วซ้อน");
 console.log("ok รันซ้ำไม่ซ้อน");
 // 2) มีคนแทรกแถวหลังส่งออก: ต้องไม่ใส่ผิดแถว
 const g2 = aoa.map((r) => r.slice()); g2.splice(3000, 0, aoa[3000].slice());
@@ -60,5 +60,5 @@ assert(wrong === 0, "ใส่ผิดคน " + wrong);
 console.log(`ok แทรกแถว: ใส่ ${res.filter((x) => x === "ใส่แล้ว").length} · ข้าม ${res.filter((x) => String(x).startsWith("ไม่ได้ใส่")).length} (ไม่มีใส่ผิดคน)`);
 // 3) ล้าง
 A.ctx.tsmClearReasons();
-assert(A.runrat.g.slice(1).every((r) => !r[rc] && !r[rc + 1]), "ล้างไม่หมด");
+assert(A.runrat.g.slice(1).every((r) => !r[tc] && !r[rc] && !r[rc + 1]), "ล้างไม่หมด");
 console.log("ok ล้างเหตุผล");

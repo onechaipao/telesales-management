@@ -6,6 +6,7 @@
  * ไม่แตะคอลัมน์ A–N (สูตร IMPORTRANGE ที่ดึง A:N ไม่เปลี่ยน) และไม่ทับสีที่ทีมทาไว้เอง
  */
 var ISSUE_TAB = "TSM ปัญหา";
+var TYPE_HEAD = "ประเภทปัญหา (TSM)";
 var REASON_HEAD = "เหตุผลจาก TSM";
 var CODE_HEAD = "TSM รหัสสี";
 var RED = "#F4C7C3", YELLOW = "#FCE8B2";
@@ -50,21 +51,22 @@ function tsmFindRunrat_(ss) {
 function tsmCols_(rr) {
   var sh = rr.sh, last = sh.getLastColumn();
   var head = sh.getRange(rr.headRow, 1, 1, last).getDisplayValues()[0];
-  var c = head.indexOf(REASON_HEAD) + 1;
+  var c = head.indexOf(TYPE_HEAD) + 1;
   if (!c) {
     c = last + 1;
-    if (sh.getMaxColumns() < c + 1) sh.insertColumnsAfter(sh.getMaxColumns(), c + 1 - sh.getMaxColumns());
-    sh.getRange(rr.headRow, c, 1, 2).setValues([[REASON_HEAD, CODE_HEAD]]).setFontWeight("bold");
-    sh.setColumnWidth(c, 420);
-    sh.hideColumns(c + 1);
+    if (sh.getMaxColumns() < c + 2) sh.insertColumnsAfter(sh.getMaxColumns(), c + 2 - sh.getMaxColumns());
+    sh.getRange(rr.headRow, c, 1, 3).setValues([[TYPE_HEAD, REASON_HEAD, CODE_HEAD]]).setFontWeight("bold");
+    sh.setColumnWidth(c, 110);
+    sh.setColumnWidth(c + 1, 420);
+    sh.hideColumns(c + 2);
   }
-  return { reason: c, code: c + 1 };
+  return { type: c, reason: c + 1, code: c + 2 };
 }
 
 // สีเฉพาะช่องที่มีปัญหา ผ่าน Conditional formatting ที่อ่านจากคอลัมน์รหัสสี (ล้างรหัส = สีหาย)
 function tsmEnsureColors_(rr, cols) {
   var sh = rr.sh, codeL = tsmLetter_(cols.code), first = rr.headRow + 1;
-  var rng = sh.getRange(first, 1, sh.getMaxRows() - rr.headRow, cols.reason - 1);
+  var rng = sh.getRange(first, 1, sh.getMaxRows() - rr.headRow, cols.type - 1);
   var rules = sh.getConditionalFormatRules().filter(function (r) {
     var f = r.getBooleanCondition(); return !(f && String(f.getCriteriaValues()[0] || "").indexOf("TSMCODE") >= 0);
   });
@@ -89,22 +91,21 @@ function tsmApplyReasons() {
   var n = Math.max(last - rr.headRow, 1);
   var dates = sh.getRange(first, rr.dateCol, n, 1).getDisplayValues();
   var names = sh.getRange(first, rr.nameCol, n, 1).getDisplayValues();
-  var out = sh.getRange(first, cols.reason, n, 2).getValues().map(function () { return ["", ""]; });  // ล้างผลรอบก่อน
+  var out = sh.getRange(first, cols.type, n, 3).getValues().map(function () { return ["", "", ""]; });  // ล้างผลรอบก่อน
   var result = [["ผลการใส่"]], ok = 0, miss = 0;
   for (var i = 1; i < data.length; i++) {
     var line = Number(data[i][iLine]), k = line - first;
     if (!line) { result.push([""]); continue; }
     var sameRow = k >= 0 && k < n && tsmNorm_(names[k][0]) === tsmNorm_(data[i][iName]) && tsmDate_(dates[k][0]) === tsmDate_(data[i][iDate]);
     if (!sameRow) { result.push(["ไม่ได้ใส่: แถว " + line + " ใน Runrat ไม่ใช่ " + tsmNorm_(data[i][iName]) + " วันที่ " + data[i][iDate] + " แล้ว (มีการแทรก/ลบ/เรียงแถว) ให้ดึงใน TSM แล้วส่งออกใหม่"]); miss++; continue; }
-    var lv = iLv >= 0 ? String(data[i][iLv]) : "";
-    out[k] = [(lv ? "[" + lv + "] " : "") + String(data[i][iWhy]), iCode >= 0 ? String(data[i][iCode]) : ""];
+    out[k] = [iLv >= 0 ? String(data[i][iLv]) : "", String(data[i][iWhy]), iCode >= 0 ? String(data[i][iCode]) : ""];
     result.push(["ใส่แล้ว"]); ok++;
   }
-  sh.getRange(first, cols.reason, n, 2).setValues(out);
+  sh.getRange(first, cols.type, n, 3).setValues(out);
   sh.getRange(first, cols.reason, n, 1).setWrap(true);
   tsmEnsureColors_(rr, cols);
   tab.getRange(1, head.length + 1, result.length, 1).setValues(result);
-  ui.alert("ใส่เหตุผลแล้ว " + ok + " แถว ในคอลัมน์ " + tsmLetter_(cols.reason) + " ของแท็บ " + sh.getName() +
+  ui.alert("ใส่ประเภทและเหตุผลแล้ว " + ok + " แถว ในคอลัมน์ " + tsmLetter_(cols.type) + "–" + tsmLetter_(cols.reason) + " ของแท็บ " + sh.getName() +
     (miss ? "\nใส่ไม่ได้ " + miss + " แถว (ดูคอลัมน์ ผลการใส่ ในแท็บ " + tab.getName() + ")" : "") +
     "\nแก้เสร็จแล้วให้กดดึงข้อมูลใน TSM ใหม่ เพื่อตรวจซ้ำ");
 }
@@ -113,9 +114,9 @@ function tsmClearReasons() {
   var ss = SpreadsheetApp.getActive(), rr = tsmFindRunrat_(ss);
   if (!rr) return;
   var head = rr.sh.getRange(rr.headRow, 1, 1, rr.sh.getLastColumn()).getDisplayValues()[0];
-  var c = head.indexOf(REASON_HEAD) + 1;
+  var c = head.indexOf(TYPE_HEAD) + 1;
   if (!c) { SpreadsheetApp.getUi().alert("ยังไม่มีเหตุผลให้ล้าง"); return; }
   var n = Math.max(rr.sh.getLastRow() - rr.headRow, 1);
-  rr.sh.getRange(rr.headRow + 1, c, n, 2).clearContent();
+  rr.sh.getRange(rr.headRow + 1, c, n, 3).clearContent();
   SpreadsheetApp.getUi().alert("ล้างเหตุผลและสีแล้ว");
 }
