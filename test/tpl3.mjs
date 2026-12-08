@@ -1,0 +1,11 @@
+import * as XLSX from "xlsx"; import fs from "fs";
+import { parseRosterAoa, sheetAoa } from "../src/lib/parsers.js";
+const aoa = sheetAoa(XLSX.read(fs.readFileSync("/home/claude/work/templates/7_ตารางกะ_ทุกทีม_พ.ย.2569_นำเข้า.xlsx"), { type: "buffer" }));
+const emps = new Map(JSON.parse(process.env.CODES).map((c) => [c, { id: c }]));
+const r = parseRosterAoa(aoa, { year: 2026, month: 11, employeesByCode: emps, shiftCodes: ["M06","M08","A15"], leaveCodes: ["OFF","TRIP","SICK","PERS","VAC","NOPAY"] });
+const cnt = {}; r.changes.forEach((c) => { const k = c.shift_code || c.leave_code; cnt[k] = (cnt[k] || 0) + 1; });
+console.log("changes", r.changes.length, cnt, "errors", r.errors.length, r.errors.slice(0,3));
+const g = (e, d) => r.changes.find((c) => c.employee_id === e && c.work_date === d);
+console.log("หนูนา 1 พ.ย.", g("SCM_0001","2026-11-01"), "| พิม 14 พ.ย.", g("SCM_0004","2026-11-14")?.leave_code, "| มายด์ 18/19", g("SCM_0005","2026-11-18"), g("SCM_0005","2026-11-19")?.shift_code);
+const r2 = parseRosterAoa(aoa, { year: 2026, month: 11, employeesByCode: emps, shiftCodes: ["M06","M08","A15"], leaveCodes: ["OFF","SICK"] });
+console.log("without TRIP code:", r2.errors.length, "errors e.g.", r2.errors[0]);

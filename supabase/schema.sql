@@ -1,0 +1,2746 @@
+-- ============================================================================
+-- ระบบจัดกะ จัดเพจ และบันทึกยอดขาย ทีมแอดมิน (Sale Chat) — Supabase schema
+--
+-- วิธีใช้: Supabase -> SQL Editor -> New query -> วางทั้งไฟล์ -> Run
+-- รันซ้ำได้อย่างปลอดภัย (ใช้ if not exists / or replace ทุกจุด)
+--
+-- แยกจากระบบประวัติการฝึกอบรมโดยสิ้นเชิง: ใช้โปรเจกต์ Supabase ใหม่ของตัวเอง
+--
+-- โมเดลความปลอดภัย (เหมือนระบบเดิม):
+-- - ทุกตารางเปิด Row Level Security + grant แบบระบุชัด
+-- - ผู้ใช้ที่ล็อกอินและยังไม่ถูกระงับ อ่านข้อมูลธุรกิจได้ทั้งหมด (ผู้บริหาร = ดูอย่างเดียว)
+-- - การเพิ่ม/แก้ไข/ลบ ต้องมีสิทธิ์ตรงหมวด (has_perm) บังคับที่ฐานข้อมูลจริง
+-- - คนแรกที่ล็อกอินเป็นแอดมินอัตโนมัติ คนถัดไปเริ่มเป็น "ดูอย่างเดียว"
+-- - ทุกการเปลี่ยนแปลงถูกบันทึกใน audit_log (การนำเข้ายอดขายบันทึกเป็น 1 รายการต่อไฟล์)
+-- ============================================================================
+
+create extension if not exists pgcrypto;
+
+do $$ begin
+  if not exists (select 1 from pg_roles where rolname = 'authenticated') then create role authenticated; end if;
+  if not exists (select 1 from pg_roles where rolname = 'anon') then create role anon; end if;
+end $$;
+
+grant usage on schema public to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- profiles + permissions
+-- ---------------------------------------------------------------------------
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  email text not null,
+  display_name text not null default '',
+  permissions jsonb not null default '{"manageEmployees": false, "manageRoster": false, "managePages": false, "manageSales": false, "manageUsers": false}'::jsonb,
+  active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+alter table public.profiles enable row level security;
+
+-- an active internal user (Supervisor / manager / admin). Staff accounts (role STAFF) are NOT:
+-- they never read the shared tables, only their own data through the my_* functions.
+-- plpgsql so the body is not checked before the role column exists on a first install.
+create or replace function public.is_active_user()
+returns boolean language plpgsql stable security definer set search_path = public as $$
+begin
+  return coalesce((select active and coalesce(role, '') <> 'STAFF' from public.profiles where id = auth.uid()), false);
+end; $$;
+
+create or replace function public.has_perm(perm text)
+returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce((select (permissions ->> perm)::boolean from public.profiles where id = auth.uid() and active = true), false);
+$$;
+
+drop policy if exists profiles_select on public.profiles;
+create policy profiles_select on public.profiles for select using ((select public.is_active_user()) or id = (select auth.uid()));
+drop policy if exists profiles_update_self on public.profiles;
+create policy profiles_update_self on public.profiles for update using (id = auth.uid()) with check (id = auth.uid());
+revoke all on public.profiles from authenticated;
+grant select on public.profiles to authenticated;
+grant update (display_name) on public.profiles to authenticated;
+
+-- helper: one RLS pattern for every business table (read = active user, write = permission)
+create or replace function public.apply_std_policies(tbl text, perm text)
+returns void language plpgsql as $$
+begin
+  execute format('alter table public.%I enable row level security', tbl);
+  execute format('grant select, insert, update, delete on public.%I to authenticated', tbl);
+  execute format('drop policy if exists %I on public.%I', tbl || '_select', tbl);
+  execute format('create policy %I on public.%I for select using ((select public.is_active_user()))', tbl || '_select', tbl);
+  execute format('drop policy if exists %I on public.%I', tbl || '_write', tbl);
+  execute format('create policy %I on public.%I for all using ((select public.has_perm(%L))) with check ((select public.has_perm(%L)))', tbl || '_write', tbl, perm, perm);
+end; $$;
+
+-- ---------------------------------------------------------------------------
+-- roles: add as many Supervisors / managers / admins as needed, and define new
+-- roles (name + permissions) from the app. A user's permissions always come from
+-- their role; changing a role updates everyone in it.
+-- ---------------------------------------------------------------------------
+create table if not exists public.roles (
+  code text primary key,
+  name text not null,
+  description text,
+  permissions jsonb not null default '{}'::jsonb,
+  sort_order int not null default 100,
+  created_at timestamptz not null default now()
+);
+select public.apply_std_policies('roles', 'manageUsers');
+insert into public.roles (code, name, description, permissions, sort_order) values
+  ('ADMIN', 'ผู้ดูแลระบบ', 'ทำได้ทุกอย่าง รวมถึงเพิ่มผู้ใช้และกำหนดสิทธิ์',
+   '{"manageEmployees": true, "manageRoster": true, "managePages": true, "manageSales": true, "manageUsers": true}', 1),
+  ('SUP', 'Supervisor', 'จัดกะ จัดเพจ นำเข้ายอดขาย และจัดการพนักงาน',
+   '{"manageEmployees": true, "manageRoster": true, "managePages": true, "manageSales": true, "manageUsers": false}', 2),
+  ('MGR', 'ผู้บริหาร / ผู้จัดการ', 'ดูรายงานและข้อมูลทั้งหมด แก้ไขไม่ได้',
+   '{"manageEmployees": false, "manageRoster": false, "managePages": false, "manageSales": false, "manageUsers": false}', 3)
+on conflict (code) do nothing;
+
+alter table public.profiles add column if not exists role text;
+do $$ begin
+  alter table public.profiles add constraint profiles_role_fkey foreign key (role)
+    references public.roles(code) on update cascade on delete restrict;
+exception when duplicate_object then null; end $$;
+update public.profiles set role = case
+    when (permissions ->> 'manageUsers')::boolean then 'ADMIN'
+    when (permissions ->> 'manageRoster')::boolean or (permissions ->> 'managePages')::boolean or (permissions ->> 'manageSales')::boolean then 'SUP'
+    else 'MGR' end
+  where role is null;
+
+-- people the admin added from the app; applied when that email first signs up
+create table if not exists public.user_invites (
+  email text primary key check (email = lower(email)),
+  display_name text,
+  role text not null references public.roles(code) on update cascade on delete cascade,
+  created_by uuid default auth.uid(),
+  created_at timestamptz not null default now()
+);
+alter table public.user_invites enable row level security;
+revoke all on public.user_invites from authenticated;
+grant select, insert, update, delete on public.user_invites to authenticated;
+drop policy if exists user_invites_admin on public.user_invites;
+create policy user_invites_admin on public.user_invites for all
+  using ((select public.has_perm('manageUsers'))) with check ((select public.has_perm('manageUsers')));
+
+-- permissions are a copy of the role's, kept in sync automatically
+create or replace function public.profiles_sync_perms()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.role is not null then
+    select permissions into new.permissions from public.roles where code = new.role;
+  end if;
+  return new;
+end; $$;
+drop trigger if exists profiles_sync_perms on public.profiles;
+create trigger profiles_sync_perms before insert or update of role on public.profiles
+  for each row execute function public.profiles_sync_perms();
+
+create or replace function public.roles_sync_perms()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  update public.profiles set permissions = new.permissions where role = new.code and permissions is distinct from new.permissions;
+  return null;
+end; $$;
+drop trigger if exists roles_sync_perms on public.roles;
+create trigger roles_sync_perms after update of permissions on public.roles
+  for each row execute function public.roles_sync_perms();
+
+-- there must always be at least one active user who can manage users
+create or replace function public.ensure_admin_exists()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if exists (select 1 from public.profiles) and not exists (
+    select 1 from public.profiles where active and coalesce((permissions ->> 'manageUsers')::boolean, false)) then
+    raise exception 'cannot remove the last remaining admin';
+  end if;
+  return null;
+end; $$;
+drop trigger if exists ensure_admin_profiles on public.profiles;
+create trigger ensure_admin_profiles after update on public.profiles
+  for each statement execute function public.ensure_admin_exists();
+drop trigger if exists ensure_admin_roles on public.roles;
+create trigger ensure_admin_roles after update or delete on public.roles
+  for each statement execute function public.ensure_admin_exists();
+
+-- new account: first ever user = ADMIN; after that only emails the admin added
+-- from the app ("เพิ่มผู้ใช้") can get an account — any other sign-up is refused.
+create or replace function public.handle_new_user()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare is_first boolean; inv public.user_invites%rowtype;
+begin
+  select not exists(select 1 from public.profiles) into is_first;
+  select * into inv from public.user_invites where email = lower(new.email);
+  if not is_first and inv.email is null then
+    raise exception 'สมัครเองไม่ได้ — ให้ผู้ดูแลระบบเพิ่มผู้ใช้จากในระบบ';
+  end if;
+  insert into public.profiles (id, email, display_name, role, active)
+  values (new.id, new.email,
+    coalesce(nullif(inv.display_name, ''), new.raw_user_meta_data ->> 'display_name', split_part(new.email, '@', 1)),
+    case when is_first then 'ADMIN' else inv.role end, true);
+  delete from public.user_invites where email = lower(new.email);
+  return new;
+end; $$;
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- the only way a user's role / active flag changes: an admin calling this
+create or replace function public.admin_set_user(target_id uuid, new_role text, new_active boolean, new_name text default null)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.has_perm('manageUsers') then raise exception 'permission denied: not an admin'; end if;
+  if target_id = auth.uid() and new_active = false then raise exception 'cannot deactivate your own account'; end if;
+  update public.profiles set role = new_role, active = new_active, display_name = coalesce(nullif(new_name, ''), display_name)
+  where id = target_id;
+end; $$;
+drop function if exists public.admin_set_profile(uuid, jsonb, boolean);
+
+-- name normaliser used to match page / shop names that differ only by spaces or case
+create or replace function public.norm_name(t text)
+returns text language sql immutable as $$
+  select nullif(lower(btrim(regexp_replace(coalesce(t, ''), '\s+', ' ', 'g'))), '');
+$$;
+
+-- ---------------------------------------------------------------------------
+-- master data (all editable from the app: เพิ่ม / แก้ไข / ลบ)
+-- ---------------------------------------------------------------------------
+create table if not exists public.teams (
+  code text primary key,
+  name text not null,
+  color text not null default '#2F6F5E',
+  sort_order int not null default 100,
+  created_at timestamptz not null default now()
+);
+select public.apply_std_policies('teams', 'manageEmployees');
+insert into public.teams (code, name, color, sort_order) values
+  ('A', 'ทีม A', '#3E7CB1', 1), ('B', 'ทีม B', '#C98A3A', 2), ('SCM', 'ทีม SCM', '#2F6F5E', 3)
+on conflict (code) do nothing;
+
+create table if not exists public.employee_statuses (
+  name text primary key,
+  color text not null default '#667085',
+  is_active boolean not null default true,
+  sort_order int not null default 100,
+  created_at timestamptz not null default now()
+);
+select public.apply_std_policies('employee_statuses', 'manageEmployees');
+insert into public.employee_statuses (name, color, is_active, sort_order) values
+  ('ทำงานอยู่', '#2F6F5E', true, 1), ('ทดลองงาน', '#C98A3A', true, 2),
+  ('ลาพัก', '#3E7CB1', true, 3), ('ลาออก', '#667085', false, 4), ('เลิกจ้าง', '#C1443B', false, 5)
+on conflict (name) do nothing;
+
+create table if not exists public.shift_types (
+  code text primary key,
+  name text not null,
+  start_time time,
+  end_time time,                 -- 24:00 is stored as 00:00 (ends at midnight)
+  color text not null default '#2F6F5E',
+  active boolean not null default true,
+  sort_order int not null default 100,
+  created_at timestamptz not null default now()
+);
+select public.apply_std_policies('shift_types', 'manageRoster');
+insert into public.shift_types (code, name, start_time, end_time, color, sort_order) values
+  ('M06', 'กะเช้า 06:00–15:00', '06:00', '15:00', '#E0A43A', 1),
+  ('M08', 'กะเช้า 08:00–17:00', '08:00', '17:00', '#2F6F5E', 2),
+  ('A15', 'กะบ่าย 15:00–24:00', '15:00', '00:00', '#3E5C9A', 3)
+on conflict (code) do nothing;
+
+-- work location (Onsite = เข้าออฟฟิศ / WFH = ทำงานที่บ้าน). Each shift has a default;
+-- the roster cell can override it per person per day.
+do $$ begin
+  if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'shift_types' and column_name = 'default_work_mode') then
+    alter table public.shift_types add column default_work_mode text not null default 'OFFICE'
+      constraint shift_types_work_mode_chk check (default_work_mode in ('OFFICE', 'WFH'));
+    update public.shift_types set default_work_mode = 'WFH' where code = 'A15';
+  end if;
+end $$;
+
+create table if not exists public.leave_types (
+  code text primary key,
+  name text not null,
+  color text not null default '#667085',
+  is_day_off boolean not null default false,   -- วันหยุดประจำ (ไม่ใช่การลา)
+  paid boolean not null default true,
+  active boolean not null default true,
+  sort_order int not null default 100,
+  created_at timestamptz not null default now()
+);
+select public.apply_std_policies('leave_types', 'manageRoster');
+insert into public.leave_types (code, name, color, is_day_off, paid, sort_order) values
+  ('OFF', 'วันหยุด', '#98A2B3', true, true, 1),
+  ('SICK', 'ลาป่วย', '#C1443B', false, true, 2),
+  ('PERS', 'ลากิจ', '#B2730D', false, true, 3),
+  ('VAC', 'ลาพักร้อน', '#8B5E83', false, true, 4),
+  ('NOPAY', 'ลาไม่รับค่าจ้าง', '#475467', false, false, 5),
+  ('TRIP', 'เที่ยวบริษัท / Outing', '#0E9384', true, true, 6)
+on conflict (code) do nothing;
+
+-- ---------------------------------------------------------------------------
+-- employees (admins). emp_code = the code used in the BC export, e.g. SCM_0001
+-- ---------------------------------------------------------------------------
+create table if not exists public.employees (
+  id uuid primary key default gen_random_uuid(),
+  emp_code text not null unique,
+  first_name text not null default '',
+  last_name text not null default '',
+  nickname text not null default '',
+  team text references public.teams(code) on update cascade on delete set null,
+  status text not null default 'ทำงานอยู่' references public.employee_statuses(name) on update cascade on delete restrict,
+  default_shift text references public.shift_types(code) on update cascade on delete set null,
+  start_date date,
+  end_date date,
+  phone text,
+  note text,
+  created_at timestamptz not null default now()
+);
+select public.apply_std_policies('employees', 'manageEmployees');
+create index if not exists idx_employees_team on public.employees(team);
+
+-- ---------------------------------------------------------------------------
+-- roster: one row per employee per day = a shift OR a leave/day-off
+-- ---------------------------------------------------------------------------
+create table if not exists public.roster (
+  id uuid primary key default gen_random_uuid(),
+  work_date date not null,
+  employee_id uuid not null references public.employees(id) on delete cascade,
+  shift_code text references public.shift_types(code) on update cascade on delete restrict,
+  leave_code text references public.leave_types(code) on update cascade on delete restrict,
+  note text,
+  updated_at timestamptz not null default now(),
+  unique (work_date, employee_id),
+  constraint roster_one_kind check ((shift_code is null) <> (leave_code is null))
+);
+select public.apply_std_policies('roster', 'manageRoster');
+create index if not exists idx_roster_date on public.roster(work_date);
+alter table public.roster add column if not exists work_mode text;
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'roster_work_mode_chk') then
+    alter table public.roster add constraint roster_work_mode_chk check (work_mode in ('OFFICE', 'WFH'));
+  end if;
+end $$;
+
+-- shift day without an explicit location -> the shift's default; leave day -> no location
+create or replace function public.roster_fill_work_mode() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  if new.shift_code is null then
+    new.work_mode := null;
+  elsif new.work_mode is null then
+    select default_work_mode into new.work_mode from public.shift_types where code = new.shift_code;
+  end if;
+  return new;
+end $$;
+drop trigger if exists trg_roster_work_mode on public.roster;
+create trigger trg_roster_work_mode before insert or update on public.roster
+  for each row execute function public.roster_fill_work_mode();
+update public.roster r set work_mode = st.default_work_mode
+  from public.shift_types st where st.code = r.shift_code and r.work_mode is null;
+
+-- ---------------------------------------------------------------------------
+-- pages + aliases (the same page is spelled differently in BC / Facebook / JST)
+-- ---------------------------------------------------------------------------
+create table if not exists public.pages (
+  id uuid primary key default gen_random_uuid(),
+  name text not null unique,
+  jst_name text,
+  team text references public.teams(code) on update cascade on delete set null,
+  active boolean not null default true,
+  note text,
+  created_at timestamptz not null default now()
+);
+select public.apply_std_policies('pages', 'managePages');
+
+-- a page can belong to several teams; pages.team stays as the first (primary) team so older reports keep working
+alter table public.pages add column if not exists teams text[] not null default '{}';
+update public.pages set teams = array[team] where team is not null and cardinality(teams) = 0;
+create or replace function public.pages_sync_teams() returns trigger language plpgsql as $$
+declare bad text;
+begin
+  if tg_op = 'INSERT' then
+    if cardinality(new.teams) = 0 and new.team is not null then new.teams := array[new.team]; end if;
+  elsif new.teams is distinct from old.teams then
+    null;
+  elsif new.team is distinct from old.team then
+    new.teams := case when old.team is null then array_prepend(new.team, old.teams)
+                      when new.team is null then array_remove(old.teams, old.team)
+                      else array_replace(old.teams, old.team, new.team) end;
+  end if;
+  new.teams := coalesce((select array_agg(z.t order by z.o) from (select u.t, min(u.o) o from unnest(new.teams) with ordinality u(t, o) where u.t is not null and u.t <> '' group by u.t) z), '{}');
+  select t into bad from unnest(new.teams) t where not exists (select 1 from public.teams x where x.code = t) limit 1;
+  if bad is not null then raise exception 'ไม่พบทีม %', bad; end if;
+  new.team := new.teams[1];
+  return new;
+end $$;
+drop trigger if exists pages_sync_teams on public.pages;
+create trigger pages_sync_teams before insert or update on public.pages for each row execute function public.pages_sync_teams();
+-- add / remove one team on many pages at once (keeps the other teams each page already has)
+create or replace function public.pages_set_team(p_ids uuid[], p_team text, p_add boolean)
+returns int language plpgsql security invoker set search_path = public as $$
+declare n int;
+begin
+  if not public.has_perm('managePages') then raise exception 'permission denied'; end if;
+  if p_add then
+    update public.pages set teams = array_append(teams, p_team) where id = any(p_ids) and not (p_team = any(teams));
+  else
+    update public.pages set teams = array_remove(teams, p_team) where id = any(p_ids) and p_team = any(teams);
+  end if;
+  get diagnostics n = row_count; return n;
+end; $$;
+-- keep pages.teams in step when a team code is renamed or a team is deleted
+create or replace function public.teams_sync_pages() returns trigger language plpgsql as $$
+begin
+  if tg_op = 'DELETE' then
+    update public.pages set teams = array_remove(teams, old.code) where old.code = any(teams);
+    return old;
+  end if;
+  if new.code is distinct from old.code then
+    update public.pages set teams = array_replace(teams, old.code, new.code) where old.code = any(teams);
+  end if;
+  return new;
+end $$;
+drop trigger if exists teams_sync_pages_del on public.teams;
+create trigger teams_sync_pages_del before delete on public.teams for each row execute function public.teams_sync_pages();
+drop trigger if exists teams_sync_pages_upd on public.teams;
+create trigger teams_sync_pages_upd after update of code on public.teams for each row execute function public.teams_sync_pages();
+
+create table if not exists public.page_aliases (
+  alias_norm text primary key,
+  alias text not null,
+  page_id uuid not null references public.pages(id) on delete cascade,
+  source text not null default 'manual',     -- name | jst | bc | facebook | manual
+  created_at timestamptz not null default now()
+);
+select public.apply_std_policies('page_aliases', 'managePages');
+create index if not exists idx_page_aliases_page on public.page_aliases(page_id);
+
+-- alias_norm is always computed here, so the app only sends the alias text
+create or replace function public.page_alias_norm()
+returns trigger language plpgsql as $$
+begin
+  new.alias := btrim(regexp_replace(new.alias, '\s+', ' ', 'g'));
+  new.alias_norm := public.norm_name(new.alias);
+  if new.alias_norm is null then raise exception 'alias is empty'; end if;
+  return new;
+end; $$;
+drop trigger if exists page_alias_norm on public.page_aliases;
+create trigger page_alias_norm before insert or update of alias on public.page_aliases
+  for each row execute function public.page_alias_norm();
+
+-- every page automatically answers to its own name and its JST shop name
+create or replace function public.pages_auto_alias()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if public.norm_name(new.name) is not null then
+    insert into public.page_aliases (alias_norm, alias, page_id, source)
+    values (public.norm_name(new.name), new.name, new.id, 'name')
+    on conflict (alias_norm) do nothing;
+  end if;
+  if public.norm_name(new.jst_name) is not null then
+    insert into public.page_aliases (alias_norm, alias, page_id, source)
+    values (public.norm_name(new.jst_name), new.jst_name, new.id, 'jst')
+    on conflict (alias_norm) do nothing;
+  end if;
+  return new;
+end; $$;
+drop trigger if exists pages_auto_alias on public.pages;
+create trigger pages_auto_alias after insert or update of name, jst_name on public.pages
+  for each row execute function public.pages_auto_alias();
+
+-- ---------------------------------------------------------------------------
+-- daily page assignment (Supervisor): date x page x admin (x shift). A page may
+-- have several admins on the same day.
+-- ---------------------------------------------------------------------------
+create table if not exists public.page_assignments (
+  id uuid primary key default gen_random_uuid(),
+  work_date date not null,
+  page_id uuid not null references public.pages(id) on delete cascade,
+  employee_id uuid not null references public.employees(id) on delete cascade,
+  shift_code text references public.shift_types(code) on update cascade on delete set null,
+  note text,
+  created_at timestamptz not null default now(),
+  unique (work_date, page_id, employee_id)
+);
+select public.apply_std_policies('page_assignments', 'managePages');
+create index if not exists idx_assign_date on public.page_assignments(work_date);
+create index if not exists idx_assign_emp on public.page_assignments(employee_id, work_date);
+
+-- ---------------------------------------------------------------------------
+-- imported data
+-- ---------------------------------------------------------------------------
+create table if not exists public.import_batches (
+  id uuid primary key default gen_random_uuid(),
+  kind text not null check (kind in ('bc_sales', 'page_report')),
+  file_name text,
+  date_from date,
+  date_to date,
+  row_count int not null default 0,
+  status text not null default 'loading' check (status in ('loading', 'done')),
+  created_by uuid default auth.uid(),
+  created_by_email text,
+  created_at timestamptz not null default now()
+);
+select public.apply_std_policies('import_batches', 'manageSales');
+
+-- BC export: sales per salesperson x shop x day (the "who sold on which page" truth)
+create table if not exists public.sales_bc (
+  id bigint generated always as identity primary key,
+  batch_id uuid not null references public.import_batches(id) on delete cascade,
+  work_date date not null,
+  raw_salesperson text not null,
+  raw_shop text not null,
+  emp_code text,
+  employee_id uuid references public.employees(id) on delete set null,
+  page_id uuid references public.pages(id) on delete set null,
+  sales numeric(14,2) not null default 0,
+  unique (work_date, raw_salesperson, raw_shop)
+);
+select public.apply_std_policies('sales_bc', 'manageSales');
+-- orders per person x shop x day; null = the file had no order columns (older BC export)
+alter table public.sales_bc add column if not exists orders int;
+create index if not exists idx_sales_bc_date on public.sales_bc(work_date);
+create index if not exists idx_sales_bc_emp on public.sales_bc(employee_id, work_date);
+create index if not exists idx_sales_bc_page on public.sales_bc(page_id, work_date);
+
+-- Facebook page report: leads / orders / sales per page per day
+create table if not exists public.page_daily (
+  id bigint generated always as identity primary key,
+  batch_id uuid not null references public.import_batches(id) on delete cascade,
+  work_date date not null,
+  raw_page_name text not null,
+  jst_shop text,
+  page_id uuid references public.pages(id) on delete set null,
+  campaign_count int not null default 0,
+  inbox int not null default 0,
+  comment int not null default 0,
+  leads int not null default 0,
+  orders int not null default 0,
+  sales numeric(14,2) not null default 0,
+  note text,
+  unique (work_date, raw_page_name)
+);
+select public.apply_std_policies('page_daily', 'manageSales');
+create index if not exists idx_page_daily_page on public.page_daily(page_id, work_date);
+
+-- Facebook page report, campaign level (kept so campaign detail is never lost)
+create table if not exists public.page_campaign_daily (
+  id bigint generated always as identity primary key,
+  batch_id uuid not null references public.import_batches(id) on delete cascade,
+  work_date date not null,
+  raw_page_name text not null,
+  page_id uuid references public.pages(id) on delete set null,
+  seq int not null,
+  campaign_name text,
+  campaign_id text,
+  inbox int not null default 0,
+  comment int not null default 0,
+  unique (work_date, raw_page_name, seq)
+);
+select public.apply_std_policies('page_campaign_daily', 'manageSales');
+create index if not exists idx_campaign_date on public.page_campaign_daily(work_date);
+
+-- leads per page per HOUR (optional: filled only when the page report has a time column).
+-- When a page-day has hourly rows, each admin's lead share follows their shift hours.
+create table if not exists public.page_hourly (
+  id bigint generated always as identity primary key,
+  batch_id uuid not null references public.import_batches(id) on delete cascade,
+  work_date date not null,
+  raw_page_name text not null,
+  page_id uuid references public.pages(id) on delete set null,
+  hour int not null check (hour between 0 and 23),
+  leads int not null default 0,
+  orders int,
+  unique (work_date, raw_page_name, hour)
+);
+select public.apply_std_policies('page_hourly', 'manageSales');
+create index if not exists idx_page_hourly_date on public.page_hourly(work_date, page_id);
+
+-- link imported rows to employees / pages automatically ----------------------
+create or replace function public.link_import_row()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if TG_TABLE_NAME = 'sales_bc' then
+    new.emp_code := coalesce(new.emp_code, nullif(btrim(split_part(new.raw_salesperson, '/', 1)), ''));
+    select id into new.employee_id from public.employees where emp_code = new.emp_code;
+    select page_id into new.page_id from public.page_aliases where alias_norm = public.norm_name(new.raw_shop);
+  elsif TG_TABLE_NAME = 'page_daily' then
+    select page_id into new.page_id from public.page_aliases where alias_norm = public.norm_name(new.raw_page_name);
+    if new.page_id is null and new.jst_shop is not null then
+      select page_id into new.page_id from public.page_aliases where alias_norm = public.norm_name(new.jst_shop);
+    end if;
+  else
+    select page_id into new.page_id from public.page_aliases where alias_norm = public.norm_name(new.raw_page_name);
+  end if;
+  return new;
+end; $$;
+drop trigger if exists link_sales_bc on public.sales_bc;
+create trigger link_sales_bc before insert on public.sales_bc for each row execute function public.link_import_row();
+drop trigger if exists link_page_daily on public.page_daily;
+create trigger link_page_daily before insert on public.page_daily for each row execute function public.link_import_row();
+drop trigger if exists link_page_campaign on public.page_campaign_daily;
+create trigger link_page_campaign before insert on public.page_campaign_daily for each row execute function public.link_import_row();
+drop trigger if exists link_page_hourly on public.page_hourly;
+create trigger link_page_hourly before insert on public.page_hourly for each row execute function public.link_import_row();
+
+-- when an alias is added/removed, re-link the imported rows that use that name
+create or replace function public.relink_alias()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare a text; pid uuid;
+begin
+  if TG_OP = 'DELETE' then a := old.alias_norm; pid := null; else a := new.alias_norm; pid := new.page_id; end if;
+  if TG_OP = 'UPDATE' and old.alias_norm <> new.alias_norm then
+    update public.sales_bc set page_id = null where public.norm_name(raw_shop) = old.alias_norm;
+    update public.page_daily set page_id = null where public.norm_name(raw_page_name) = old.alias_norm;
+    update public.page_campaign_daily set page_id = null where public.norm_name(raw_page_name) = old.alias_norm;
+    update public.page_hourly set page_id = null where public.norm_name(raw_page_name) = old.alias_norm;
+  end if;
+  update public.sales_bc set page_id = pid where public.norm_name(raw_shop) = a;
+  update public.page_daily set page_id = pid where public.norm_name(raw_page_name) = a;
+  update public.page_campaign_daily set page_id = pid where public.norm_name(raw_page_name) = a;
+  update public.page_hourly set page_id = pid where public.norm_name(raw_page_name) = a;
+  return null;
+end; $$;
+drop trigger if exists relink_alias on public.page_aliases;
+create trigger relink_alias after insert or update or delete on public.page_aliases
+  for each row execute function public.relink_alias();
+create index if not exists idx_sales_bc_shopnorm on public.sales_bc(public.norm_name(raw_shop));
+create index if not exists idx_page_daily_namenorm on public.page_daily(public.norm_name(raw_page_name));
+create index if not exists idx_campaign_namenorm on public.page_campaign_daily(public.norm_name(raw_page_name));
+
+-- when an employee is added or their code changes, re-link BC rows with that code
+create or replace function public.relink_employee()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if TG_OP = 'UPDATE' and old.emp_code <> new.emp_code then
+    update public.sales_bc set employee_id = null where emp_code = old.emp_code;
+  end if;
+  update public.sales_bc set employee_id = new.id where emp_code = new.emp_code and employee_id is distinct from new.id;
+  return null;
+end; $$;
+drop trigger if exists relink_employee on public.employees;
+create trigger relink_employee after insert or update of emp_code on public.employees
+  for each row execute function public.relink_employee();
+create index if not exists idx_sales_bc_empcode on public.sales_bc(emp_code);
+
+-- ---------------------------------------------------------------------------
+-- import RPCs: begin (replaces the same dates) -> rows (in chunks) -> finish
+-- ---------------------------------------------------------------------------
+create or replace function public.import_begin(p_kind text, p_file text, p_dates date[])
+returns uuid language plpgsql security invoker set search_path = public as $$
+declare b uuid; mail text;
+begin
+  if not public.has_perm('manageSales') then raise exception 'permission denied'; end if;
+  perform set_config('app.skip_audit', 'on', true);
+  if p_kind = 'bc_sales' then
+    delete from public.sales_bc where work_date = any(p_dates);
+  elsif p_kind = 'page_report' then
+    delete from public.page_daily where work_date = any(p_dates);
+    delete from public.page_campaign_daily where work_date = any(p_dates);
+    delete from public.page_hourly where work_date = any(p_dates);
+  else raise exception 'unknown import kind %', p_kind; end if;
+  -- keep the row counts of earlier files right after part of them was replaced
+  update public.import_batches ib set row_count = case when p_kind = 'bc_sales'
+      then (select count(*) from public.sales_bc s where s.batch_id = ib.id)
+      else (select count(*) from public.page_daily d where d.batch_id = ib.id) end
+  where ib.kind = p_kind;
+  -- batches that no longer hold any row are removed
+  delete from public.import_batches ib where ib.kind = p_kind and not exists (
+    select 1 from public.sales_bc s where s.batch_id = ib.id
+    union all select 1 from public.page_daily d where d.batch_id = ib.id
+    union all select 1 from public.page_campaign_daily c where c.batch_id = ib.id
+    union all select 1 from public.page_hourly h where h.batch_id = ib.id);
+  select email into mail from public.profiles where id = auth.uid();
+  insert into public.import_batches (kind, file_name, date_from, date_to, created_by_email)
+  values (p_kind, p_file, (select min(x) from unnest(p_dates) x), (select max(x) from unnest(p_dates) x), mail)
+  returning id into b;
+  return b;
+end; $$;
+
+create or replace function public.import_rows(p_batch uuid, p_table text, p_rows jsonb)
+returns int language plpgsql security invoker set search_path = public as $$
+declare n int;
+begin
+  if not public.has_perm('manageSales') then raise exception 'permission denied'; end if;
+  perform set_config('app.skip_audit', 'on', true);
+  if p_table = 'sales_bc' then
+    insert into public.sales_bc (batch_id, work_date, raw_salesperson, raw_shop, sales, orders)
+    select p_batch, (r->>'work_date')::date, r->>'raw_salesperson', r->>'raw_shop', coalesce((r->>'sales')::numeric, 0), (r->>'orders')::int
+    from jsonb_array_elements(p_rows) r
+    on conflict (work_date, raw_salesperson, raw_shop) do update set sales = excluded.sales, orders = excluded.orders, batch_id = excluded.batch_id;
+  elsif p_table = 'page_daily' then
+    insert into public.page_daily (batch_id, work_date, raw_page_name, jst_shop, campaign_count, inbox, comment, leads, orders, sales, note)
+    select p_batch, (r->>'work_date')::date, r->>'raw_page_name', nullif(r->>'jst_shop', ''),
+      coalesce((r->>'campaign_count')::int, 0), coalesce((r->>'inbox')::int, 0), coalesce((r->>'comment')::int, 0),
+      coalesce((r->>'leads')::int, 0), coalesce((r->>'orders')::int, 0), coalesce((r->>'sales')::numeric, 0), nullif(r->>'note', '')
+    from jsonb_array_elements(p_rows) r
+    on conflict (work_date, raw_page_name) do update set
+      jst_shop = excluded.jst_shop, campaign_count = excluded.campaign_count, inbox = excluded.inbox, comment = excluded.comment,
+      leads = excluded.leads, orders = excluded.orders, sales = excluded.sales, note = excluded.note, batch_id = excluded.batch_id;
+  elsif p_table = 'page_campaign_daily' then
+    insert into public.page_campaign_daily (batch_id, work_date, raw_page_name, seq, campaign_name, campaign_id, inbox, comment)
+    select p_batch, (r->>'work_date')::date, r->>'raw_page_name', (r->>'seq')::int, nullif(r->>'campaign_name', ''),
+      nullif(r->>'campaign_id', ''), coalesce((r->>'inbox')::int, 0), coalesce((r->>'comment')::int, 0)
+    from jsonb_array_elements(p_rows) r
+    on conflict (work_date, raw_page_name, seq) do update set
+      campaign_name = excluded.campaign_name, campaign_id = excluded.campaign_id, inbox = excluded.inbox, comment = excluded.comment, batch_id = excluded.batch_id;
+  elsif p_table = 'page_hourly' then
+    insert into public.page_hourly (batch_id, work_date, raw_page_name, hour, leads, orders)
+    select p_batch, (r->>'work_date')::date, r->>'raw_page_name', (r->>'hour')::int, coalesce((r->>'leads')::int, 0), (r->>'orders')::int
+    from jsonb_array_elements(p_rows) r
+    on conflict (work_date, raw_page_name, hour) do update set leads = excluded.leads, orders = excluded.orders, batch_id = excluded.batch_id;
+  else raise exception 'unknown table %', p_table; end if;
+  get diagnostics n = row_count;
+  return n;
+end; $$;
+
+-- names found in imported data that are not linked to a page / employee yet
+create or replace function public.unmatched_names()
+returns table (kind text, raw_name text, days int, total_sales numeric, total_leads bigint, last_date date)
+language sql stable security invoker set search_path = public as $$
+  select 'bc_shop', raw_shop, count(distinct work_date)::int, sum(sales), 0::bigint, max(work_date)
+    from public.sales_bc where page_id is null group by raw_shop
+  union all
+  select 'fb_page', raw_page_name, count(distinct work_date)::int, sum(sales), sum(leads)::bigint, max(work_date)
+    from public.page_daily where page_id is null group by raw_page_name
+  union all
+  select 'bc_salesperson', min(raw_salesperson), count(distinct work_date)::int, sum(sales), 0::bigint, max(work_date)
+    from public.sales_bc where employee_id is null group by emp_code
+  order by 4 desc nulls last, 1, 2;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- reports (security invoker -> RLS applies; any active user may run them)
+-- ---------------------------------------------------------------------------
+
+-- estimated leads per assignment: the page's leads that day split equally
+-- between the admins assigned to it that day
+create or replace view public.v_assignment_leads with (security_invoker = true) as
+select a.work_date, a.page_id, a.employee_id, a.shift_code,
+       count(*) over (partition by a.work_date, a.page_id) as admins_on_page,
+       coalesce(pd.leads, 0)::numeric / count(*) over (partition by a.work_date, a.page_id) as est_leads,
+       coalesce(pd.orders, 0)::numeric / count(*) over (partition by a.work_date, a.page_id) as est_orders
+from public.page_assignments a
+left join (select work_date, page_id, sum(leads) leads, sum(orders) orders from public.page_daily where page_id is not null group by 1, 2) pd
+  on pd.work_date = a.work_date and pd.page_id = a.page_id;
+grant select on public.v_assignment_leads to authenticated;
+
+drop function if exists public.report_employees(date, date, text);
+create or replace function public.report_employees(p_from date, p_to date, p_team text default null)
+returns table (
+  employee_id uuid, emp_code text, nickname text, full_name text, team text, status text,
+  work_days int, office_days int, wfh_days int, leave_days int, off_days int,
+  assigned_page_days int, assigned_pages int,
+  est_leads numeric, est_orders numeric,
+  sales numeric, sold_pages int, sales_on_plan numeric, sales_off_plan numeric
+) language sql stable security invoker set search_path = public as $$
+  with emp as (
+    select * from public.employees e where (p_team is null or e.team = p_team)
+  ), ros as (
+    select r.employee_id,
+      count(*) filter (where r.shift_code is not null) wd,
+      count(*) filter (where r.shift_code is not null and r.work_mode = 'OFFICE') owd,
+      count(*) filter (where r.shift_code is not null and r.work_mode = 'WFH') hwd,
+      count(*) filter (where r.leave_code is not null and not lt.is_day_off) ld,
+      count(*) filter (where lt.is_day_off) od
+    from public.roster r left join public.leave_types lt on lt.code = r.leave_code
+    where r.work_date between p_from and p_to group by 1
+  ), asg as (
+    select employee_id, count(*) apd, count(distinct page_id) ap, sum(est_leads) el, sum(est_orders) eo
+    from public.v_assignment_leads where work_date between p_from and p_to group by 1
+  ), sal as (
+    select s.employee_id, sum(s.sales) total, count(distinct s.page_id) sp,
+      sum(s.sales) filter (where exists (select 1 from public.page_assignments a where a.work_date = s.work_date and a.page_id = s.page_id and a.employee_id = s.employee_id)) onp
+    from public.sales_bc s where s.work_date between p_from and p_to and s.employee_id is not null group by 1
+  )
+  select e.id, e.emp_code, e.nickname, trim(e.first_name || ' ' || e.last_name), e.team, e.status,
+    coalesce(ros.wd, 0)::int, coalesce(ros.owd, 0)::int, coalesce(ros.hwd, 0)::int, coalesce(ros.ld, 0)::int, coalesce(ros.od, 0)::int,
+    coalesce(asg.apd, 0)::int, coalesce(asg.ap, 0)::int,
+    round(coalesce(asg.el, 0), 1), round(coalesce(asg.eo, 0), 1),
+    coalesce(sal.total, 0), coalesce(sal.sp, 0)::int, coalesce(sal.onp, 0), coalesce(sal.total, 0) - coalesce(sal.onp, 0)
+  from emp e
+  left join ros on ros.employee_id = e.id
+  left join asg on asg.employee_id = e.id
+  left join sal on sal.employee_id = e.id
+  order by coalesce(sal.total, 0) desc, e.emp_code;
+$$;
+
+create or replace function public.report_daily(p_from date, p_to date, p_team text default null)
+returns table (work_date date, bc_sales numeric, sellers int, fb_leads bigint, fb_orders bigint, fb_sales numeric, on_shift int, on_leave int, assigned_pages int)
+language sql stable security invoker set search_path = public as $$
+  with d as (select generate_series(p_from, p_to, interval '1 day')::date dd),
+  emp as (select id from public.employees where p_team is null or team = p_team),
+  bc as (select s.work_date, sum(s.sales) total, count(distinct s.employee_id) filter (where s.sales > 0) sellers
+         from public.sales_bc s
+         where s.work_date between p_from and p_to and (p_team is null or s.employee_id in (select id from emp))
+         group by 1),
+  fb as (select p.work_date, sum(p.leads) leads, sum(p.orders) orders, sum(p.sales) sales
+         from public.page_daily p where p.work_date between p_from and p_to group by 1),
+  ro as (select r.work_date, count(*) filter (where r.shift_code is not null) on_shift, count(*) filter (where r.leave_code is not null) on_leave
+         from public.roster r where r.work_date between p_from and p_to and r.employee_id in (select id from emp) group by 1),
+  asg as (select a.work_date, count(distinct a.page_id) pages from public.page_assignments a
+          where a.work_date between p_from and p_to and a.employee_id in (select id from emp) group by 1)
+  select d.dd, coalesce(bc.total, 0), coalesce(bc.sellers, 0)::int,
+         coalesce(fb.leads, 0)::bigint, coalesce(fb.orders, 0)::bigint, coalesce(fb.sales, 0),
+         coalesce(ro.on_shift, 0)::int, coalesce(ro.on_leave, 0)::int, coalesce(asg.pages, 0)::int
+  from d left join bc on bc.work_date = d.dd left join fb on fb.work_date = d.dd
+         left join ro on ro.work_date = d.dd left join asg on asg.work_date = d.dd
+  order by d.dd;
+$$;
+
+create or replace function public.report_pages(p_from date, p_to date)
+returns table (page_id uuid, page_name text, days int, leads bigint, orders bigint, fb_sales numeric, bc_sales numeric, admins int, assigned_days int)
+language sql stable security invoker set search_path = public as $$
+  select p.id, p.name,
+    (select count(distinct work_date) from public.page_daily d where d.page_id = p.id and d.work_date between p_from and p_to)::int,
+    coalesce((select sum(leads) from public.page_daily d where d.page_id = p.id and d.work_date between p_from and p_to), 0)::bigint,
+    coalesce((select sum(orders) from public.page_daily d where d.page_id = p.id and d.work_date between p_from and p_to), 0)::bigint,
+    coalesce((select sum(sales) from public.page_daily d where d.page_id = p.id and d.work_date between p_from and p_to), 0),
+    coalesce((select sum(sales) from public.sales_bc s where s.page_id = p.id and s.work_date between p_from and p_to), 0),
+    (select count(distinct employee_id) from public.sales_bc s where s.page_id = p.id and s.work_date between p_from and p_to and s.employee_id is not null)::int,
+    (select count(distinct work_date) from public.page_assignments a where a.page_id = p.id and a.work_date between p_from and p_to)::int
+  from public.pages p
+  order by 6 desc, 4 desc;
+$$;
+
+-- workload per page to help the Supervisor balance assignments for p_date:
+-- average leads over the p_days days before p_date (and the same weekday)
+drop function if exists public.page_load(date, int);
+-- average daily load per page over the latest p_days days that HAVE page data before p_date
+-- (planning ahead); if nothing is imported before p_date yet, the latest p_days data days overall.
+-- Days in the window where a page had no row count as 0 for that page.
+create or replace function public.page_load(p_date date, p_days int default 7)
+returns table (page_id uuid, avg_leads numeric, last_leads int, same_weekday_leads numeric, avg_orders numeric, avg_sales numeric, days_with_data int,
+  win_from date, win_to date, win_days int)
+language sql stable security invoker set search_path = public as $$
+  with before as (
+    select distinct work_date from public.page_daily where work_date < p_date order by 1 desc limit greatest(p_days, 1)
+  ), win as (
+    select work_date from before
+    union all
+    select work_date from (select distinct work_date from public.page_daily order by 1 desc limit greatest(p_days, 1)) x
+    where not exists (select 1 from before)
+  ), w as materialized (select count(*) n, min(work_date) f, max(work_date) t from win)
+  select d.page_id,
+    round(sum(d.leads)::numeric / nullif(w.n, 0), 1),
+    coalesce(sum(d.leads) filter (where d.work_date = w.t), 0)::int,
+    round(avg(d.leads) filter (where extract(isodow from d.work_date) = extract(isodow from p_date)), 1),
+    round(sum(d.orders)::numeric / nullif(w.n, 0), 1),
+    round(sum(d.sales) / nullif(w.n, 0), 0),
+    count(distinct d.work_date)::int, w.f, w.t, w.n::int
+  from public.page_daily d cross join w
+  where d.page_id is not null and d.work_date in (select work_date from win)
+  group by d.page_id, w.n, w.f, w.t
+  order by d.page_id;
+$$;
+
+-- plan (assignment) vs actual (BC sales) per date x page x employee
+create or replace function public.plan_vs_actual(p_from date, p_to date, p_employee uuid default null)
+returns table (work_date date, page_id uuid, employee_id uuid, assigned boolean, sales numeric)
+language sql stable security invoker set search_path = public as $$
+  with a as (
+    select work_date, page_id, employee_id from public.page_assignments
+    where work_date between p_from and p_to and (p_employee is null or employee_id = p_employee)
+  ), s as (
+    select work_date, page_id, employee_id, sum(sales) sales from public.sales_bc
+    where work_date between p_from and p_to and page_id is not null and employee_id is not null
+      and (p_employee is null or employee_id = p_employee)
+    group by 1, 2, 3
+  )
+  select coalesce(a.work_date, s.work_date), coalesce(a.page_id, s.page_id), coalesce(a.employee_id, s.employee_id),
+         a.page_id is not null, coalesce(s.sales, 0)
+  from a full join s on a.work_date = s.work_date and a.page_id = s.page_id and a.employee_id = s.employee_id
+  order by 1, 3, 5 desc, 2;
+$$;
+
+-- copy one day's assignments to another day (only admins who work that day; replaces the target day)
+create or replace function public.copy_assignments(p_from date, p_to date, p_only_working boolean default true)
+returns int language plpgsql security invoker set search_path = public as $$
+declare n int;
+begin
+  if not public.has_perm('managePages') then raise exception 'permission denied'; end if;
+  delete from public.page_assignments where work_date = p_to;
+  insert into public.page_assignments (work_date, page_id, employee_id, shift_code)
+  select p_to, a.page_id, a.employee_id, coalesce(r.shift_code, a.shift_code)
+  from public.page_assignments a
+  left join public.roster r on r.employee_id = a.employee_id and r.work_date = p_to
+  join public.pages p on p.id = a.page_id and p.active
+  where a.work_date = p_from and (not p_only_working or r.shift_code is not null);
+  get diagnostics n = row_count;
+  return n;
+end; $$;
+
+-- ---------------------------------------------------------------------------
+-- app settings + audit log
+-- ---------------------------------------------------------------------------
+create table if not exists public.app_settings (
+  key text primary key,
+  value jsonb not null,
+  updated_at timestamptz not null default now()
+);
+select public.apply_std_policies('app_settings', 'manageUsers');
+-- ===========================================================================
+-- Reconciliation (page sales from the page report vs BC sales per person) and
+-- performance analysis per person / per page. Day-by-day: leads of a day are
+-- compared with sales of the same day.
+-- ===========================================================================
+create table if not exists public.analysis_settings (
+  key text primary key,
+  value numeric not null,
+  label text,
+  updated_at timestamptz not null default now()
+);
+select public.apply_std_policies('analysis_settings', 'manageSales');
+insert into public.analysis_settings (key, value, label) values
+  ('recon_tol_pct', 1, 'ยอดต่างกันไม่เกินกี่ % ถือว่าตรง'),
+  ('recon_tol_baht', 100, 'หรือต่างกันไม่เกินกี่บาท ถือว่าตรง'),
+  ('min_leads_rank', 30, 'ลีดขั้นต่ำก่อนนำมาจัดอันดับรายคน')
+on conflict (key) do nothing;
+
+create or replace function public.setting_num(k text, dflt numeric) returns numeric
+language sql stable security invoker set search_path = public as $$
+  select coalesce((select value from public.analysis_settings where key = k), dflt);
+$$;
+
+create table if not exists public.recon_reasons (
+  code text primary key,
+  name text not null,
+  active boolean not null default true,
+  sort_order int not null default 100,
+  created_at timestamptz not null default now()
+);
+select public.apply_std_policies('recon_reasons', 'manageSales');
+insert into public.recon_reasons (code, name, sort_order) values
+  ('WRONG_SHOP', 'กรอกผิดร้าน / ผิดเพจ', 1),
+  ('CANCEL', 'ยกเลิก / แก้ออเดอร์หลังกรอก', 2),
+  ('TIMING', 'ดึงข้อมูลสองฝั่งคนละเวลา', 3),
+  ('ROSTER', 'ตารางกะไม่ตรงกับที่ทำงานจริง', 4),
+  ('OTHER_USER', 'กรอกในชื่อคนอื่น / ใช้บัญชีร่วม', 5),
+  ('OK', 'ตรวจแล้ว ไม่มีปัญหา', 6),
+  ('OTHER', 'อื่นๆ (ดูหมายเหตุ)', 99)
+on conflict (code) do nothing;
+
+-- one review per item: 'P|<date>|<page_id>' (page-day) or 'E|<date>|<employee_id>|<kind>' (person-day)
+create table if not exists public.recon_reviews (
+  key text primary key,
+  kind text not null,
+  work_date date not null,
+  page_id uuid references public.pages(id) on delete cascade,
+  employee_id uuid references public.employees(id) on delete cascade,
+  reason_code text references public.recon_reasons(code) on update cascade on delete set null,
+  note text,
+  reviewed_by uuid default auth.uid(),
+  reviewed_at timestamptz not null default now()
+);
+select public.apply_std_policies('recon_reviews', 'manageSales');
+create index if not exists idx_recon_reviews_date on public.recon_reviews(work_date);
+
+-- a page assignment counts as a PLAN only if it was entered on or before its work day;
+-- rows entered afterwards (e.g. rebuilt from BC sales) are history, not a plan
+create or replace function public.is_advance_plan(a_created timestamptz, a_date date) returns boolean
+language sql immutable as $$ select (a_created at time zone 'Asia/Bangkok')::date <= a_date $$;
+
+-- who shares a page's leads on a day: the admins assigned to it; if nobody was assigned,
+-- the admins who sold on it (BC). Leads are split equally between them.
+create or replace view public.v_lead_share with (security_invoker = true) as
+with pd as (
+  select work_date, page_id, sum(leads) leads from public.page_daily where page_id is not null group by 1, 2
+), plan as (
+  select distinct work_date, page_id, employee_id from public.page_assignments
+), sellers as (
+  select distinct work_date, page_id, employee_id from public.sales_bc
+  where page_id is not null and employee_id is not null and sales <> 0
+), who as (
+  select * from plan
+  union
+  select s.* from sellers s where not exists (select 1 from plan p where p.work_date = s.work_date and p.page_id = s.page_id)
+)
+select w.work_date, w.page_id, w.employee_id,
+  count(*) over (partition by w.work_date, w.page_id) as admins,
+  pd.leads::numeric / count(*) over (partition by w.work_date, w.page_id) as est_leads
+from who w join pd on pd.work_date = w.work_date and pd.page_id = w.page_id;
+grant select on public.v_lead_share to authenticated;
+
+
+create or replace function public.assignment_plan_stats(p_from date, p_to date)
+returns table (total int, retro int) language sql stable security invoker set search_path = public as $$
+  select count(*)::int, count(*) filter (where not public.is_advance_plan(created_at, work_date))::int
+  from public.page_assignments where work_date between p_from and p_to;
+$$;
+
+-- page x day reconciliation
+drop function if exists public.recon_pages(date, date);
+create or replace function public.recon_pages(p_from date, p_to date)
+returns table (work_date date, page_id uuid, page_name text, team text, fb_sales numeric, bc_sales numeric, diff numeric,
+  leads bigint, orders bigint, sellers int, planned int, sellers_off_plan int, status text,
+  reason_code text, note text, reviewed_at timestamptz, reviewer text, bc_orders bigint, orders_diff bigint)
+language sql stable security invoker set search_path = public as $$
+  with pd as (
+    select d.work_date, d.page_id, sum(d.sales) fb, sum(d.leads) leads, sum(d.orders) orders
+    from public.page_daily d where d.page_id is not null and d.work_date between p_from and p_to group by 1, 2
+  ), bc as (
+    select s.work_date, s.page_id, sum(s.sales) bc, count(distinct s.employee_id) filter (where s.sales <> 0) sellers, sum(s.orders) bo
+    from public.sales_bc s where s.page_id is not null and s.work_date between p_from and p_to group by 1, 2
+  ), pl as (
+    select a.work_date, a.page_id, count(*) planned from public.page_assignments a
+    where a.work_date between p_from and p_to group by 1, 2
+  ), sold as (
+    select distinct s.work_date, s.page_id, s.employee_id from public.sales_bc s
+    where s.work_date between p_from and p_to and s.page_id is not null and s.employee_id is not null and s.sales <> 0
+  ), asg as (
+    select distinct a.work_date, a.page_id, a.employee_id from public.page_assignments a where a.work_date between p_from and p_to
+  ), offp as (   -- sellers on a page that had a plan, who were not in that plan
+    select so.work_date, so.page_id, count(*) n
+    from sold so
+    join (select distinct work_date, page_id from asg) pp on pp.work_date = so.work_date and pp.page_id = so.page_id
+    left join asg on asg.work_date = so.work_date and asg.page_id = so.page_id and asg.employee_id = so.employee_id
+    where asg.employee_id is null
+    group by 1, 2
+  ), j as (
+    select coalesce(pd.work_date, bc.work_date) wd, coalesce(pd.page_id, bc.page_id) pid,
+      coalesce(pd.fb, 0) fb, coalesce(bc.bc, 0) bcs, coalesce(pd.leads, 0) leads, coalesce(pd.orders, 0) orders,
+      coalesce(bc.sellers, 0) sellers, pd.page_id is not null has_fb, bc.bo
+    from pd full join bc on bc.work_date = pd.work_date and bc.page_id = pd.page_id
+  ), t as materialized (select public.setting_num('recon_tol_pct', 1) pct, public.setting_num('recon_tol_baht', 100) baht)
+  select j.wd, j.pid, p.name, p.team, j.fb, j.bcs, j.bcs - j.fb, j.leads::bigint, j.orders::bigint, j.sellers::int,
+    coalesce(pl.planned, 0)::int, coalesce(offp.n, 0)::int,
+    case when abs(j.bcs - j.fb) <= greatest(t.baht, t.pct / 100 * greatest(j.fb, j.bcs)) then 'OK'
+         when j.bcs = 0 then 'FB_ONLY'
+         when not j.has_fb or j.fb = 0 then 'BC_ONLY'
+         when j.bcs > j.fb then 'BC_MORE' else 'FB_MORE' end,
+    r.reason_code, r.note, r.reviewed_at, null::text,
+    j.bo::bigint, (j.bo - j.orders)::bigint
+  from j cross join t
+  join public.pages p on p.id = j.pid
+  left join pl on pl.work_date = j.wd and pl.page_id = j.pid
+  left join offp on offp.work_date = j.wd and offp.page_id = j.pid
+  left join public.recon_reviews r on r.key = 'P|' || j.wd || '|' || j.pid
+  -- only days that have BOTH files imported (a day whose BC file is not in yet is not a mismatch)
+  where j.wd in (select x.work_date from public.sales_bc x where x.work_date between p_from and p_to
+                 intersect select y.work_date from public.page_daily y where y.work_date between p_from and p_to)
+  order by j.wd, abs(j.bcs - j.fb) desc;
+$$;
+
+-- person x day inconsistencies between BC sales, the roster and the page plan
+create or replace function public.recon_people(p_from date, p_to date)
+returns table (work_date date, employee_id uuid, emp_code text, nickname text, team text, kind text, detail text, amount numeric,
+  reason_code text, note text, reviewed_at timestamptz, reviewer text)
+language sql stable security invoker set search_path = public as $$
+  with sold as (
+    select s.work_date, s.employee_id, sum(s.sales) amt from public.sales_bc s
+    where s.employee_id is not null and s.work_date between p_from and p_to group by 1, 2 having sum(s.sales) <> 0
+  ), items as (
+    select s.work_date, s.employee_id, case when r.id is null then 'SOLD_NO_ROSTER' else 'SOLD_ON_LEAVE' end kind,
+      coalesce(r.leave_code, '') detail, s.amt amount
+    from sold s left join public.roster r on r.employee_id = s.employee_id and r.work_date = s.work_date
+    where r.id is null or r.leave_code is not null
+    union all
+    select a.work_date, a.employee_id, 'ASSIGNED_ON_LEAVE', r.leave_code, count(*)::numeric
+    from public.page_assignments a join public.roster r on r.employee_id = a.employee_id and r.work_date = a.work_date and r.leave_code is not null
+    where a.work_date between p_from and p_to group by 1, 2, 4
+  )
+  select i.work_date, i.employee_id, e.emp_code, e.nickname, e.team, i.kind, i.detail, i.amount,
+    rv.reason_code, rv.note, rv.reviewed_at, null::text
+  from items i join public.employees e on e.id = i.employee_id
+  left join public.recon_reviews rv on rv.key = 'E|' || i.work_date || '|' || i.employee_id || '|' || i.kind
+  order by i.work_date, e.emp_code;
+$$;
+
+-- person x page x day, the base of every per-person number. Only days that have BC data count
+-- (a day with page leads but no BC import yet would look like nobody sold anything).
+--   sharers   = admins assigned to the page that day; if none, the admins who sold on it (BC)
+--   est_leads = page leads split between the sharers:
+--               * page-day with hourly leads (page_hourly): each hour goes to the sharers on shift in that hour;
+--                 an hour nobody is on shift (e.g. 00:00-05:59) goes to the next shift to start that day;
+--                 if no shift starts later, to every sharer. Shares are scaled to the day's page leads.
+--               * otherwise: equal split (lead_basis = 'equal')
+--   est_orders= page orders split by each sharer's BC sales (BC has no order counts); equal if no sales
+drop function if exists public._ppd_live(date, date, date[]);
+create or replace function public._ppd_live(p_from date, p_to date, p_dates date[] default null)
+returns table (work_date date, page_id uuid, employee_id uuid, admins int, est_leads numeric, bc_sales numeric, est_orders numeric, bc_orders numeric, lead_basis text)
+language plpgsql stable security invoker set search_path = public as $$
+#variable_conflict use_column
+begin
+  return query
+  with bd as (
+    select distinct s.work_date from public.sales_bc s where s.work_date between p_from and p_to and (p_dates is null or s.work_date = any(p_dates))
+  ), pd as (
+    select d.work_date, d.page_id, sum(d.leads) leads, sum(d.orders) orders from public.page_daily d
+    where d.page_id is not null and d.work_date between p_from and p_to and d.work_date in (select work_date from bd) group by 1, 2
+  ), od as (   -- days whose BC file had order counts
+    select distinct s.work_date from public.sales_bc s where s.work_date between p_from and p_to and s.orders is not null
+  ), b as (
+    select s.work_date, s.page_id, s.employee_id, sum(s.sales) s, sum(s.orders) o from public.sales_bc s
+    where s.work_date between p_from and p_to and (p_dates is null or s.work_date = any(p_dates)) and s.page_id is not null and s.employee_id is not null group by 1, 2, 3
+  ), plan as (
+    select distinct a.work_date, a.page_id, a.employee_id from public.page_assignments a
+    where a.work_date between p_from and p_to and a.work_date in (select work_date from bd)
+  ), who as (
+    select * from plan
+    union
+    select b.work_date, b.page_id, b.employee_id from b
+    where b.s <> 0 and not exists (select 1 from plan p where p.work_date = b.work_date and p.page_id = b.page_id)
+  ), x as (
+    select w.work_date, w.page_id, w.employee_id, count(*) over (partition by w.work_date, w.page_id) n,
+      pd.leads, pd.orders, coalesce(b.s, 0) s, sum(coalesce(b.s, 0)) over (partition by w.work_date, w.page_id) ss,
+      case when w.work_date in (select work_date from od) then coalesce(b.o, 0) end bo
+    from who w join pd on pd.work_date = w.work_date and pd.page_id = w.page_id
+    left join b on b.work_date = w.work_date and b.page_id = w.page_id and b.employee_id = w.employee_id
+  ), sh as (   -- each sharer's shift hours that day; no shift in the roster = available all day
+    select x.work_date, x.page_id, x.employee_id, st.code is not null has_shift,
+      coalesce(extract(hour from st.start_time)::int, 0) h0,
+      case when st.code is null then 24
+           when st.end_time = '00:00'::time or st.end_time <= st.start_time then 24
+           else extract(hour from st.end_time)::int + case when extract(minute from st.end_time) > 0 then 1 else 0 end end h1
+    from x left join public.roster r on r.employee_id = x.employee_id and r.work_date = x.work_date
+    left join public.shift_types st on st.code = r.shift_code
+  ), hp as (
+    select h.work_date, h.page_id, h.hour, sum(h.leads)::numeric l from public.page_hourly h
+    where h.page_id is not null and h.work_date between p_from and p_to and (p_dates is null or h.work_date = any(p_dates)) group by 1, 2, 3
+  ), hs as (   -- per page-hour: how many sharers are on shift, and when the next shift starts
+    select hp.work_date, hp.page_id, hp.hour, hp.l,
+      count(*) filter (where hp.hour >= sh.h0 and hp.hour < sh.h1) oncnt,
+      min(sh.h0) filter (where sh.has_shift and sh.h0 > hp.hour) nxt
+    from hp join sh on sh.work_date = hp.work_date and sh.page_id = hp.page_id
+    group by 1, 2, 3, 4
+  ), cov as (
+    select hs.work_date, hs.page_id, hs.hour, hs.l, sh.employee_id,
+      case when hs.oncnt > 0 then (hs.hour >= sh.h0 and hs.hour < sh.h1)
+           when hs.nxt is not null then (sh.has_shift and sh.h0 = hs.nxt)
+           else true end takes
+    from hs join sh on sh.work_date = hs.work_date and sh.page_id = hs.page_id
+  ), cov2 as (
+    select cov.*, count(*) filter (where cov.takes) over (partition by cov.work_date, cov.page_id, cov.hour) k from cov
+  ), alloc as (
+    select cov2.work_date, cov2.page_id, cov2.employee_id, sum(case when cov2.takes then cov2.l / cov2.k else 0 end) a
+    from cov2 group by 1, 2, 3
+  ), tot as (
+    select hp.work_date, hp.page_id, sum(hp.l) t from hp group by 1, 2
+  )
+  select x.work_date, x.page_id, x.employee_id, x.n::int,
+    case when tot.t > 0 then x.leads * coalesce(alloc.a, 0) / tot.t else x.leads::numeric / x.n end,
+    x.s,
+    coalesce(x.bo::numeric, case when x.ss > 0 then x.orders * x.s / x.ss else x.orders::numeric / x.n end), x.bo::numeric,
+    case when tot.t > 0 then 'hourly' else 'equal' end
+  from x
+  left join tot on tot.work_date = x.work_date and tot.page_id = x.page_id
+  left join alloc on alloc.work_date = x.work_date and alloc.page_id = x.page_id and alloc.employee_id = x.employee_id;
+end;
+$$;
+
+revoke all on function public._ppd_live(date, date, date[]) from public;
+grant execute on function public._ppd_live(date, date, date[]) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Cache of person_page_days. The hourly lead split above is heavy and every report, the staff home and
+-- auto-assign ask for it again and again over the same past days. Days are computed once into ppd_cache;
+-- any change to sales / page leads / hourly leads / assignments / roster marks its day dirty (cheap
+-- statement triggers), and a dirty or never-computed day is simply computed live — so results are always
+-- current, the cache only makes them fast. ppd_flush() fills the cache in small batches in the background.
+-- ---------------------------------------------------------------------------
+create table if not exists public.ppd_cache (
+  work_date date not null, page_id uuid not null, employee_id uuid not null, admins int, est_leads numeric, bc_sales numeric,
+  est_orders numeric, bc_orders numeric, lead_basis text);
+create index if not exists idx_ppd_cache_date on public.ppd_cache(work_date);
+create index if not exists idx_ppd_cache_emp on public.ppd_cache(employee_id, work_date);
+create table if not exists public.ppd_done (work_date date primary key, at timestamptz not null default now());
+create table if not exists public.ppd_dirty (work_date date primary key, at timestamptz not null default now());
+alter table public.ppd_cache enable row level security;
+alter table public.ppd_done enable row level security;
+alter table public.ppd_dirty enable row level security;
+grant select on public.ppd_cache, public.ppd_done, public.ppd_dirty to authenticated;
+drop policy if exists ppd_cache_select on public.ppd_cache;
+create policy ppd_cache_select on public.ppd_cache for select using ((select public.is_active_user()));
+drop policy if exists ppd_done_select on public.ppd_done;
+create policy ppd_done_select on public.ppd_done for select using ((select public.is_active_user()));
+drop policy if exists ppd_dirty_select on public.ppd_dirty;
+create policy ppd_dirty_select on public.ppd_dirty for select using ((select public.is_active_user()));
+
+create or replace function public._ppd_mark_new() returns trigger language plpgsql security definer set search_path = public as $$
+begin insert into public.ppd_dirty (work_date) select distinct work_date from new_rows where work_date is not null on conflict (work_date) do update set at = now(); return null; end; $$;
+create or replace function public._ppd_mark_old() returns trigger language plpgsql security definer set search_path = public as $$
+begin insert into public.ppd_dirty (work_date) select distinct work_date from old_rows where work_date is not null on conflict (work_date) do update set at = now(); return null; end; $$;
+create or replace function public._ppd_mark_both() returns trigger language plpgsql security definer set search_path = public as $$
+begin insert into public.ppd_dirty (work_date) select work_date from new_rows where work_date is not null union select work_date from old_rows where work_date is not null
+  on conflict (work_date) do update set at = now(); return null; end; $$;
+create or replace function public._ppd_reset_all() returns trigger language plpgsql security definer set search_path = public as $$
+begin delete from public.ppd_done; return null; end; $$;
+do $$ declare t text; begin
+  foreach t in array array['sales_bc', 'page_daily', 'page_hourly', 'page_assignments', 'roster'] loop
+    execute format('drop trigger if exists %I on public.%I', t || '_ppd_ins', t);
+    execute format('create trigger %I after insert on public.%I referencing new table as new_rows for each statement execute function public._ppd_mark_new()', t || '_ppd_ins', t);
+    execute format('drop trigger if exists %I on public.%I', t || '_ppd_del', t);
+    execute format('create trigger %I after delete on public.%I referencing old table as old_rows for each statement execute function public._ppd_mark_old()', t || '_ppd_del', t);
+    execute format('drop trigger if exists %I on public.%I', t || '_ppd_upd', t);
+    execute format('create trigger %I after update on public.%I referencing old table as old_rows new table as new_rows for each statement execute function public._ppd_mark_both()', t || '_ppd_upd', t);
+  end loop;
+end $$;
+drop trigger if exists shift_types_ppd on public.shift_types;
+create trigger shift_types_ppd after insert or update or delete on public.shift_types for each statement execute function public._ppd_reset_all();
+
+-- days in a range that must be computed live: sales days never cached, and days changed since they were cached
+create or replace function public._ppd_todo(p_from date, p_to date)
+returns date[] language sql stable security definer set search_path = public as $$
+  select array_agg(d) from (
+    select distinct s.work_date d from public.sales_bc s
+    where s.work_date between p_from and p_to and not exists (select 1 from public.ppd_done k where k.work_date = s.work_date)
+    union select y.work_date from public.ppd_dirty y where y.work_date between p_from and p_to) z;
+$$;
+
+create or replace function public.person_page_days(p_from date, p_to date)
+returns table (work_date date, page_id uuid, employee_id uuid, admins int, est_leads numeric, bc_sales numeric, est_orders numeric, bc_orders numeric, lead_basis text)
+language plpgsql stable security invoker set search_path = public as $$
+#variable_conflict use_column
+declare todo date[] := public._ppd_todo(p_from, p_to);
+begin
+  return query select c.work_date, c.page_id, c.employee_id, c.admins, c.est_leads, c.bc_sales, c.est_orders, c.bc_orders, c.lead_basis
+    from public.ppd_cache c where c.work_date between p_from and p_to and (todo is null or c.work_date <> all(todo));
+  if todo is not null then
+    return query select * from public._ppd_live((select min(d) from unnest(todo) d), (select max(d) from unnest(todo) d), todo);
+  end if;
+end; $$;
+
+-- Fill the cache: up to p_max days per call, newest first. Returns how many days are still waiting (-1 = another flush is running).
+create or replace function public.ppd_flush(p_max int default 20)
+returns int language plpgsql volatile security definer set search_path = public as $$
+declare ds date[]; left_n int;
+begin
+  if public.my_employee() is null and not public.is_active_user() then raise exception 'not allowed'; end if;
+  if not pg_try_advisory_xact_lock(hashtext('ppd_flush')) then return -1; end if;
+  select array_agg(d) into ds from (
+    select d from (select distinct s.work_date d from public.sales_bc s where not exists (select 1 from public.ppd_done k where k.work_date = s.work_date)
+                   union select y.work_date from public.ppd_dirty y) z
+    order by d desc limit greatest(1, least(coalesce(p_max, 20), 62))) q;
+  if ds is null then return 0; end if;
+  delete from public.ppd_dirty where work_date = any(ds);
+  delete from public.ppd_cache where work_date = any(ds);
+  insert into public.ppd_cache select * from public._ppd_live((select min(d) from unnest(ds) d), (select max(d) from unnest(ds) d), ds);
+  insert into public.ppd_done (work_date) select unnest(ds) on conflict (work_date) do update set at = now();
+  select count(*) into left_n from (select distinct s.work_date from public.sales_bc s where not exists (select 1 from public.ppd_done k where k.work_date = s.work_date)
+                                    union select y.work_date from public.ppd_dirty y) z;
+  return left_n;
+end; $$;
+revoke all on function public.ppd_flush(int) from public;
+grant execute on function public.ppd_flush(int) to authenticated;
+
+-- per person: volume, efficiency and a page-adjusted index:
+--   expected = sum(est. leads x the page's normal BC sales per lead in the period)
+--   index    = (actual + K) / (expected + K), K = min_leads x overall sales per lead
+-- (K pulls people with few leads toward 1.00 so luck does not top the ranking)
+drop function if exists public.report_people(date, date, text);
+create or replace function public.report_people(p_from date, p_to date, p_team text default null)
+returns table (employee_id uuid, emp_code text, nickname text, full_name text, team text,
+  work_days int, wfh_days int, leave_days int, bc_sales numeric, sales_per_day numeric,
+  est_leads numeric, sales_on_leads numeric, sales_per_lead numeric, expected numeric, perf_index numeric, raw_index numeric, ranked boolean,
+  plan_days int, sales_on_plan_pct numeric, sold_on_leave_days int, sold_no_roster_days int,
+  est_orders numeric, close_rate numeric, bc_orders numeric, avg_order numeric, orders_per_day numeric, order_days int, bc_days int,
+  main_shift text, hourly_lead_pct numeric)
+language sql stable security invoker set search_path = public as $$
+  with ppd as (
+    select * from public.person_page_days(p_from, p_to)
+  ), base as (
+    select page_id, sum(bc_sales) / nullif(sum(est_leads), 0) spl from ppd group by 1
+  ), per as (
+    select ppd.employee_id, sum(ppd.est_leads) el, sum(ppd.est_leads * coalesce(base.spl, 0)) exp,
+      sum(ppd.bc_sales) act, sum(ppd.est_orders) eo, sum(ppd.est_leads) filter (where ppd.lead_basis = 'hourly') hl
+    from ppd left join base on base.page_id = ppd.page_id group by 1
+  ), k as materialized (
+    select public.setting_num('min_leads_rank', 30) ml, coalesce(sum(act) / nullif(sum(el), 0), 0) spl from per
+  ), bcd as (
+    select s.work_date, s.page_id, s.employee_id, sum(s.sales) s, sum(s.orders) o from public.sales_bc s
+    where s.work_date between p_from and p_to and s.employee_id is not null group by 1, 2, 3
+  ), ros as (
+    select r.employee_id, mode() within group (order by r.shift_code) filter (where r.shift_code is not null) ms,
+      count(*) filter (where r.shift_code is not null) wd,
+      count(*) filter (where r.shift_code is not null and r.work_mode = 'WFH') hd,
+      count(*) filter (where r.leave_code is not null) ld
+    from public.roster r where r.work_date between p_from and p_to group by 1
+  ), tot as (
+    select employee_id, sum(s) total, sum(o) ord, count(distinct work_date) filter (where o is not null) od, count(distinct work_date) bd from bcd group by 1
+  ), adv as (
+    select a.work_date, a.page_id, a.employee_id from public.page_assignments a
+    where a.work_date between p_from and p_to and public.is_advance_plan(a.created_at, a.work_date)
+  ), onp as (
+    select b.employee_id, count(distinct adv.work_date) pdays,
+      sum(b.s) filter (where adv.page_id is not null) onplan,
+      sum(b.s) filter (where exists (select 1 from adv x where x.work_date = b.work_date and x.employee_id = b.employee_id)) planned_day_sales
+    from bcd b left join adv on adv.work_date = b.work_date and adv.page_id = b.page_id and adv.employee_id = b.employee_id
+    group by 1
+  ), flags as (
+    select s.employee_id,
+      count(distinct s.work_date) filter (where r.leave_code is not null) on_leave,
+      count(distinct s.work_date) filter (where r.id is null) no_roster
+    from bcd s left join public.roster r on r.employee_id = s.employee_id and r.work_date = s.work_date
+    where s.s <> 0 group by 1
+  )
+  select e.id, e.emp_code, e.nickname, trim(e.first_name || ' ' || e.last_name), e.team,
+    coalesce(ros.wd, 0)::int, coalesce(ros.hd, 0)::int, coalesce(ros.ld, 0)::int,
+    coalesce(tot.total, 0), round(coalesce(tot.total, 0) / nullif(ros.wd, 0), 2),
+    round(coalesce(per.el, 0), 1), coalesce(per.act, 0), round(per.act / nullif(per.el, 0), 2), round(coalesce(per.exp, 0), 2),
+    round((coalesce(per.act, 0) + k.ml * k.spl) / nullif(coalesce(per.exp, 0) + k.ml * k.spl, 0), 3),
+    round(per.act / nullif(per.exp, 0), 3),
+    coalesce(per.el, 0) >= k.ml,
+    coalesce(onp.pdays, 0)::int, round(100 * onp.onplan / nullif(onp.planned_day_sales, 0), 1),
+    coalesce(flags.on_leave, 0)::int, coalesce(flags.no_roster, 0)::int,
+    round(coalesce(per.eo, 0), 1), round(100 * per.eo / nullif(per.el, 0), 1),
+    tot.ord::numeric, round(tot.total / nullif(tot.ord, 0), 2), round(tot.ord::numeric / nullif(ros.wd, 0), 1), coalesce(tot.od, 0)::int, coalesce(tot.bd, 0)::int,
+    ros.ms, round(100 * coalesce(per.hl, 0) / nullif(per.el, 0), 1)
+  from public.employees e cross join k
+  left join per on per.employee_id = e.id
+  left join ros on ros.employee_id = e.id
+  left join tot on tot.employee_id = e.id
+  left join onp on onp.employee_id = e.id
+  left join flags on flags.employee_id = e.id
+  where (p_team is null or e.team = p_team)
+    and (coalesce(tot.total, 0) <> 0 or coalesce(ros.wd, 0) > 0 or coalesce(per.el, 0) > 0)
+  order by 17 desc, 15 desc nulls last, 9 desc;
+$$;
+
+-- one person, page by page: leads, estimated orders, close rate, sales per lead vs the page's normal
+drop function if exists public.report_person_pages(date, date, uuid);
+create or replace function public.report_person_pages(p_from date, p_to date, p_emp uuid)
+returns table (page_id uuid, page_name text, days int, est_leads numeric, est_orders numeric, close_rate numeric, bc_sales numeric,
+  sales_per_lead numeric, page_sales_per_lead numeric, page_close_rate numeric, perf_index numeric)
+language sql stable security invoker set search_path = public as $$
+  with ppd as (select * from public.person_page_days(p_from, p_to)),
+  me as (
+    select page_id, count(distinct work_date) days, sum(est_leads) el, sum(est_orders) eo, sum(bc_sales) s
+    from ppd where employee_id = p_emp group by 1
+  ), pg as (
+    select page_id, sum(est_leads) el, sum(est_orders) eo, sum(bc_sales) s from ppd where page_id in (select page_id from me) group by 1
+  )
+  select me.page_id, p.name, me.days::int, round(me.el, 1), round(me.eo, 1), round(100 * me.eo / nullif(me.el, 0), 1), me.s,
+    round(me.s / nullif(me.el, 0), 2), round(pg.s / nullif(pg.el, 0), 2), round(100 * pg.eo / nullif(pg.el, 0), 1),
+    round((me.s / nullif(me.el, 0)) / nullif(pg.s / nullif(pg.el, 0), 0), 2)
+  from me join pg on pg.page_id = me.page_id join public.pages p on p.id = me.page_id
+  order by me.s desc;
+$$;
+
+-- one page, admin by admin
+drop function if exists public.report_page_people(date, date, uuid);
+create or replace function public.report_page_people(p_from date, p_to date, p_page uuid)
+returns table (employee_id uuid, emp_code text, nickname text, days int, est_leads numeric, est_orders numeric, close_rate numeric,
+  bc_sales numeric, sales_per_lead numeric, perf_index numeric)
+language sql stable security invoker set search_path = public as $$
+  with ppd as (select * from public.person_page_days(p_from, p_to) where page_id = p_page),
+  pg as (select sum(bc_sales) / nullif(sum(est_leads), 0) spl from ppd),
+  me as (select employee_id, count(distinct work_date) days, sum(est_leads) el, sum(est_orders) eo, sum(bc_sales) s from ppd group by 1)
+  select me.employee_id, e.emp_code, e.nickname, me.days::int, round(me.el, 1), round(me.eo, 1), round(100 * me.eo / nullif(me.el, 0), 1), me.s,
+    round(me.s / nullif(me.el, 0), 2), round((me.s / nullif(me.el, 0)) / nullif(pg.spl, 0), 2)
+  from me cross join pg join public.employees e on e.id = me.employee_id
+  order by me.s desc;
+$$;
+
+-- everything the dashboard plots per day. Page-report numbers are for all pages;
+-- BC / roster / plan numbers follow the team filter.
+drop function if exists public.dash_daily(date, date, text);
+create or replace function public.dash_daily(p_from date, p_to date, p_team text default null)
+returns table (work_date date, leads bigint, inbox bigint, comment bigint, orders bigint, fb_sales numeric, active_pages int,
+  bc_sales numeric, sellers int, on_shift int, wfh int, on_leave int, recon_ok int, recon_total int,
+  plan_sales numeric, planned_day_sales numeric, no_roster int, bc_orders bigint)
+language sql stable security invoker set search_path = public as $$
+  with d as (select generate_series(p_from, p_to, interval '1 day')::date dd),
+  emp as (select id from public.employees where p_team is null or team = p_team),
+  staff as (   -- current staff on each day who have no roster row at all
+    select d.dd, count(*) n from d
+    join public.employees e on (p_team is null or e.team = p_team)
+      and (e.start_date is null or e.start_date <= d.dd) and (e.end_date is null or e.end_date >= d.dd)
+    join public.employee_statuses st on st.name = e.status and st.is_active
+    where not exists (select 1 from public.roster r where r.employee_id = e.id and r.work_date = d.dd)
+    group by 1
+  ),
+  pd as (select work_date, sum(leads) leads, sum(inbox) inbox, sum(comment) comment, sum(orders) orders, sum(sales) sales,
+           count(distinct page_id) filter (where leads > 0) pages
+         from public.page_daily where work_date between p_from and p_to group by 1),
+  bc as (select work_date, sum(sales) s, count(distinct employee_id) filter (where sales <> 0) sellers, sum(orders) o
+         from public.sales_bc where work_date between p_from and p_to and employee_id in (select id from emp) group by 1),
+  ro as (select work_date, count(*) filter (where shift_code is not null) sh, count(*) filter (where work_mode = 'WFH') wfh,
+           count(*) filter (where leave_code is not null) lv
+         from public.roster where work_date between p_from and p_to and employee_id in (select id from emp) group by 1),
+  rc as (select work_date, count(*) filter (where status = 'OK') ok, count(*) n from public.recon_pages(p_from, p_to) group by 1),
+  adv as (select a.work_date, a.page_id, a.employee_id from public.page_assignments a
+          where a.work_date between p_from and p_to and a.employee_id in (select id from emp) and public.is_advance_plan(a.created_at, a.work_date)),
+  pl as (select s.work_date,
+           sum(s.sales) filter (where exists (select 1 from adv where adv.work_date = s.work_date and adv.page_id = s.page_id and adv.employee_id = s.employee_id)) on_plan,
+           sum(s.sales) filter (where exists (select 1 from adv where adv.work_date = s.work_date and adv.employee_id = s.employee_id)) planned
+         from public.sales_bc s where s.work_date between p_from and p_to and s.employee_id in (select id from emp) group by 1)
+  select d.dd, coalesce(pd.leads, 0)::bigint, coalesce(pd.inbox, 0)::bigint, coalesce(pd.comment, 0)::bigint, coalesce(pd.orders, 0)::bigint,
+    coalesce(pd.sales, 0), coalesce(pd.pages, 0)::int, coalesce(bc.s, 0), coalesce(bc.sellers, 0)::int,
+    coalesce(ro.sh, 0)::int, coalesce(ro.wfh, 0)::int, coalesce(ro.lv, 0)::int, coalesce(rc.ok, 0)::int, coalesce(rc.n, 0)::int,
+    coalesce(pl.on_plan, 0), coalesce(pl.planned, 0), coalesce(staff.n, 0)::int, bc.o::bigint
+  from d left join staff on staff.dd = d.dd left join pd on pd.work_date = d.dd left join bc on bc.work_date = d.dd left join ro on ro.work_date = d.dd
+    left join rc on rc.work_date = d.dd left join pl on pl.work_date = d.dd
+  order by d.dd;
+$$;
+
+-- per page: demand, conversion, risk
+drop function if exists public.report_page_metrics(date, date);
+drop function if exists public.report_page_metrics(date, date, text);
+-- p_team: only pages the team sold on or was assigned to; BC numbers (sales, admins, top admin) count the team only.
+-- Page-report numbers (leads, orders, page sales) are always the whole page.
+create or replace function public.report_page_metrics(p_from date, p_to date, p_team text default null)
+returns table (page_id uuid, page_name text, team text, days int, leads bigint, inbox bigint, comment bigint, orders bigint, fb_sales numeric,
+  close_rate numeric, avg_order numeric, sales_per_lead numeric, bc_sales numeric, admins int, top_admin text, top_share numeric,
+  volatility numeric, leads_last7 bigint, leads_prev7 bigint, jst_name text, h1_daily numeric, h2_daily numeric)
+language sql stable security invoker set search_path = public as $$
+  with pd as (
+    select d.page_id, d.work_date, sum(d.leads) leads, sum(d.inbox) inbox, sum(d.comment) comment, sum(d.orders) orders, sum(d.sales) sales
+    from public.page_daily d where d.page_id is not null and d.work_date between p_from and p_to group by 1, 2
+  ), agg as (
+    select pd.page_id, count(*) days, sum(pd.leads) leads, sum(pd.inbox) inbox, sum(pd.comment) comment, sum(pd.orders) orders, sum(pd.sales) sales,
+      stddev_pop(pd.sales) sd, avg(pd.sales) av,
+      sum(pd.leads) filter (where pd.work_date > p_to - 7) l7, sum(pd.leads) filter (where pd.work_date <= p_to - 7 and pd.work_date > p_to - 14) p7,
+      sum(pd.sales) filter (where pd.work_date <= p_from + (p_to - p_from) / 2) s1, sum(pd.sales) filter (where pd.work_date > p_from + (p_to - p_from) / 2) s2
+    from pd group by 1
+  ), dd as (   -- days that have page data in each half (the same divisor for every page)
+    select count(distinct work_date) filter (where work_date <= p_from + (p_to - p_from) / 2) d1,
+           count(distinct work_date) filter (where work_date > p_from + (p_to - p_from) / 2) d2
+    from public.page_daily where work_date between p_from and p_to
+  ), bc as (
+    select s.page_id, s.employee_id, sum(s.sales) s from public.sales_bc s
+    where s.work_date between p_from and p_to and s.page_id is not null and s.employee_id is not null
+      and (p_team is null or s.employee_id in (select id from public.employees where team = p_team))
+    group by 1, 2
+  ), bcp as (
+    select page_id, sum(s) total, count(*) filter (where s > 0) admins from bc group by 1
+  ), top as (
+    select distinct on (bc.page_id) bc.page_id, bc.employee_id, bc.s from bc order by bc.page_id, bc.s desc
+  )
+  select p.id, p.name, p.team, coalesce(agg.days, 0)::int, coalesce(agg.leads, 0)::bigint, coalesce(agg.inbox, 0)::bigint, coalesce(agg.comment, 0)::bigint,
+    coalesce(agg.orders, 0)::bigint, coalesce(agg.sales, 0),
+    round(100 * agg.orders / nullif(agg.leads, 0), 1), round(agg.sales / nullif(agg.orders, 0), 2), round(agg.sales / nullif(agg.leads, 0), 2),
+    coalesce(bcp.total, 0), coalesce(bcp.admins, 0)::int, e.nickname, round(100 * top.s / nullif(bcp.total, 0), 1),
+    round(agg.sd / nullif(agg.av, 0), 2), coalesce(agg.l7, 0)::bigint, coalesce(agg.p7, 0)::bigint,
+    p.jst_name, round(coalesce(agg.s1, 0) / nullif(dd.d1, 0), 2), round(coalesce(agg.s2, 0) / nullif(dd.d2, 0), 2)
+  from public.pages p cross join dd
+  left join agg on agg.page_id = p.id
+  left join bcp on bcp.page_id = p.id
+  left join top on top.page_id = p.id
+  left join public.employees e on e.id = top.employee_id
+  where (p_team is null and (agg.page_id is not null or bcp.page_id is not null))
+     or (p_team is not null and (bcp.page_id is not null or p.id in (
+          select a.page_id from public.page_assignments a join public.employees e on e.id = a.employee_id
+          where e.team = p_team and a.work_date between p_from and p_to)))
+  order by 9 desc;
+$$;
+
+-- per person per day (BC sales, estimated leads / orders, pages sold on) for trends, consistency and the heatmap
+drop function if exists public.dash_person_daily(date, date, text);
+create or replace function public.dash_person_daily(p_from date, p_to date, p_team text default null)
+returns table (work_date date, employee_id uuid, bc_sales numeric, pages int, est_leads numeric, est_orders numeric, bc_orders bigint)
+language sql stable security invoker set search_path = public as $$
+  with emp as (select id from public.employees where p_team is null or team = p_team),
+  s as (select s.work_date, s.employee_id, sum(s.sales) v, count(distinct s.page_id) filter (where s.sales <> 0) pg, sum(s.orders) o
+        from public.sales_bc s where s.work_date between p_from and p_to and s.employee_id in (select id from emp) group by 1, 2),
+  l as (select x.work_date, x.employee_id, sum(x.est_leads) el, sum(x.est_orders) eo
+        from public.person_page_days(p_from, p_to) x where x.employee_id in (select id from emp) group by 1, 2)
+  select coalesce(s.work_date, l.work_date), coalesce(s.employee_id, l.employee_id), coalesce(s.v, 0), coalesce(s.pg, 0)::int,
+    round(coalesce(l.el, 0), 2), round(coalesce(l.eo, 0), 2), s.o::bigint
+  from s full join l on l.work_date = s.work_date and l.employee_id = s.employee_id;
+$$;
+
+-- month by month up to p_to's month: page report and BC totals, plus each month's daily cumulative BC sales
+drop function if exists public.dash_monthly(date, int, text);
+create or replace function public.dash_monthly(p_to date, p_months int default 6, p_team text default null)
+returns table (month date, fb_sales numeric, bc_sales numeric, leads bigint, orders bigint, fb_days int, bc_days int, sellers int, bc_orders bigint, bc_sales_with_orders numeric)
+language sql stable security invoker set search_path = public as $$
+  with r as (select (date_trunc('month', p_to) - make_interval(months => p_months - 1))::date f, (date_trunc('month', p_to) + interval '1 month - 1 day')::date t),
+  emp as (select id from public.employees where p_team is null or team = p_team),
+  m as (select generate_series(r.f, r.t, interval '1 month')::date mm from r),
+  pd as (select date_trunc('month', work_date)::date mm, sum(sales) s, sum(leads) l, sum(orders) o, count(distinct work_date) d
+         from public.page_daily, r where work_date between r.f and r.t group by 1),
+  bc as (select date_trunc('month', work_date)::date mm, sum(sales) s, count(distinct work_date) d, count(distinct employee_id) filter (where sales <> 0) n,
+           sum(orders) o, sum(sales) filter (where orders is not null) so
+         from public.sales_bc, r where work_date between r.f and r.t and employee_id in (select id from emp) group by 1)
+  select m.mm, coalesce(pd.s, 0), coalesce(bc.s, 0), coalesce(pd.l, 0)::bigint, coalesce(pd.o, 0)::bigint, coalesce(pd.d, 0)::int, coalesce(bc.d, 0)::int, coalesce(bc.n, 0)::int, bc.o::bigint, bc.so
+  from m left join pd on pd.mm = m.mm left join bc on bc.mm = m.mm order by 1;
+$$;
+
+create or replace function public.dash_month_days(p_to date, p_team text default null)
+returns table (month date, day int, bc_sales numeric, fb_sales numeric)
+language sql stable security invoker set search_path = public as $$
+  with r as (select (date_trunc('month', p_to) - interval '1 month')::date f, (date_trunc('month', p_to) + interval '1 month - 1 day')::date t),
+  emp as (select id from public.employees where p_team is null or team = p_team),
+  bc as (select work_date, sum(sales) s from public.sales_bc, r where work_date between r.f and r.t and employee_id in (select id from emp) group by 1),
+  pd as (select work_date, sum(sales) s from public.page_daily, r where work_date between r.f and r.t group by 1)
+  select date_trunc('month', coalesce(bc.work_date, pd.work_date))::date, extract(day from coalesce(bc.work_date, pd.work_date))::int, coalesce(bc.s, 0), coalesce(pd.s, 0)
+  from bc full join pd on pd.work_date = bc.work_date order by 1, 2;
+$$;
+
+-- ---- รายงานเชิงลึก (one person / page / shift, or a few side by side), day by day ----
+drop function if exists public.deep_person(date, date, uuid[]);
+create or replace function public.deep_person(p_from date, p_to date, p_ids uuid[])
+returns table (work_date date, employee_id uuid, bc_sales numeric, bc_orders bigint, est_leads numeric, est_orders numeric,
+  hourly_leads numeric, shift_code text, work_mode text, leave_code text, pages int)
+language sql stable security invoker set search_path = public as $$
+  with ppd as (select * from public.person_page_days(p_from, p_to) x where x.employee_id = any(p_ids)),
+  l as (select x.work_date, x.employee_id, sum(x.est_leads) el, sum(x.est_orders) eo, sum(x.est_leads) filter (where x.lead_basis = 'hourly') hl
+        from ppd x group by 1, 2),
+  s as (select s.work_date, s.employee_id, sum(s.sales) v, sum(s.orders) o, count(s.orders) oc, count(distinct s.page_id) filter (where s.sales <> 0) pg
+        from public.sales_bc s where s.employee_id = any(p_ids) and s.work_date between p_from and p_to group by 1, 2),
+  r as (select r.work_date, r.employee_id, r.shift_code, r.work_mode, r.leave_code from public.roster r
+        where r.employee_id = any(p_ids) and r.work_date between p_from and p_to),
+  k as (select s.work_date, s.employee_id from s union select l.work_date, l.employee_id from l union select r.work_date, r.employee_id from r)
+  select k.work_date, k.employee_id, coalesce(s.v, 0), case when s.oc > 0 then s.o end, round(coalesce(l.el, 0), 2), round(coalesce(l.eo, 0), 2),
+    round(coalesce(l.hl, 0), 2), r.shift_code, r.work_mode, r.leave_code, coalesce(s.pg, 0)::int
+  from k left join s on s.work_date = k.work_date and s.employee_id = k.employee_id
+  left join l on l.work_date = k.work_date and l.employee_id = k.employee_id
+  left join r on r.work_date = k.work_date and r.employee_id = k.employee_id
+  order by 1, 2;
+$$;
+
+drop function if exists public.deep_page(date, date, uuid[]);
+create or replace function public.deep_page(p_from date, p_to date, p_ids uuid[])
+returns table (work_date date, page_id uuid, leads bigint, inbox bigint, comment bigint, orders bigint, fb_sales numeric,
+  bc_sales numeric, bc_orders bigint, admins int, hourly boolean)
+language sql stable security invoker set search_path = public as $$
+  with d as (select d.work_date, d.page_id, sum(d.leads) l, sum(d.inbox) i, sum(d.comment) c, sum(d.orders) o, sum(d.sales) v
+             from public.page_daily d where d.page_id = any(p_ids) and d.work_date between p_from and p_to group by 1, 2),
+  b as (select s.work_date, s.page_id, sum(s.sales) v, sum(s.orders) o, count(s.orders) oc, count(distinct s.employee_id) filter (where s.sales <> 0) n
+        from public.sales_bc s where s.page_id = any(p_ids) and s.work_date between p_from and p_to group by 1, 2),
+  h as (select distinct h.work_date, h.page_id from public.page_hourly h where h.page_id = any(p_ids) and h.work_date between p_from and p_to),
+  k as (select d.work_date, d.page_id from d union select b.work_date, b.page_id from b)
+  select k.work_date, k.page_id, coalesce(d.l, 0)::bigint, coalesce(d.i, 0)::bigint, coalesce(d.c, 0)::bigint, coalesce(d.o, 0)::bigint, coalesce(d.v, 0),
+    coalesce(b.v, 0), case when b.oc > 0 then b.o end::bigint, coalesce(b.n, 0)::int, h.page_id is not null
+  from k left join d on d.work_date = k.work_date and d.page_id = k.page_id
+  left join b on b.work_date = k.work_date and b.page_id = k.page_id
+  left join h on h.work_date = k.work_date and h.page_id = k.page_id
+  order by 1, 2;
+$$;
+
+-- shifts: one row per day x shift (people on it, their BC sales / orders and lead shares)
+drop function if exists public.deep_shift(date, date, text[], text);
+create or replace function public.deep_shift(p_from date, p_to date, p_codes text[], p_team text default null)
+returns table (work_date date, shift_code text, person_days int, wfh_days int, bc_sales numeric, bc_orders bigint, order_known_days int,
+  est_leads numeric, est_orders numeric, hourly_leads numeric)
+language sql stable security invoker set search_path = public as $$
+  with r as (select r.work_date, r.employee_id, r.shift_code, coalesce(r.work_mode, 'OFFICE') wm from public.roster r
+             join public.employees e on e.id = r.employee_id
+             where r.shift_code = any(p_codes) and r.work_date between p_from and p_to and (p_team is null or e.team = p_team)),
+  s as (select s.work_date, s.employee_id, sum(s.sales) v, sum(s.orders) o, count(s.orders) oc from public.sales_bc s
+        where s.work_date between p_from and p_to and s.employee_id in (select employee_id from r) group by 1, 2),
+  l as (select x.work_date, x.employee_id, sum(x.est_leads) el, sum(x.est_orders) eo, sum(x.est_leads) filter (where x.lead_basis = 'hourly') hl
+        from public.person_page_days(p_from, p_to) x where x.employee_id in (select employee_id from r) group by 1, 2)
+  select r.work_date, r.shift_code, count(*)::int, count(*) filter (where r.wm = 'WFH')::int, coalesce(sum(s.v), 0),
+    sum(s.o) filter (where s.oc > 0)::bigint, count(*) filter (where s.oc > 0)::int,
+    round(coalesce(sum(l.el), 0), 2), round(coalesce(sum(l.eo), 0), 2), round(coalesce(sum(l.hl), 0), 2)
+  from r left join s on s.work_date = r.work_date and s.employee_id = r.employee_id
+  left join l on l.work_date = r.work_date and l.employee_id = r.employee_id
+  group by 1, 2 order by 1, 2;
+$$;
+
+-- people ranked within one shift (only their days on that shift)
+drop function if exists public.deep_shift_people(date, date, text, text);
+create or replace function public.deep_shift_people(p_from date, p_to date, p_code text, p_team text default null)
+returns table (employee_id uuid, emp_code text, nickname text, team text, days int, wfh_days int, bc_sales numeric, bc_orders bigint,
+  est_leads numeric, est_orders numeric)
+language sql stable security invoker set search_path = public as $$
+  with r as (select r.work_date, r.employee_id, coalesce(r.work_mode, 'OFFICE') wm from public.roster r
+             join public.employees e on e.id = r.employee_id
+             where r.shift_code = p_code and r.work_date between p_from and p_to and (p_team is null or e.team = p_team)),
+  s as (select s.work_date, s.employee_id, sum(s.sales) v, sum(s.orders) o from public.sales_bc s
+        where s.work_date between p_from and p_to and s.employee_id in (select employee_id from r) group by 1, 2),
+  l as (select x.work_date, x.employee_id, sum(x.est_leads) el, sum(x.est_orders) eo
+        from public.person_page_days(p_from, p_to) x where x.employee_id in (select employee_id from r) group by 1, 2)
+  select e.id, e.emp_code, e.nickname, e.team, count(*)::int, count(*) filter (where r.wm = 'WFH')::int, coalesce(sum(s.v), 0), sum(s.o)::bigint,
+    round(coalesce(sum(l.el), 0), 1), round(coalesce(sum(l.eo), 0), 1)
+  from r join public.employees e on e.id = r.employee_id
+  left join s on s.work_date = r.work_date and s.employee_id = r.employee_id
+  left join l on l.work_date = r.work_date and l.employee_id = r.employee_id
+  group by 1, 2, 3, 4 order by 7 desc;
+$$;
+
+-- leads by hour of day (only days with hourly data) vs people on shift in that hour
+drop function if exists public.lead_hours(date, date, text);
+create or replace function public.lead_hours(p_from date, p_to date, p_team text default null)
+returns table (hour int, leads bigint, leads_per_day numeric, staff_per_day numeric, days int)
+language sql stable security invoker set search_path = public as $$
+  with hd as (select distinct h.work_date from public.page_hourly h where h.work_date between p_from and p_to),
+  n as (select count(*) c from hd),
+  h as (select h.hour, sum(h.leads) l from public.page_hourly h where h.work_date in (select work_date from hd) group by 1),
+  st as (select gs.h, count(*) c
+         from public.roster r join public.shift_types t on t.code = r.shift_code
+         join public.employees e on e.id = r.employee_id and (p_team is null or e.team = p_team)
+         cross join generate_series(0, 23) gs(h)
+         where r.work_date in (select work_date from hd)
+           and gs.h >= extract(hour from t.start_time)
+           and gs.h < case when t.end_time = '00:00'::time or t.end_time <= t.start_time then 24 else extract(hour from t.end_time) + case when extract(minute from t.end_time) > 0 then 1 else 0 end end
+         group by 1)
+  select gs.h, coalesce(h.l, 0)::bigint, round(coalesce(h.l, 0)::numeric / nullif(n.c, 0), 1), round(coalesce(st.c, 0)::numeric / nullif(n.c, 0), 1), n.c::int
+  from generate_series(0, 23) gs(h) cross join n left join h on h.hour = gs.h left join st on st.h = gs.h order by 1;
+$$;
+
+-- WFH vs Onsite compared only within the same shift (person-days with a shift)
+drop function if exists public.report_work_mode(date, date);
+drop function if exists public.report_work_mode(date, date, text);
+create or replace function public.report_work_mode(p_from date, p_to date, p_team text default null)
+returns table (shift_code text, work_mode text, person_days int, bc_sales numeric, sales_per_day numeric, est_leads numeric, sales_per_lead numeric)
+language sql stable security invoker set search_path = public as $$
+  with pdays as (
+    select r.work_date, r.employee_id, r.shift_code, coalesce(r.work_mode, 'OFFICE') wm from public.roster r
+    where r.shift_code is not null and r.work_date between p_from and p_to
+      and (p_team is null or r.employee_id in (select id from public.employees where team = p_team))
+  ), s as (
+    select work_date, employee_id, sum(sales) s from public.sales_bc where work_date between p_from and p_to and employee_id is not null group by 1, 2
+  ), l as (
+    select work_date, employee_id, sum(est_leads) l from public.person_page_days(p_from, p_to) group by 1, 2
+  )
+  select d.shift_code, d.wm, count(*)::int, coalesce(sum(s.s), 0), round(coalesce(sum(s.s), 0) / count(*), 2),
+    round(coalesce(sum(l.l), 0), 1), round(sum(s.s) filter (where l.l > 0) / nullif(sum(l.l), 0), 2)
+  from pdays d left join s on s.work_date = d.work_date and s.employee_id = d.employee_id
+  left join l on l.work_date = d.work_date and l.employee_id = d.employee_id
+  group by 1, 2 order by 1, 2;
+$$;
+
+-- ===========================================================================
+-- Automatic page assignment: settings, formulas, page-grade locks, runs.
+-- The assignment itself is computed in the browser (src/lib/autoAssign.js) from
+-- the statistics below; the database stores settings and what was saved.
+-- ===========================================================================
+-- pages that must always have at least N admins per day (1 = normal)
+alter table public.pages add column if not exists min_admins int not null default 1;
+
+-- grading / capacity / misc settings: Supervisors (managePages) and up
+create table if not exists public.assign_settings (
+  key text primary key,
+  value jsonb not null,
+  updated_at timestamptz not null default now(),
+  updated_by text
+);
+select public.apply_std_policies('assign_settings', 'managePages');
+-- every change is kept (who / when / from what to what)
+create table if not exists public.assign_settings_log (
+  id bigint generated always as identity primary key,
+  key text not null,
+  old_value jsonb,
+  new_value jsonb,
+  changed_by text,
+  changed_at timestamptz not null default now()
+);
+alter table public.assign_settings_log enable row level security;
+grant select on public.assign_settings_log to authenticated;
+drop policy if exists assign_settings_log_select on public.assign_settings_log;
+create policy assign_settings_log_select on public.assign_settings_log for select using ((select public.is_active_user()));
+create or replace function public.log_assign_setting()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if TG_OP = 'UPDATE' and old.value is not distinct from new.value then return null; end if;
+  insert into public.assign_settings_log (key, old_value, new_value, changed_by)
+  values (new.key, case when TG_OP = 'UPDATE' then old.value end, new.value,
+          coalesce(new.updated_by, (select email from public.profiles where id = auth.uid())));
+  return null;
+end; $$;
+drop trigger if exists log_assign_settings on public.assign_settings;
+create trigger log_assign_settings after insert or update on public.assign_settings
+  for each row execute function public.log_assign_setting();
+
+-- saved mixed formulas (weights + conditions), Supervisors and up
+create table if not exists public.assign_formulas (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  note text,
+  params jsonb not null,
+  created_by text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+select public.apply_std_policies('assign_formulas', 'managePages');
+
+-- grade fixed by hand for a page (overrides the computed grade)
+create table if not exists public.page_grade_locks (
+  page_id uuid primary key references public.pages(id) on delete cascade,
+  grade text not null,
+  note text,
+  locked_by text,
+  locked_at timestamptz not null default now()
+);
+select public.apply_std_policies('page_grade_locks', 'managePages');
+
+-- each saved automatic / formula plan, with its forecast, to compare with what really happened
+create table if not exists public.assign_runs (
+  id uuid primary key default gen_random_uuid(),
+  created_at timestamptz not null default now(),
+  created_by text,
+  date_from date not null,
+  date_to date not null,
+  team text,
+  mode text not null,             -- logic | formula | manual
+  method text,                    -- logic key or formula name
+  params jsonb,
+  pages uuid[] not null default '{}',
+  forecast jsonb,
+  rows_count int
+);
+select public.apply_std_policies('assign_runs', 'managePages');
+create index if not exists idx_assign_runs_dates on public.assign_runs(date_from, date_to);
+alter table public.page_assignments add column if not exists run_id uuid references public.assign_runs(id) on delete set null;
+
+-- per page over a window: totals the page grade is computed from (+ the window just before, for growth)
+drop function if exists public.page_stats(date, date);
+create or replace function public.page_stats(p_from date, p_to date)
+returns table (page_id uuid, days int, leads bigint, sales numeric, orders bigint, order_leads bigint, order_sales numeric,
+  sale_days int, sd_sales numeric, prev_days int, prev_sales numeric)
+language sql stable security invoker set search_path = public as $$
+  with pf as (select p_from - (p_to - p_from + 1) f, p_from - 1 t),
+  pd as (select d.page_id, d.work_date, sum(d.leads) l from public.page_daily d, pf
+         where d.page_id is not null and d.work_date between pf.f and p_to group by 1, 2),
+  b as (select s.page_id, s.work_date, sum(s.sales) s, sum(s.orders) o, count(s.orders) oc from public.sales_bc s, pf
+        where s.page_id is not null and s.work_date between pf.f and p_to group by 1, 2),
+  k as (select coalesce(pd.page_id, b.page_id) page_id, coalesce(pd.work_date, b.work_date) wd, coalesce(pd.l, 0) l, coalesce(b.s, 0) s,
+          case when b.oc > 0 then b.o end o
+        from pd full join b on b.page_id = pd.page_id and b.work_date = pd.work_date)
+  select k.page_id,
+    count(*) filter (where k.wd >= p_from)::int,
+    coalesce(sum(k.l) filter (where k.wd >= p_from), 0)::bigint,
+    coalesce(sum(k.s) filter (where k.wd >= p_from), 0),
+    coalesce(sum(k.o) filter (where k.wd >= p_from), 0)::bigint,
+    coalesce(sum(k.l) filter (where k.wd >= p_from and k.o is not null), 0)::bigint,
+    coalesce(sum(k.s) filter (where k.wd >= p_from and k.o is not null), 0),
+    count(*) filter (where k.wd >= p_from and k.s > 0)::int,
+    round(coalesce(stddev_pop(k.s) filter (where k.wd >= p_from), 0), 2),
+    count(*) filter (where k.wd < p_from)::int,
+    coalesce(sum(k.s) filter (where k.wd < p_from), 0)
+  from k group by 1;
+$$;
+
+-- per admin x page over a window (lead shares as in the reports)
+drop function if exists public.person_page_perf(date, date);
+create or replace function public.person_page_perf(p_from date, p_to date)
+returns table (employee_id uuid, page_id uuid, days int, est_leads numeric, est_orders numeric, bc_sales numeric)
+language sql stable security invoker set search_path = public as $$
+  select x.employee_id, x.page_id, count(*)::int, round(sum(x.est_leads), 2), round(sum(x.est_orders), 2), sum(x.bc_sales)
+  from public.person_page_days(p_from, p_to) x group by 1, 2;
+$$;
+
+-- per admin x day: leads received vs orders / sales (capacity: where more leads stop adding orders)
+drop function if exists public.capacity_points(date, date);
+create or replace function public.capacity_points(p_from date, p_to date)
+returns table (work_date date, employee_id uuid, leads numeric, orders numeric, sales numeric)
+language sql stable security invoker set search_path = public as $$
+  select x.work_date, x.employee_id, round(sum(x.est_leads), 2), round(sum(x.est_orders), 2), sum(x.bc_sales)
+  from public.person_page_days(p_from, p_to) x group by 1, 2 having sum(x.est_leads) > 0;
+$$;
+
+-- everything per admin x page and per admin x day that the auto-assign needs, in ONE call:
+-- the lead-share calculation runs once (it is the slow part) and the result is sent compactly
+-- (ids listed once, rows as arrays), instead of being re-run for every 1000-row page of two big lists.
+create or replace function public.assign_bundle(p_from date, p_to date, p_cap_from date, p_cap_to date)
+returns jsonb language plpgsql stable security invoker set search_path = public as $$
+declare r jsonb;
+begin
+  with ppd as materialized (
+    select * from public.person_page_days(least(p_from, p_cap_from), greatest(p_to, p_cap_to))
+  ), perf as (
+    select employee_id, page_id, count(*)::int days, round(sum(est_leads), 2) l, round(sum(est_orders), 2) o, sum(bc_sales) s
+    from ppd where work_date between p_from and p_to group by 1, 2
+  ), cap as (
+    select work_date, employee_id, round(sum(est_leads), 2) l, round(sum(est_orders), 2) o, sum(bc_sales) s
+    from ppd where work_date between p_cap_from and p_cap_to group by 1, 2 having sum(est_leads) > 0
+  ), emps as (
+    select employee_id, (row_number() over (order by employee_id) - 1)::int i from (select employee_id from perf union select employee_id from cap) x
+  ), pgs as (
+    select page_id, (row_number() over (order by page_id) - 1)::int i from (select distinct page_id from perf) x
+  )
+  select jsonb_build_object(
+    'emps', coalesce((select jsonb_agg(employee_id order by i) from emps), '[]'::jsonb),
+    'pages', coalesce((select jsonb_agg(page_id order by i) from pgs), '[]'::jsonb),
+    'perf', coalesce((select jsonb_agg(jsonb_build_array(e.i, g.i, perf.days, perf.l, perf.o, perf.s)) from perf join emps e using (employee_id) join pgs g using (page_id)), '[]'::jsonb),
+    'cap', coalesce((select jsonb_agg(jsonb_build_array(cap.work_date, e.i, cap.l, cap.o, cap.s) order by cap.work_date) from cap join emps e using (employee_id)), '[]'::jsonb)
+  ) into r;
+  return r;
+end; $$;
+
+-- saved plans overlapping a date range, with what really happened on their pages and days
+drop function if exists public.assign_run_results(date, date);
+create or replace function public.assign_run_results(p_from date, p_to date)
+returns table (id uuid, created_at timestamptz, created_by text, date_from date, date_to date, team text, mode text, method text,
+  forecast jsonb, rows_count int, pages int, data_days int, actual_sales numeric, actual_orders bigint, replaced boolean)
+language sql stable security invoker set search_path = public as $$
+  select r.id, r.created_at, r.created_by, r.date_from, r.date_to, r.team, r.mode, r.method, r.forecast, r.rows_count, cardinality(r.pages),
+    (select count(distinct s.work_date) from public.sales_bc s where s.work_date between r.date_from and r.date_to)::int,
+    (select coalesce(sum(s.sales), 0) from public.sales_bc s where s.work_date between r.date_from and r.date_to and s.page_id = any(r.pages)),
+    (select sum(s.orders) from public.sales_bc s where s.work_date between r.date_from and r.date_to and s.page_id = any(r.pages))::bigint,
+    exists (select 1 from public.assign_runs n where n.created_at > r.created_at and n.date_from <= r.date_to and n.date_to >= r.date_from and n.pages && r.pages)
+  from public.assign_runs r
+  where r.date_from <= p_to and r.date_to >= p_from
+  order by r.created_at desc;
+$$;
+
+-- which basic logics may be used (admins only): app_settings 'assign_logics' = {"balance":true,...}
+insert into public.app_settings (key, value) values ('assign_logics', '{"balance":true,"perf":true,"rank":true,"fit":true,"cont":true}'::jsonb)
+on conflict (key) do nothing;
+
+-- ===========================================================================
+-- Staff self-service: accounts made by the admin (username = employee code),
+-- staff see only their own data (my_* functions), leave / shift-swap requests.
+-- ===========================================================================
+create extension if not exists pgcrypto;   -- Supabase already has it (schema "extensions")
+insert into public.roles (code, name, description, permissions, sort_order) values
+  ('STAFF', 'พนักงาน (ดูของตัวเอง)', 'เห็นเฉพาะยอดขาย กะ และเพจของตัวเอง · ยื่นขอลา / สลับกะได้ · แก้ไขข้อมูลอื่นไม่ได้',
+   '{"manageEmployees": false, "manageRoster": false, "managePages": false, "manageSales": false, "manageUsers": false}', 9)
+on conflict (code) do nothing;
+alter table public.profiles add column if not exists employee_id uuid references public.employees(id) on delete set null;
+create unique index if not exists idx_profiles_employee on public.profiles(employee_id) where employee_id is not null;
+alter table public.profiles add column if not exists must_change_password boolean not null default false;
+insert into public.app_settings (key, value) values ('force_password_change', 'false'::jsonb) on conflict (key) do nothing;
+
+-- username A_0001 -> login e-mail a_0001@salechat.staff (never a real mailbox)
+create or replace function public.staff_email(p_code text)
+returns text language sql immutable as $$
+  select lower(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9_.-]', '', 'g')) || '@salechat.staff';
+$$;
+
+-- the employee behind the signed-in staff account (null for everyone else)
+create or replace function public.my_employee()
+returns uuid language plpgsql stable security definer set search_path = public as $$
+begin
+  return (select employee_id from public.profiles where id = auth.uid() and active and role = 'STAFF');
+end; $$;
+
+-- low level: a confirmed e-mail/password user in Supabase Auth. Not callable from the app.
+create or replace function public._create_auth_user(p_email text, p_hash text, p_name text, p_role text)
+returns uuid language plpgsql security definer set search_path = public, extensions, auth as $$
+declare uid uuid := gen_random_uuid(); em text := lower(p_email);
+begin
+  if exists (select 1 from auth.users where lower(email) = em) then raise exception 'มีบัญชี % อยู่แล้ว', em; end if;
+  insert into public.user_invites (email, display_name, role) values (em, p_name, p_role)
+    on conflict (email) do update set display_name = excluded.display_name, role = excluded.role;
+  insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+      raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
+      confirmation_token, recovery_token, email_change, email_change_token_new, email_change_token_current,
+      phone_change, phone_change_token, reauthentication_token, is_sso_user, is_anonymous)
+  values ('00000000-0000-0000-0000-000000000000', uid, 'authenticated', 'authenticated', em, p_hash, now(),
+      '{"provider":"email","providers":["email"]}'::jsonb, jsonb_build_object('display_name', p_name), now(), now(),
+      '', '', '', '', '', '', '', '', false, false);
+  insert into auth.identities (id, user_id, provider_id, provider, identity_data, last_sign_in_at, created_at, updated_at)
+  values (gen_random_uuid(), uid, uid::text, 'email',
+      jsonb_build_object('sub', uid::text, 'email', em, 'email_verified', true, 'phone_verified', false), now(), now(), now());
+  return uid;
+end; $$;
+revoke all on function public._create_auth_user(text, text, text, text) from public;
+do $$ begin execute 'revoke all on function public._create_auth_user(text, text, text, text) from authenticated, anon'; exception when undefined_object then null; end $$;
+
+create or replace function public._force_pw()
+returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce((select value::text = 'true' from public.app_settings where key = 'force_password_change'), false);
+$$;
+
+-- admin: account for an employee (username = employee code)
+create or replace function public.admin_create_staff(p_emp uuid, p_password text)
+returns text language plpgsql security definer set search_path = public, extensions, auth as $$
+declare e public.employees%rowtype; uid uuid;
+begin
+  if not public.has_perm('manageUsers') then raise exception 'permission denied: not an admin'; end if;
+  if length(coalesce(p_password, '')) < 8 then raise exception 'รหัสผ่านต้องยาวอย่างน้อย 8 ตัวอักษร'; end if;
+  select * into e from public.employees where id = p_emp;
+  if e.id is null or coalesce(e.emp_code, '') = '' then raise exception 'ไม่พบพนักงาน หรือพนักงานยังไม่มีรหัส'; end if;
+  if exists (select 1 from public.profiles where employee_id = p_emp) then raise exception '% มีบัญชีอยู่แล้ว', e.emp_code; end if;
+  uid := public._create_auth_user(public.staff_email(e.emp_code), crypt(p_password, gen_salt('bf', 10)),
+           trim(coalesce(e.nickname, '') || ' (' || e.emp_code || ')'), 'STAFF');
+  update public.profiles set employee_id = p_emp, must_change_password = public._force_pw() where id = uid;
+  return e.emp_code;
+end; $$;
+
+create or replace function public.admin_set_password(p_user uuid, p_password text)
+returns void language plpgsql security definer set search_path = public, extensions, auth as $$
+begin
+  if not public.has_perm('manageUsers') then raise exception 'permission denied: not an admin'; end if;
+  if length(coalesce(p_password, '')) < 8 then raise exception 'รหัสผ่านต้องยาวอย่างน้อย 8 ตัวอักษร'; end if;
+  update auth.users set encrypted_password = crypt(p_password, gen_salt('bf', 10)), updated_at = now() where id = p_user;
+  if not found then raise exception 'ไม่พบบัญชีนี้'; end if;
+  update public.profiles set must_change_password = public._force_pw() where id = p_user;
+end; $$;
+
+create or replace function public.admin_delete_user(p_user uuid)
+returns void language plpgsql security definer set search_path = public, auth as $$
+begin
+  if not public.has_perm('manageUsers') then raise exception 'permission denied: not an admin'; end if;
+  if p_user = auth.uid() then raise exception 'ลบบัญชีของตัวเองไม่ได้'; end if;
+  if (select coalesce((permissions ->> 'manageUsers')::boolean, false) from public.profiles where id = p_user)
+     and (select count(*) from public.profiles where active and coalesce((permissions ->> 'manageUsers')::boolean, false)) <= 1 then
+    raise exception 'cannot remove the last remaining admin';
+  end if;
+  delete from auth.users where id = p_user;          -- profile goes with it (on delete cascade)
+  delete from public.profiles where id = p_user;
+end; $$;
+
+create or replace function public.admin_link_employee(p_user uuid, p_emp uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.has_perm('manageUsers') then raise exception 'permission denied: not an admin'; end if;
+  update public.profiles set employee_id = p_emp where id = p_user;
+end; $$;
+
+-- after the user changed their own password
+create or replace function public.password_changed()
+returns void language sql security definer set search_path = public as $$
+  update public.profiles set must_change_password = false where id = auth.uid();
+$$;
+
+-- ---------------------------------------------------------------- staff data: only their own
+create or replace function public.my_info()
+returns table (employee_id uuid, emp_code text, nickname text, full_name text, team text, team_name text, must_change_password boolean)
+language plpgsql stable security definer set search_path = public as $$
+declare me uuid := public.my_employee();
+begin
+  if me is null then raise exception 'สำหรับบัญชีพนักงานเท่านั้น'; end if;
+  return query select e.id, e.emp_code, e.nickname, trim(coalesce(e.first_name, '') || ' ' || coalesce(e.last_name, '')), e.team, t.name,
+    (select p.must_change_password from public.profiles p where p.id = auth.uid())
+  from public.employees e left join public.teams t on t.code = e.team where e.id = me;
+end; $$;
+
+-- per day: own sales / orders / estimated leads, shift, leave, and the team's median conversion that day
+create or replace function public.my_daily(p_from date, p_to date)
+returns table (work_date date, bc_sales numeric, bc_orders bigint, est_leads numeric, est_orders numeric, hourly_leads numeric,
+  shift_code text, work_mode text, leave_code text, pages int, team_median_conv numeric)
+language plpgsql stable security definer set search_path = public as $$
+declare me uuid := public.my_employee(); tm text;
+begin
+  if me is null then raise exception 'สำหรับบัญชีพนักงานเท่านั้น'; end if;
+  if p_to - p_from > 92 then raise exception 'เลือกช่วงได้ไม่เกิน 3 เดือน'; end if;
+  select team into tm from public.employees where id = me;
+  return query
+  with t as (select d.work_date, percentile_cont(0.5) within group (order by d.est_orders / d.est_leads) m
+             from public.dash_person_daily(p_from, p_to, tm) d where d.est_leads > 0 group by 1)
+  select x.work_date, x.bc_sales, x.bc_orders, x.est_leads, x.est_orders, x.hourly_leads, x.shift_code, x.work_mode, x.leave_code, x.pages,
+         round(t.m::numeric, 4)
+  from public.deep_person(p_from, p_to, array[me]) x left join t on t.work_date = x.work_date
+  order by 1;
+end; $$;
+
+-- first day this employee has any data (sales or roster) — the start of their all-time performance summary
+create or replace function public.my_first_date()
+returns date language sql stable security definer set search_path = public as $$
+  select least((select min(work_date) from public.sales_bc where employee_id = public.my_employee()),
+               (select min(work_date) from public.roster where employee_id = public.my_employee()))
+  where public.my_employee() is not null;
+$$;
+
+-- leave types (names + whether it is a regular day off) for the staff summaries
+create or replace function public.my_leave_types()
+returns table (code text, name text, color text, is_day_off boolean)
+language sql stable security definer set search_path = public as $$
+  select code, name, color, is_day_off from public.leave_types where public.my_employee() is not null order by sort_order, code;
+$$;
+
+-- own pages: close rate vs the page's average
+create or replace function public.my_pages(p_from date, p_to date)
+returns table (page_name text, days int, est_leads numeric, est_orders numeric, close_rate numeric, bc_sales numeric, page_close_rate numeric)
+language plpgsql stable security definer set search_path = public as $$
+declare me uuid := public.my_employee();
+begin
+  if me is null then raise exception 'สำหรับบัญชีพนักงานเท่านั้น'; end if;
+  if p_to - p_from > 92 then raise exception 'เลือกช่วงได้ไม่เกิน 3 เดือน'; end if;
+  return query select r.page_name, r.days, r.est_leads, r.est_orders, r.close_rate, r.bc_sales, r.page_close_rate
+  from public.report_person_pages(p_from, p_to, me) r order by r.bc_sales desc nulls last;
+end; $$;
+
+-- own position in the team (no other names): sales, conversion, AOV
+create or replace function public.my_rank(p_from date, p_to date)
+returns table (people int, sales numeric, sales_rank int, team_median_sales numeric, orders numeric, aov numeric, aov_rank int, team_median_aov numeric,
+  conv numeric, conv_rank int, team_median_conv numeric)
+language plpgsql stable security definer set search_path = public as $$
+declare me uuid := public.my_employee(); tm text;
+begin
+  if me is null then raise exception 'สำหรับบัญชีพนักงานเท่านั้น'; end if;
+  if p_to - p_from > 92 then raise exception 'เลือกช่วงได้ไม่เกิน 3 เดือน'; end if;
+  select team into tm from public.employees where id = me;
+  return query
+  with d as (select x.employee_id e, sum(x.bc_sales) s, sum(x.bc_orders) o, sum(x.bc_sales) filter (where x.bc_orders is not null) so,
+                    sum(x.est_leads) l, sum(x.est_orders) eo
+             from public.dash_person_daily(p_from, p_to, tm) x group by 1 having sum(x.bc_sales) > 0),
+  m as (select e, s, o, case when o > 0 then so / o end a, case when l > 0 then eo / l end c from d),
+  r as (select m.*, rank() over (order by s desc) rs, rank() over (order by a desc nulls last) ra, rank() over (order by c desc nulls last) rc from m)
+  select (select count(*) from m)::int, r.s, r.rs::int, (select percentile_cont(0.5) within group (order by s) from m)::numeric,
+    r.o, round(r.a, 2), r.ra::int, round((select percentile_cont(0.5) within group (order by a) from m where a is not null)::numeric, 2),
+    round(r.c, 4), r.rc::int, round((select percentile_cont(0.5) within group (order by c) from m where c is not null)::numeric, 4)
+  from r where r.e = me;
+end; $$;
+
+-- own sales by month (last N months)
+create or replace function public.my_monthly(p_to date, p_months int default 6)
+returns table (month date, bc_sales numeric, bc_orders bigint, order_sales numeric, days int)
+language plpgsql stable security definer set search_path = public as $$
+declare me uuid := public.my_employee();
+begin
+  if me is null then raise exception 'สำหรับบัญชีพนักงานเท่านั้น'; end if;
+  return query select date_trunc('month', s.work_date)::date, sum(s.sales), sum(s.orders)::bigint, sum(s.sales) filter (where s.orders is not null),
+    count(distinct s.work_date)::int
+  from public.sales_bc s
+  where s.employee_id = me and s.work_date > (date_trunc('month', p_to) - make_interval(months => least(greatest(p_months, 1), 12) - 1))::date - 1
+    and s.work_date <= p_to
+  group by 1 order by 1;
+end; $$;
+
+create or replace function public.my_roster(p_from date, p_to date)
+returns table (work_date date, shift_code text, shift_name text, start_time time, end_time time, work_mode text, leave_code text, leave_name text, note text)
+language plpgsql stable security definer set search_path = public as $$
+declare me uuid := public.my_employee();
+begin
+  if me is null then raise exception 'สำหรับบัญชีพนักงานเท่านั้น'; end if;
+  return query select r.work_date, r.shift_code, st.name, st.start_time, st.end_time, r.work_mode, r.leave_code, lt.name, r.note
+  from public.roster r left join public.shift_types st on st.code = r.shift_code left join public.leave_types lt on lt.code = r.leave_code
+  where r.employee_id = me and r.work_date between p_from and p_to order by 1;
+end; $$;
+
+create or replace function public.my_assignments(p_from date, p_to date)
+returns table (work_date date, page_name text, shift_code text, note text)
+language plpgsql stable security definer set search_path = public as $$
+declare me uuid := public.my_employee();
+begin
+  if me is null then raise exception 'สำหรับบัญชีพนักงานเท่านั้น'; end if;
+  return query select a.work_date, p.name, a.shift_code, a.note from public.page_assignments a join public.pages p on p.id = a.page_id
+  where a.employee_id = me and a.work_date between p_from and p_to order by 1, 2;
+end; $$;
+
+-- team mates' names only (to pick who to swap with) — never their shifts
+create or replace function public.my_team_names()
+returns table (employee_id uuid, nickname text, emp_code text)
+language plpgsql stable security definer set search_path = public as $$
+declare me uuid := public.my_employee();
+begin
+  if me is null then raise exception 'สำหรับบัญชีพนักงานเท่านั้น'; end if;
+  return query select e.id, e.nickname, e.emp_code from public.employees e
+  join public.employee_statuses s on s.name = e.status and s.is_active
+  where e.team = (select team from public.employees where id = me) and e.id <> me order by e.emp_code;
+end; $$;
+
+-- ---------------------------------------------------------------- requests: leave / shift swap / day-off swap
+-- swap   = same day, exchange my shift with a team mate's shift (date_from = swap_date)
+-- dayoff = I work on date B (swap_date) where the mate is off, the mate works on date A (date_from) where I am off
+-- swaps need the mate to agree first (partner_status), then a supervisor approves
+create table if not exists public.staff_requests (
+  id uuid primary key default gen_random_uuid(),
+  employee_id uuid not null references public.employees(id) on delete cascade,
+  kind text not null check (kind in ('leave', 'swap')),
+  date_from date not null,
+  date_to date not null,
+  leave_code text references public.leave_types(code) on update cascade,
+  swap_with uuid references public.employees(id) on delete set null,
+  swap_date date,
+  reason text,
+  status text not null default 'pending' check (status in ('pending', 'approved', 'rejected', 'cancelled')),
+  decided_by text,
+  decided_at timestamptz,
+  decision_note text,
+  applied jsonb,
+  created_at timestamptz not null default now()
+);
+select public.apply_std_policies('staff_requests', 'manageRoster');
+create index if not exists idx_staff_requests_status on public.staff_requests(status, created_at);
+alter table public.staff_requests drop constraint if exists staff_requests_kind_check;
+alter table public.staff_requests add constraint staff_requests_kind_check check (kind in ('leave', 'swap', 'dayoff'));
+alter table public.staff_requests add column if not exists partner_status text check (partner_status in ('pending', 'accepted', 'declined'));
+alter table public.staff_requests add column if not exists partner_at timestamptz;
+alter table public.staff_requests add column if not exists partner_note text;
+update public.staff_requests set partner_status = 'pending' where kind in ('swap', 'dayoff') and status = 'pending' and partner_status is null;
+
+-- one day of my team: who works which shift, who is off (names + shifts only, same team)
+create or replace function public.my_day_people(p_date date)
+returns table (employee_id uuid, nickname text, emp_code text, shift_code text, start_time time, end_time time, work_mode text, leave_code text, leave_name text, is_me boolean)
+language plpgsql stable security definer set search_path = public as $$
+declare me uuid := public.my_employee();
+begin
+  if me is null then raise exception 'สำหรับบัญชีพนักงานเท่านั้น'; end if;
+  if p_date is null or p_date < current_date - 7 or p_date > current_date + 92 then raise exception 'เลือกวันที่ไม่เกิน 3 เดือนข้างหน้า'; end if;
+  return query select e.id, e.nickname, e.emp_code, r.shift_code, st.start_time, st.end_time, r.work_mode, r.leave_code, lt.name, e.id = me
+  from public.employees e
+  join public.employee_statuses s on s.name = e.status and s.is_active
+  left join public.roster r on r.employee_id = e.id and r.work_date = p_date
+  left join public.shift_types st on st.code = r.shift_code
+  left join public.leave_types lt on lt.code = r.leave_code
+  where e.team = (select team from public.employees where id = me)
+  order by r.shift_code nulls last, e.emp_code;
+end; $$;
+
+create or replace function public._works(p_emp uuid, p_date date) returns boolean language sql stable set search_path = public as $$
+  select exists (select 1 from public.roster where employee_id = p_emp and work_date = p_date and shift_code is not null and leave_code is null);
+$$;
+revoke all on function public._works(uuid, date) from public, authenticated;
+
+drop function if exists public.my_requests();
+create or replace function public.my_requests()
+returns table (id uuid, kind text, date_from date, date_to date, leave_code text, leave_name text, swap_with_name text, swap_date date,
+  reason text, status text, decided_at timestamptz, decision_note text, created_at timestamptz, partner_status text, partner_note text)
+language plpgsql stable security definer set search_path = public as $$
+declare me uuid := public.my_employee();
+begin
+  if me is null then raise exception 'สำหรับบัญชีพนักงานเท่านั้น'; end if;
+  return query select r.id, r.kind, r.date_from, r.date_to, r.leave_code, lt.name, w.nickname, r.swap_date, r.reason, r.status,
+    r.decided_at, r.decision_note, r.created_at, r.partner_status, r.partner_note
+  from public.staff_requests r left join public.leave_types lt on lt.code = r.leave_code left join public.employees w on w.id = r.swap_with
+  where r.employee_id = me order by r.created_at desc limit 100;
+end; $$;
+
+-- requests where a team mate asked me to swap
+create or replace function public.my_incoming_requests()
+returns table (id uuid, kind text, from_name text, from_code text, date_from date, swap_date date, my_now text, my_after text,
+  reason text, status text, partner_status text, partner_at timestamptz, created_at timestamptz)
+language plpgsql stable security definer set search_path = public as $$
+declare me uuid := public.my_employee();
+begin
+  if me is null then raise exception 'สำหรับบัญชีพนักงานเท่านั้น'; end if;
+  return query
+  with x as (
+    select r.*, e.nickname nk, e.emp_code ec from public.staff_requests r join public.employees e on e.id = r.employee_id
+    where r.swap_with = me and r.kind in ('swap', 'dayoff') and (r.status = 'pending' or r.created_at > now() - interval '45 days'))
+  select x.id, x.kind, x.nk, x.ec, x.date_from, x.swap_date,
+    -- what I have now / what I would have after, on the day(s) involved
+    case when x.kind = 'swap' then coalesce((select coalesce(r2.shift_code, r2.leave_code) from public.roster r2 where r2.employee_id = me and r2.work_date = x.date_from), 'ไม่มีกะ')
+         else 'ทำงาน ' || to_char(x.date_from, 'DD/MM') || ' · หยุด ' || to_char(x.swap_date, 'DD/MM') end,
+    case when x.kind = 'swap' then coalesce((select coalesce(r2.shift_code, r2.leave_code) from public.roster r2 where r2.employee_id = x.employee_id and r2.work_date = x.date_from), 'ไม่มีกะ')
+         else 'หยุด ' || to_char(x.date_from, 'DD/MM') || ' · ทำงาน ' || to_char(x.swap_date, 'DD/MM') end,
+    x.reason, x.status, x.partner_status, x.partner_at, x.created_at
+  from x order by (x.status = 'pending') desc, x.created_at desc limit 50;
+end; $$;
+
+drop function if exists public.submit_request(text, date, date, text, uuid, date, text);
+create or replace function public.submit_request(p_kind text, p_from date, p_to date, p_leave_code text, p_with uuid, p_with_date date, p_reason text)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare me uuid := public.my_employee(); rid uuid; mine text; theirs text;
+begin
+  if me is null then raise exception 'สำหรับบัญชีพนักงานเท่านั้น'; end if;
+  if p_from is null or p_from < current_date - 31 then raise exception 'วันที่ไม่ถูกต้อง'; end if;
+  if p_kind = 'leave' then
+    if p_to is null or p_to < p_from or p_to - p_from > 31 then raise exception 'ช่วงวันลาไม่ถูกต้อง (ไม่เกิน 31 วัน)'; end if;
+    if not exists (select 1 from public.leave_types where code = p_leave_code) then raise exception 'ไม่รู้จักประเภทการลา'; end if;
+    insert into public.staff_requests (employee_id, kind, date_from, date_to, leave_code, reason)
+    values (me, 'leave', p_from, p_to, p_leave_code, nullif(trim(p_reason), '')) returning id into rid;
+    return rid;
+  end if;
+  if p_kind not in ('swap', 'dayoff') then raise exception 'ประเภทคำขอไม่ถูกต้อง'; end if;
+  if p_with is null or p_with = me or not exists (select 1 from public.my_team_names() t where t.employee_id = p_with) then raise exception 'เลือกเพื่อนในทีมที่จะสลับด้วย'; end if;
+  if p_from < current_date then raise exception 'ขอสลับได้เฉพาะวันนี้หรือวันข้างหน้า'; end if;
+  if exists (select 1 from public.staff_requests where status = 'pending' and kind in ('swap', 'dayoff') and employee_id = me and swap_with = p_with
+             and (date_from in (p_from, coalesce(p_with_date, p_from)) or swap_date in (p_from, coalesce(p_with_date, p_from)))) then
+    raise exception 'มีคำขอสลับกับคนนี้ในวันนี้ที่ยังรออยู่แล้ว';
+  end if;
+  if p_kind = 'swap' then
+    select coalesce(shift_code, leave_code) into mine from public.roster where employee_id = me and work_date = p_from;
+    select coalesce(shift_code, leave_code) into theirs from public.roster where employee_id = p_with and work_date = p_from;
+    if not public._works(me, p_from) then raise exception 'วันนั้นคุณไม่มีกะ — ถ้าอยากสลับวันหยุด ให้เลือก "สลับวันหยุด"'; end if;
+    if not public._works(p_with, p_from) then raise exception 'วันนั้นเพื่อนไม่ได้เข้ากะ'; end if;
+    if mine = theirs then raise exception 'วันนั้นทั้งสองคนอยู่กะเดียวกันแล้ว'; end if;
+    insert into public.staff_requests (employee_id, kind, date_from, date_to, swap_with, swap_date, reason, partner_status)
+    values (me, 'swap', p_from, p_from, p_with, p_from, nullif(trim(p_reason), ''), 'pending') returning id into rid;
+  else
+    -- p_from = my day off that I want to work instead (the mate works it), p_with_date = my work day I want off (the mate is off)
+    if p_with_date is null or p_with_date = p_from or p_with_date < current_date then raise exception 'เลือกวันที่จะหยุดแทน'; end if;
+    if public._works(me, p_from) then raise exception 'วันแรกต้องเป็นวันหยุดของคุณ'; end if;
+    if not public._works(me, p_with_date) then raise exception 'วันที่จะหยุดแทนต้องเป็นวันที่คุณมีกะ'; end if;
+    if not public._works(p_with, p_from) or public._works(p_with, p_with_date) then raise exception 'เพื่อนต้องเข้ากะในวันหยุดของคุณ และหยุดในวันที่คุณจะหยุดแทน'; end if;
+    insert into public.staff_requests (employee_id, kind, date_from, date_to, swap_with, swap_date, reason, partner_status)
+    values (me, 'dayoff', p_from, p_from, p_with, p_with_date, nullif(trim(p_reason), ''), 'pending') returning id into rid;
+  end if;
+  return rid;
+end; $$;
+
+-- the asked team mate agrees or declines; can change the answer until the supervisor decides (in case of a wrong tap)
+create or replace function public.respond_request(p_id uuid, p_accept boolean, p_note text default null)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  update public.staff_requests set partner_status = case when p_accept then 'accepted' else 'declined' end, partner_at = now(), partner_note = nullif(trim(p_note), '')
+  where id = p_id and swap_with = public.my_employee() and kind in ('swap', 'dayoff') and status = 'pending';
+  if not found then raise exception 'ตอบได้เฉพาะคำขอที่ยังรอหัวหน้าอนุมัติ'; end if;
+end; $$;
+
+create or replace function public.cancel_my_request(p_id uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  update public.staff_requests set status = 'cancelled', decided_at = now()
+  where id = p_id and employee_id = public.my_employee() and status = 'pending';
+  if not found then raise exception 'ยกเลิกได้เฉพาะคำขอที่ยังรออนุมัติ'; end if;
+end; $$;
+
+-- Supervisor decides; approving writes the change into the roster and keeps the before/after in "applied"
+create or replace function public.decide_request(p_id uuid, p_approve boolean, p_note text default null)
+returns void language plpgsql security definer set search_path = public as $$
+declare r public.staff_requests%rowtype; d date; before jsonb := '[]'::jsonb; a public.roster%rowtype; b public.roster%rowtype;
+  who text := (select email from public.profiles where id = auth.uid());
+begin
+  if not public.has_perm('manageRoster') then raise exception 'permission denied: ต้องมีสิทธิ์จัดกะ'; end if;
+  select * into r from public.staff_requests where id = p_id for update;
+  if r.id is null or r.status <> 'pending' then raise exception 'คำขอนี้ไม่ได้อยู่ในสถานะรออนุมัติ'; end if;
+  if not p_approve then
+    update public.staff_requests set status = 'rejected', decided_by = who, decided_at = now(), decision_note = nullif(trim(p_note), '') where id = p_id;
+    return;
+  end if;
+  if r.kind in ('swap', 'dayoff') and coalesce(r.partner_status, 'pending') <> 'accepted' then
+    raise exception 'ยังอนุมัติไม่ได้ — เพื่อนที่ถูกขอสลับยังไม่ได้กดตกลง';
+  end if;
+  if r.kind = 'leave' then
+    for d in select generate_series(r.date_from, r.date_to, interval '1 day')::date loop
+      select * into a from public.roster where employee_id = r.employee_id and work_date = d;
+      before := before || jsonb_build_array(jsonb_build_object('employee_id', r.employee_id, 'work_date', d, 'shift_code', a.shift_code, 'leave_code', a.leave_code, 'work_mode', a.work_mode));
+      insert into public.roster (work_date, employee_id, shift_code, leave_code, work_mode, note, updated_at)
+      values (d, r.employee_id, null, r.leave_code, null, 'อนุมัติคำขอลา', now())
+      on conflict (work_date, employee_id) do update set shift_code = null, leave_code = excluded.leave_code, work_mode = null, note = excluded.note, updated_at = now();
+    end loop;
+  else
+    -- exchange the two people's roster rows on each day involved (one day for a shift swap, two for a day-off swap)
+    for d in select distinct x from unnest(array[r.date_from, r.swap_date]) x loop
+      a := null; b := null;
+      select * into a from public.roster where employee_id = r.employee_id and work_date = d;
+      select * into b from public.roster where employee_id = r.swap_with and work_date = d;
+      before := before || jsonb_build_array(
+        jsonb_build_object('employee_id', r.employee_id, 'work_date', d, 'shift_code', a.shift_code, 'leave_code', a.leave_code, 'work_mode', a.work_mode),
+        jsonb_build_object('employee_id', r.swap_with, 'work_date', d, 'shift_code', b.shift_code, 'leave_code', b.leave_code, 'work_mode', b.work_mode));
+      delete from public.roster where work_date = d and employee_id in (r.employee_id, r.swap_with);
+      if b.id is not null then
+        insert into public.roster (work_date, employee_id, shift_code, leave_code, work_mode, note)
+        values (d, r.employee_id, b.shift_code, b.leave_code, b.work_mode, case when r.kind = 'swap' then 'สลับกะ (อนุมัติคำขอ)' else 'สลับวันหยุด (อนุมัติคำขอ)' end);
+      end if;
+      if a.id is not null then
+        insert into public.roster (work_date, employee_id, shift_code, leave_code, work_mode, note)
+        values (d, r.swap_with, a.shift_code, a.leave_code, a.work_mode, case when r.kind = 'swap' then 'สลับกะ (อนุมัติคำขอ)' else 'สลับวันหยุด (อนุมัติคำขอ)' end);
+      end if;
+      -- the pages each person looked after that day move with the shift (pages both already share stay as they are)
+      update public.page_assignments pa set employee_id = case when pa.employee_id = r.employee_id then r.swap_with else r.employee_id end,
+        note = coalesce(pa.note || ' · ', '') || 'ย้ายตามการสลับ'
+      where pa.work_date = d and pa.employee_id in (r.employee_id, r.swap_with)
+        and not exists (select 1 from public.page_assignments o where o.work_date = d and o.page_id = pa.page_id and o.employee_id <> pa.employee_id and o.employee_id in (r.employee_id, r.swap_with));
+    end loop;
+  end if;
+  update public.staff_requests set status = 'approved', decided_by = who, decided_at = now(), decision_note = nullif(trim(p_note), ''), applied = before where id = p_id;
+end; $$;
+
+-- screen-capture attempts seen on staff pages (PrintScreen key, page lost focus while open)
+create table if not exists public.staff_screen_events (
+  id bigint generated always as identity primary key,
+  employee_id uuid references public.employees(id) on delete cascade,
+  kind text not null,
+  detail text,
+  at timestamptz not null default now()
+);
+select public.apply_std_policies('staff_screen_events', 'manageUsers');
+create or replace function public.log_screen_event(p_kind text, p_detail text default null)
+returns void language sql security definer set search_path = public as $$
+  insert into public.staff_screen_events (employee_id, kind, detail)
+  select public.my_employee(), left(p_kind, 40), left(p_detail, 200) where public.my_employee() is not null;
+$$;
+
+-- ===========================================================================
+-- News / announcements to staff (written by people with the postNews permission)
+-- ===========================================================================
+update public.roles set permissions = permissions || '{"postNews": true}'::jsonb
+  where code in ('ADMIN', 'SUP') and not (permissions ? 'postNews');
+create table if not exists public.announcements (
+  id uuid primary key default gen_random_uuid(),
+  title text not null check (length(trim(title)) > 0),
+  body text not null default '',
+  audience text not null default 'all' check (audience in ('all', 'teams', 'people')),
+  teams text[] not null default '{}',
+  employee_ids uuid[] not null default '{}',
+  pinned boolean not null default false,
+  important boolean not null default false,       -- shown as a pop-up until the employee acknowledges it
+  starts_at timestamptz not null default now(),
+  ends_at timestamptz,
+  created_by text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+select public.apply_std_policies('announcements', 'postNews');
+create index if not exists idx_announcements_time on public.announcements(starts_at desc);
+create table if not exists public.announcement_reads (
+  announcement_id uuid not null references public.announcements(id) on delete cascade,
+  employee_id uuid not null references public.employees(id) on delete cascade,
+  read_at timestamptz not null default now(),
+  primary key (announcement_id, employee_id)
+);
+select public.apply_std_policies('announcement_reads', 'postNews');
+
+-- the announcements an employee should see now (pinned first, newest first)
+-- knowledge library: articles employees can browse (scripts, product info, how-tos); written by people with postNews
+create table if not exists public.kb_articles (
+  id uuid primary key default gen_random_uuid(),
+  title text not null check (length(trim(title)) > 0),
+  category text not null default 'ทั่วไป',
+  body text not null default '',
+  link_url text,
+  audience text not null default 'all' check (audience in ('all', 'teams')),
+  teams text[] not null default '{}',
+  pinned boolean not null default false,
+  active boolean not null default true,
+  created_by text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+select public.apply_std_policies('kb_articles', 'postNews');
+
+-- knowledge articles can be a written article (HTML from the editor) or an uploaded PDF
+alter table public.kb_articles add column if not exists kind text not null default 'article' check (kind in ('article', 'pdf'));
+alter table public.kb_articles add column if not exists file_path text;
+alter table public.kb_articles add column if not exists file_name text;
+alter table public.kb_articles add column if not exists file_size bigint;
+alter table public.kb_articles add column if not exists cover_url text;            -- cover picture link (optional)
+alter table public.kb_articles add column if not exists cover_thumb text check (cover_thumb is null or (cover_thumb like 'data:image/jpeg;base64,%' and length(cover_thumb) < 400000));  -- first PDF page, made in the browser
+
+-- categories are managed like a CMS: created in advance, renamed, coloured, ordered; each one works like a course
+create table if not exists public.kb_categories (
+  id uuid primary key default gen_random_uuid(),
+  name text not null unique check (length(trim(name)) > 0),
+  description text,
+  color text check (color is null or color ~ '^#[0-9A-Fa-f]{6}$'),
+  sort_order int not null default 0,
+  created_at timestamptz not null default now()
+);
+select public.apply_std_policies('kb_categories', 'postNews');
+insert into public.kb_categories (name, sort_order)
+  select category, row_number() over (order by category) from (select distinct category from public.kb_articles where category is not null) x
+  on conflict (name) do nothing;
+alter table public.kb_articles add column if not exists category_id uuid references public.kb_categories(id) on delete restrict;
+alter table public.kb_articles add column if not exists position int not null default 0;     -- lesson order inside its category
+update public.kb_articles a set category_id = c.id from public.kb_categories c where a.category_id is null and c.name = a.category;
+
+-- keep the category name on the article in step with the category (older screens and search use the name)
+create or replace function public.kb_article_cat() returns trigger language plpgsql as $$
+begin
+  if new.category_id is null then
+    if coalesce(trim(new.category), '') = '' then new.category := 'ทั่วไป'; end if;
+    insert into public.kb_categories (name, sort_order) values (trim(new.category), (select coalesce(max(sort_order), 0) + 1 from public.kb_categories)) on conflict (name) do nothing;
+    select id into new.category_id from public.kb_categories where name = trim(new.category);
+  end if;
+  select name into new.category from public.kb_categories where id = new.category_id;
+  return new;
+end $$;
+drop trigger if exists kb_article_cat on public.kb_articles;
+create trigger kb_article_cat before insert or update on public.kb_articles for each row execute function public.kb_article_cat();
+create or replace function public.kb_category_renamed() returns trigger language plpgsql as $$
+begin
+  if new.name is distinct from old.name then update public.kb_articles set category = new.name where category_id = new.id; end if;
+  return new;
+end $$;
+drop trigger if exists kb_category_renamed on public.kb_categories;
+create trigger kb_category_renamed after update on public.kb_categories for each row execute function public.kb_category_renamed();
+
+-- every time someone opens (or downloads) an article
+create table if not exists public.kb_reads (
+  id bigint generated always as identity primary key,
+  article_id uuid not null references public.kb_articles(id) on delete cascade,
+  employee_id uuid not null references public.employees(id) on delete cascade,
+  kind text not null default 'view' check (kind in ('view', 'download', 'complete')),
+  at timestamptz not null default now()
+);
+create index if not exists idx_kb_reads on public.kb_reads(article_id, employee_id);
+alter table public.kb_reads drop constraint if exists kb_reads_kind_check;
+alter table public.kb_reads add constraint kb_reads_kind_check check (kind in ('view', 'download', 'complete'));
+select public.apply_std_policies('kb_reads', 'postNews');
+
+create or replace function public._kb_visible(p_id uuid) returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.kb_articles a where a.id = p_id and a.active
+    and (a.audience = 'all' or (select team from public.employees where id = public.my_employee()) = any(a.teams)));
+$$;
+
+create or replace function public.kb_log(p_id uuid, p_kind text default 'view')
+returns void language plpgsql security definer set search_path = public as $$
+declare me uuid := public.my_employee();
+begin
+  if me is null then return; end if;                        -- managers previewing are not counted
+  if not public._kb_visible(p_id) then raise exception 'ไม่พบบทความ'; end if;
+  if p_kind = 'complete' then           -- "read to the end" counts once
+    if exists (select 1 from public.kb_reads where article_id = p_id and employee_id = me and kind = 'complete') then return; end if;
+  end if;
+  insert into public.kb_reads (article_id, employee_id, kind) values (p_id, me, case when p_kind in ('download', 'complete') then p_kind else 'view' end);
+end; $$;
+
+-- who has read an article: managers see everyone it is meant for (unread too); staff see the readers only
+drop function if exists public.kb_readers(uuid);
+create or replace function public.kb_readers(p_id uuid)
+returns table (employee_id uuid, nickname text, emp_code text, team text, views int, downloads int, last_at timestamptz, completed boolean)
+language plpgsql stable security definer set search_path = public as $$
+declare a public.kb_articles%rowtype; mgr boolean := public.has_perm('postNews');
+begin
+  select * into a from public.kb_articles where id = p_id;
+  if a.id is null or (not mgr and not public._kb_visible(p_id)) then raise exception 'ไม่พบบทความ'; end if;
+  return query
+  select e.id, e.nickname, e.emp_code, e.team,
+    count(r.id) filter (where r.kind = 'view')::int, count(r.id) filter (where r.kind = 'download')::int, max(r.at),
+    bool_or(r.kind = 'complete') is true
+  from public.employees e
+  join public.employee_statuses s on s.name = e.status and s.is_active
+  left join public.kb_reads r on r.employee_id = e.id and r.article_id = p_id
+  where (a.audience = 'all' or e.team = any(a.teams))
+  group by e.id, e.nickname, e.emp_code, e.team
+  having mgr or count(r.id) > 0
+  order by max(r.at) desc nulls last, e.emp_code;
+end; $$;
+
+drop function if exists public.kb_stats();
+create or replace function public.kb_stats()
+returns table (article_id uuid, readers int, views int, downloads int, audience int, completed int)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.has_perm('postNews') then raise exception 'permission denied'; end if;
+  return query select a.id,
+    (select count(distinct r.employee_id) from public.kb_reads r where r.article_id = a.id)::int,
+    (select count(*) from public.kb_reads r where r.article_id = a.id and r.kind = 'view')::int,
+    (select count(*) from public.kb_reads r where r.article_id = a.id and r.kind = 'download')::int,
+    (select count(*) from public.employees e join public.employee_statuses s on s.name = e.status and s.is_active
+      where a.audience = 'all' or e.team = any(a.teams))::int,
+    (select count(distinct r.employee_id) from public.kb_reads r where r.article_id = a.id and r.kind = 'complete')::int
+  from public.kb_articles a;
+end; $$;
+
+create or replace function public._kb_file_visible(p_name text) returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.kb_articles a where a.file_path = p_name and public._kb_visible(a.id));
+$$;
+
+-- PDF files live in a private storage bucket; staff can read only files of articles they can see
+do $$ begin
+  if to_regclass('storage.buckets') is not null then
+    insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+    values ('kb-files', 'kb-files', false, 26214400, array['application/pdf'])
+    on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+    drop policy if exists kb_files_read on storage.objects;
+    create policy kb_files_read on storage.objects for select to authenticated using (
+      bucket_id = 'kb-files' and (public.has_perm('postNews')
+        or public._kb_file_visible(storage.objects.name)));
+    drop policy if exists kb_files_write on storage.objects;
+    create policy kb_files_write on storage.objects for insert to authenticated with check (bucket_id = 'kb-files' and public.has_perm('postNews'));
+    drop policy if exists kb_files_update on storage.objects;
+    create policy kb_files_update on storage.objects for update to authenticated using (bucket_id = 'kb-files' and public.has_perm('postNews'));
+    drop policy if exists kb_files_delete on storage.objects;
+    create policy kb_files_delete on storage.objects for delete to authenticated using (bucket_id = 'kb-files' and public.has_perm('postNews'));
+  end if;
+end $$;
+
+drop function if exists public.my_kb();
+create or replace function public.my_kb()
+returns table (id uuid, title text, category text, body text, link_url text, pinned boolean, updated_at timestamptz, created_by text,
+  kind text, file_path text, file_name text, file_size bigint, my_views int, readers int, views int, cover_url text, cover_thumb text,
+  category_id uuid, category_color text, category_sort int, category_desc text, lesson int, completed boolean)
+language plpgsql stable security definer set search_path = public as $$
+#variable_conflict use_column
+declare me uuid := public.my_employee(); tm text;
+begin
+  if me is null then raise exception 'สำหรับบัญชีพนักงานเท่านั้น'; end if;
+  select e.team into tm from public.employees e where e.id = me;
+  return query select a.id, a.title, a.category, a.body, a.link_url, a.pinned, a.updated_at,
+    coalesce((select p.display_name from public.profiles p where p.email = a.created_by limit 1), a.created_by),
+    a.kind, a.file_path, a.file_name, a.file_size,
+    (select count(*) from public.kb_reads r where r.article_id = a.id and r.employee_id = me and r.kind = 'view')::int,
+    (select count(distinct r.employee_id) from public.kb_reads r where r.article_id = a.id)::int,
+    (select count(*) from public.kb_reads r where r.article_id = a.id and r.kind = 'view')::int,
+    a.cover_url, a.cover_thumb, a.category_id, c.color, c.sort_order, c.description, a.position,
+    exists (select 1 from public.kb_reads r where r.article_id = a.id and r.employee_id = me and r.kind = 'complete')
+  from public.kb_articles a left join public.kb_categories c on c.id = a.category_id
+  where a.active and (a.audience = 'all' or tm = any(a.teams))
+  order by c.sort_order nulls last, a.position, a.title;
+end; $$;
+
+create or replace function public.my_news()
+returns table (id uuid, title text, body text, pinned boolean, important boolean, starts_at timestamptz, created_by text, is_read boolean)
+language plpgsql stable security definer set search_path = public as $$
+#variable_conflict use_column
+declare me uuid := public.my_employee(); tm text;
+begin
+  if me is null then raise exception 'สำหรับบัญชีพนักงานเท่านั้น'; end if;
+  select e.team into tm from public.employees e where e.id = me;
+  return query select a.id, a.title, a.body, a.pinned, a.important, a.starts_at,
+    coalesce((select p.display_name from public.profiles p where p.email = a.created_by limit 1), a.created_by),
+    exists (select 1 from public.announcement_reads r where r.announcement_id = a.id and r.employee_id = me)
+  from public.announcements a
+  where a.starts_at <= now() and (a.ends_at is null or a.ends_at > now())
+    and (a.audience = 'all' or (a.audience = 'teams' and tm = any(a.teams)) or (a.audience = 'people' and me = any(a.employee_ids)))
+  order by a.pinned desc, a.starts_at desc limit 100;
+end; $$;
+
+create or replace function public.mark_news_read(p_id uuid)
+returns void language sql security definer set search_path = public as $$
+  insert into public.announcement_reads (announcement_id, employee_id)
+  select p_id, public.my_employee() where public.my_employee() is not null and exists (select 1 from public.my_news() n where n.id = p_id)
+  on conflict do nothing;
+$$;
+
+-- for the writer: how many of the intended staff accounts have read each announcement
+create or replace function public.news_read_stats()
+returns table (id uuid, readers int, audience_size int)
+language sql stable security definer set search_path = public as $$
+  select a.id,
+    (select count(*) from public.announcement_reads r where r.announcement_id = a.id)::int,
+    (select count(*) from public.profiles p join public.employees e on e.id = p.employee_id
+      where p.role = 'STAFF' and p.active and (a.audience = 'all' or (a.audience = 'teams' and e.team = any(a.teams)) or (a.audience = 'people' and e.id = any(a.employee_ids))))::int
+  from public.announcements a where public.is_active_user();
+$$;
+
+-- ===========================================================================
+-- Commission estimate: plans (flat % of sales, or tiers), assigned per team with per-person overrides.
+-- Base = BC sales of the month. Estimates only — not payroll.
+-- ===========================================================================
+update public.roles set permissions = permissions || '{"manageCommission": true}'::jsonb
+  where code = 'ADMIN' and not (permissions ? 'manageCommission');
+create table if not exists public.commission_plans (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  kind text not null check (kind in ('flat', 'tiered')),
+  flat_rate numeric not null default 0,            -- % of sales (flat)
+  min_sales numeric not null default 0,            -- flat: no commission below this monthly sales
+  tier_mode text not null default 'whole' check (tier_mode in ('whole', 'marginal')),
+  tiers jsonb not null default '[]'::jsonb,        -- [{"min": 0, "rate": 1.0, "bonus": 0}, ...] min = monthly sales, rate = %, bonus = baht
+  note text,
+  active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+select public.apply_std_policies('commission_plans', 'manageCommission');
+create table if not exists public.commission_targets (
+  id uuid primary key default gen_random_uuid(),
+  plan_id uuid not null references public.commission_plans(id) on delete cascade,
+  team text references public.teams(code) on update cascade on delete cascade,
+  employee_id uuid references public.employees(id) on delete cascade,
+  check ((team is null) <> (employee_id is null))
+);
+create unique index if not exists idx_comm_target_team on public.commission_targets(team) where team is not null;
+create unique index if not exists idx_comm_target_emp on public.commission_targets(employee_id) where employee_id is not null;
+select public.apply_std_policies('commission_targets', 'manageCommission');
+
+-- commission for a monthly sales amount under one plan
+--   flat:            sales x rate% (0 below min_sales)
+--   tiered / whole:  all sales at the rate of the highest tier reached + that tier's bonus
+--   tiered / marginal: each slice of sales at its own tier's rate (like tax brackets) + bonus of the highest tier reached
+create or replace function public.commission_amount(p_plan public.commission_plans, p_sales numeric)
+returns numeric language plpgsql immutable as $$
+declare t jsonb; arr jsonb; i int; lo numeric; hi numeric; total numeric := 0; top jsonb := null; s numeric := greatest(coalesce(p_sales, 0), 0);
+begin
+  if p_plan.id is null then return null; end if;
+  if p_plan.kind = 'flat' then
+    return case when s >= coalesce(p_plan.min_sales, 0) then round(s * coalesce(p_plan.flat_rate, 0) / 100, 2) else 0 end;
+  end if;
+  select coalesce(jsonb_agg(x order by (x->>'min')::numeric), '[]'::jsonb) into arr from jsonb_array_elements(p_plan.tiers) x;
+  for i in 0 .. jsonb_array_length(arr) - 1 loop
+    t := arr -> i;
+    lo := coalesce((t->>'min')::numeric, 0);
+    exit when s < lo;
+    top := t;
+    if p_plan.tier_mode = 'marginal' then
+      hi := case when i + 1 < jsonb_array_length(arr) then (arr -> (i + 1) ->> 'min')::numeric else null end;
+      total := total + (least(s, coalesce(hi, s)) - lo) * coalesce((t->>'rate')::numeric, 0) / 100;
+    end if;
+  end loop;
+  if top is null then return 0; end if;
+  if p_plan.tier_mode = 'whole' then total := s * coalesce((top->>'rate')::numeric, 0) / 100; end if;
+  return round(total + coalesce((top->>'bonus')::numeric, 0), 2);
+end; $$;
+
+-- the next tier above a sales amount (for "sell X more to reach the next step")
+create or replace function public.commission_next_tier(p_plan public.commission_plans, p_sales numeric)
+returns numeric language sql immutable as $$
+  select min((x->>'min')::numeric) from jsonb_array_elements(case when p_plan.kind = 'tiered' then p_plan.tiers else '[]'::jsonb end) x
+  where (x->>'min')::numeric > coalesce(p_sales, 0);
+$$;
+
+-- per employee for a month: sales so far, commission so far, projection to month end from the remaining rostered shifts
+create or replace function public._commission_rows(p_month date, p_emp uuid default null, p_team text default null)
+returns table (employee_id uuid, emp_code text, nickname text, team text, plan_id uuid, plan_name text, data_to date,
+  sales numeric, sale_days int, remaining_shifts int, projected_sales numeric, commission numeric, projected_commission numeric,
+  next_tier numeric, next_tier_commission numeric)
+language plpgsql stable security definer set search_path = public as $$
+#variable_conflict use_column
+declare m0 date := date_trunc('month', p_month)::date; m1 date := (date_trunc('month', p_month) + interval '1 month - 1 day')::date; last_d date;
+begin
+  select max(s.work_date) into last_d from public.sales_bc s where s.work_date between m0 and m1;
+  last_d := coalesce(last_d, m0 - 1);
+  return query
+  with emps as (
+    select e.id, e.emp_code, e.nickname, e.team from public.employees e
+    join public.employee_statuses st on st.name = e.status and st.is_active
+    where (p_emp is null or e.id = p_emp) and (p_team is null or e.team = p_team)),
+  pl as (
+    select e.id eid, coalesce((select t.plan_id from public.commission_targets t join public.commission_plans p on p.id = t.plan_id and p.active where t.employee_id = e.id),
+                              (select t.plan_id from public.commission_targets t join public.commission_plans p on p.id = t.plan_id and p.active where t.team = e.team)) pid
+    from emps e),
+  s as (select x.employee_id eid, sum(x.sales) sales, count(distinct x.work_date) filter (where x.sales > 0) d
+        from public.sales_bc x where x.work_date between m0 and last_d and x.employee_id in (select id from emps) group by 1),
+  r as (select ro.employee_id eid, count(*) n from public.roster ro
+        where ro.work_date > last_d and ro.work_date <= m1 and ro.shift_code is not null and ro.employee_id in (select id from emps) group by 1),
+  base as (
+    select e.id eid, e.emp_code ecode, e.nickname enick, e.team eteam, pl.pid, cp, coalesce(s.sales, 0) sales, coalesce(s.d, 0)::int d, coalesce(r.n, 0)::int rem,
+      coalesce(s.sales, 0) + case when coalesce(s.d, 0) > 0 then s.sales / s.d * coalesce(r.n, 0) else 0 end proj
+    from emps e join pl on pl.eid = e.id left join public.commission_plans cp on cp.id = pl.pid
+    left join s on s.eid = e.id left join r on r.eid = e.id)
+  select b.eid, b.ecode, b.enick, b.eteam, b.pid, (b.cp).name, last_d, b.sales, b.d, b.rem, round(b.proj, 2),
+    public.commission_amount(b.cp, b.sales), public.commission_amount(b.cp, b.proj),
+    public.commission_next_tier(b.cp, b.sales), public.commission_amount(b.cp, public.commission_next_tier(b.cp, b.sales))
+  from base b
+  order by b.eteam, b.ecode;
+end; $$;
+revoke all on function public._commission_rows(date, uuid, text) from public;
+do $$ begin execute 'revoke all on function public._commission_rows(date, uuid, text) from authenticated, anon'; exception when undefined_object then null; end $$;
+
+-- managers: everyone (needs manageCommission)
+drop function if exists public.commission_report(date, text);
+create or replace function public.commission_report(p_month date, p_team text default null)
+returns table (employee_id uuid, emp_code text, nickname text, team text, plan_id uuid, plan_name text, data_to date,
+  sales numeric, sale_days int, remaining_shifts int, projected_sales numeric, commission numeric, projected_commission numeric,
+  next_tier numeric, next_tier_commission numeric)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.has_perm('manageCommission') then raise exception 'permission denied: ต้องมีสิทธิ์ตั้งค่าค่าคอมมิชชั่น'; end if;
+  return query select * from public._commission_rows(p_month, null, p_team);
+end; $$;
+
+-- staff: own estimate + how their plan works
+create or replace function public.my_commission(p_month date)
+returns table (plan_name text, kind text, flat_rate numeric, min_sales numeric, tier_mode text, tiers jsonb, note text, data_to date,
+  sales numeric, sale_days int, remaining_shifts int, projected_sales numeric, commission numeric, projected_commission numeric,
+  next_tier numeric, next_tier_commission numeric)
+language plpgsql stable security definer set search_path = public as $$
+declare me uuid := public.my_employee();
+begin
+  if me is null then raise exception 'สำหรับบัญชีพนักงานเท่านั้น'; end if;
+  return query select p.name, p.kind, p.flat_rate, p.min_sales, p.tier_mode, p.tiers, p.note, c.data_to, c.sales, c.sale_days, c.remaining_shifts,
+    c.projected_sales, c.commission, c.projected_commission, c.next_tier, c.next_tier_commission
+  from public._commission_rows(p_month, me, null) c left join public.commission_plans p on p.id = c.plan_id;
+end; $$;
+
+-- ===========================================================================
+-- Monthly sales targets. A team target set for a month carries forward to later months until a newer
+-- one is set; a per-person target applies to its own month only (and wins over the team's).
+-- ===========================================================================
+create table if not exists public.sales_targets (
+  id uuid primary key default gen_random_uuid(),
+  month date not null check (extract(day from month) = 1),
+  team text references public.teams(code) on update cascade on delete cascade,
+  employee_id uuid references public.employees(id) on delete cascade,
+  sales numeric not null check (sales >= 0),
+  conv numeric check (conv is null or (conv >= 0 and conv <= 100)),     -- % of leads that order
+  aov numeric check (aov is null or aov >= 0),
+  note text,
+  updated_at timestamptz not null default now(),
+  check ((team is null) <> (employee_id is null))
+);
+create unique index if not exists idx_target_team on public.sales_targets(month, team) where team is not null;
+create unique index if not exists idx_target_emp on public.sales_targets(month, employee_id) where employee_id is not null;
+select public.apply_std_policies('sales_targets', 'manageCommission');
+
+create or replace function public._target_rows(p_month date, p_emp uuid, p_team text)
+returns table (employee_id uuid, target_sales numeric, target_conv numeric, target_aov numeric, source text, set_month date, note text)
+language sql stable security definer set search_path = public as $$
+  select e.id, coalesce(pt.sales, tt.sales), coalesce(pt.conv, tt.conv), coalesce(pt.aov, tt.aov),
+         case when pt.id is not null then 'person' when tt.id is not null then 'team' end,
+         coalesce(pt.month, tt.month), coalesce(pt.note, tt.note)
+  from public.employees e
+  join public.employee_statuses s on s.name = e.status and s.is_active
+  left join lateral (select * from public.sales_targets x where x.employee_id = e.id and x.month = date_trunc('month', p_month)::date limit 1) pt on true
+  left join lateral (select * from public.sales_targets x where x.team = e.team and x.month <= date_trunc('month', p_month)::date order by x.month desc limit 1) tt on true
+  where (p_emp is null or e.id = p_emp) and (p_team is null or e.team = p_team);
+$$;
+revoke all on function public._target_rows(date, uuid, text) from public, authenticated;
+
+create or replace function public.target_report(p_month date, p_team text default null)
+returns table (employee_id uuid, target_sales numeric, target_conv numeric, target_aov numeric, source text, set_month date, note text)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.has_perm('manageCommission') and not public.has_perm('manageRoster') then raise exception 'permission denied'; end if;
+  return query select * from public._target_rows(p_month, null, p_team);
+end; $$;
+
+create or replace function public.my_target(p_month date)
+returns table (target_sales numeric, target_conv numeric, target_aov numeric, source text, note text)
+language plpgsql stable security definer set search_path = public as $$
+declare me uuid := public.my_employee();
+begin
+  if me is null then raise exception 'สำหรับบัญชีพนักงานเท่านั้น'; end if;
+  return query select t.target_sales, t.target_conv, t.target_aov, t.source, t.note from public._target_rows(p_month, me, null) t where t.target_sales is not null;
+end; $$;
+
+-- reports read many rows: give logged-in users more time than Supabase's default 8 s
+alter role authenticated set statement_timeout = '30s';
+notify pgrst, 'reload config';
+
+insert into public.app_settings (key, value) values ('schema_version', '11'::jsonb)
+on conflict (key) do update set value = excluded.value;
+
+create table if not exists public.audit_log (
+  id bigint generated always as identity primary key,
+  actor_id uuid,
+  actor_email text,
+  action text not null,
+  table_name text not null,
+  record_id text,
+  summary text,
+  old_data jsonb,
+  new_data jsonb,
+  created_at timestamptz not null default now()
+);
+alter table public.audit_log enable row level security;
+revoke all on public.audit_log from authenticated;
+grant select on public.audit_log to authenticated;
+drop policy if exists audit_log_select on public.audit_log;
+create policy audit_log_select on public.audit_log for select using ((select public.has_perm('manageUsers')));
+create index if not exists idx_audit_log_created on public.audit_log(created_at desc);
+create index if not exists idx_audit_log_table on public.audit_log(table_name);
+
+-- the import RPCs above write their own summary rows: they need insert on audit_log,
+-- but only through these security-definer helpers, never directly from the API.
+create or replace function public.audit_row()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare row_data jsonb := to_jsonb(case when TG_OP = 'DELETE' then OLD else NEW end); actor uuid := auth.uid(); actor_mail text;
+begin
+  if current_setting('app.skip_audit', true) = 'on' then return null; end if;
+  select email into actor_mail from public.profiles where id = actor;
+  insert into public.audit_log (actor_id, actor_email, action, table_name, record_id, summary, old_data, new_data)
+  values (actor, actor_mail, TG_OP, TG_TABLE_NAME,
+    coalesce(row_data->>'id', row_data->>'code', row_data->>'name', row_data->>'alias_norm'),
+    coalesce(row_data->>'emp_code', row_data->>'name', row_data->>'alias', row_data->>'code', row_data->>'email',
+             row_data->>'work_date', row_data->>'id'),
+    case when TG_OP in ('UPDATE', 'DELETE') then to_jsonb(OLD) end,
+    case when TG_OP in ('UPDATE', 'INSERT') then to_jsonb(NEW) end);
+  return null;
+end; $$;
+
+do $$ declare t text; begin
+  foreach t in array array['roles', 'user_invites', 'teams', 'employee_statuses', 'shift_types', 'leave_types', 'employees', 'roster', 'pages',
+                           'page_aliases', 'page_assignments', 'app_settings', 'analysis_settings', 'recon_reasons', 'recon_reviews', 'announcements',
+                           'commission_plans', 'commission_targets', 'kb_articles', 'sales_targets', 'kb_categories'] loop
+    execute format('drop trigger if exists %I on public.%I', 'audit_' || t, t);
+    execute format('create trigger %I after insert or update or delete on public.%I for each row execute function public.audit_row()', 'audit_' || t, t);
+  end loop;
+end $$;
+drop trigger if exists audit_profiles on public.profiles;
+create trigger audit_profiles after update on public.profiles for each row execute function public.audit_row();
+
+-- import RPCs run as the caller (security invoker), so give them a definer-owned
+-- way to write their single summary row into audit_log.
+create or replace function public.audit_note(p_action text, p_table text, p_record text, p_summary text)
+returns void language sql security definer set search_path = public as $$
+  insert into public.audit_log (actor_id, actor_email, action, table_name, record_id, summary)
+  select auth.uid(), (select email from public.profiles where id = auth.uid()), p_action, p_table, p_record, p_summary
+  where public.is_active_user();
+$$;
+grant execute on function public.audit_note(text, text, text, text) to authenticated;
+
+-- import finish / delete (log one summary row per file through audit_note)
+create or replace function public.import_finish(p_batch uuid)
+returns jsonb language plpgsql security invoker set search_path = public as $$
+declare k text; n int; res jsonb; info text;
+begin
+  if not public.has_perm('manageSales') then raise exception 'permission denied'; end if;
+  select kind into k from public.import_batches where id = p_batch;
+  if k is null then raise exception 'batch not found'; end if;
+  if k = 'bc_sales' then select count(*) into n from public.sales_bc where batch_id = p_batch;
+  else select count(*) into n from public.page_daily where batch_id = p_batch; end if;
+  perform set_config('app.skip_audit', 'on', true);
+  update public.import_batches set row_count = n, status = 'done' where id = p_batch;
+  select coalesce(file_name, '') || ' (' || n || ' แถว, ' || date_from || ' – ' || date_to || ')' into info
+    from public.import_batches where id = p_batch;
+  perform public.audit_note('IMPORT', case when k = 'bc_sales' then 'sales_bc' else 'page_daily' end, p_batch::text, info);
+  select jsonb_build_object('rows', n,
+    'unmatched_employees', (select count(distinct emp_code) from public.sales_bc where batch_id = p_batch and employee_id is null),
+    'unmatched_pages', (select count(*) from (
+        select public.norm_name(raw_shop) from public.sales_bc where batch_id = p_batch and page_id is null
+        union select public.norm_name(raw_page_name) from public.page_daily where batch_id = p_batch and page_id is null) u))
+  into res;
+  return res;
+end; $$;
+
+create or replace function public.import_delete(p_batch uuid)
+returns void language plpgsql security invoker set search_path = public as $$
+declare info text;
+begin
+  if not public.has_perm('manageSales') then raise exception 'permission denied'; end if;
+  perform set_config('app.skip_audit', 'on', true);
+  select kind || ': ' || coalesce(file_name, '') || ' (' || date_from || ' – ' || date_to || ')' into info
+    from public.import_batches where id = p_batch;
+  delete from public.import_batches where id = p_batch;
+  perform public.audit_note('DELETE', 'import_batches', p_batch::text, info);
+end; $$;
+
+grant execute on all functions in schema public to authenticated;
+revoke execute on function public.apply_std_policies(text, text) from authenticated, public;

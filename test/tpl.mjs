@@ -1,0 +1,14 @@
+import * as XLSX from "xlsx"; import fs from "fs"; import { execFileSync } from "child_process";
+import { parseEmployeeRows, parseRosterAoa, parseAssignRows, sheetAoa, normName } from "/home/claude/work/salechat/src/lib/parsers.js";
+const rd = (f) => XLSX.read(fs.readFileSync("/home/claude/work/templates/" + f), { type: "buffer" });
+const e = parseEmployeeRows(sheetAoa(rd("1_พนักงาน_นำเข้า.xlsx")), { teamCodes: ["A","B","SCM"], statusNames: ["ทำงานอยู่","ทดลองงาน","ลาพัก","ลาออก","เลิกจ้าง"], shiftCodes: ["M06","M08","A15"] });
+console.log("employees", e.rows.length, e.errors, e.rows.find(r=>r.emp_code==="SCM_0003"));
+const emps = new Map(e.rows.map((r,i)=>[r.emp_code,{id:"e"+i,...r}]));
+const wb2 = rd("2_ตารางกะ_ธ.ค.2569_นำเข้า.xlsx"); const aoa = sheetAoa(wb2); aoa[1][4]="M08"; aoa[2][10]="OFF";
+const r = parseRosterAoa(aoa, { year: 2026, month: 12, employeesByCode: emps, shiftCodes: ["M06","M08","A15"], leaveCodes: ["OFF","SICK","PERS","VAC","NOPAY"] });
+console.log("roster changes", r.changes.length, "errors", r.errors.length, "dec days", aoa[0].length - 4);
+const q = (s) => JSON.parse(execFileSync("psql", ["-h","/tmp/pgt","-p","5499","-U","postgres","-d","sc2","-At","-c",s], { encoding: "utf8" }));
+const pages = q("select json_agg(json_build_object('id',id,'name',name,'jst_name',jst_name)) from pages");
+const pbn = new Map(); pages.forEach((p)=>{ pbn.set(normName(p.name), p); if (p.jst_name) pbn.set(normName(p.jst_name), p); });
+const a = parseAssignRows(sheetAoa(rd("3_จัดเพจ_ตัวอย่างจากยอดจริง_15พ.ย._นำเข้า.xlsx")), { pagesByNorm: pbn, employeesByCode: emps, shiftCodes: ["M06","M08","A15"] });
+console.log("assign rows", a.rows.length, "errors", a.errors.length, a.errors.slice(0,3));
