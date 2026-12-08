@@ -2706,6 +2706,34 @@ begin
   return query select t.target_sales, t.target_conv, t.target_aov, t.source, t.note from public._target_rows(p_month, me, null) t where t.target_sales is not null;
 end; $$;
 
+-- ---------------------------------------------------------------------------
+-- TSM: ผลงาน Telesale รายคนรายวัน (นำเข้าจากชีต Runrat) — 1 แถวต่อคนต่อวัน
+-- talk_hours = เวลาคุยรวม (แปลงจาก ชม.นาที แล้ว) · status_code = รหัสวันหยุด/ลาในช่องยอดขาย (OFF, SL, BL ...)
+-- ---------------------------------------------------------------------------
+create table if not exists public.tls_daily (
+  id bigint generated always as identity primary key,
+  batch_id uuid references public.import_batches(id) on delete set null,
+  work_date date not null,
+  emp_code text not null,
+  raw_name text,
+  employee_id uuid references public.employees(id) on delete set null,
+  team text,
+  sales numeric(14,2),
+  orders int,
+  answered int,
+  leads_assigned int,
+  leads_called int,
+  contactable int,
+  talk_hours numeric(8,3),
+  avg_talk_sec int,
+  status_code text,
+  updated_at timestamptz not null default now(),
+  unique (work_date, emp_code)
+);
+select public.apply_std_policies('tls_daily', 'manageSales');
+create index if not exists idx_tls_daily_emp on public.tls_daily(employee_id, work_date);
+create index if not exists idx_tls_daily_date on public.tls_daily(work_date);
+
 -- reports read many rows: give logged-in users more time than Supabase's default 8 s
 alter role authenticated set statement_timeout = '30s';
 notify pgrst, 'reload config';

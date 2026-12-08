@@ -1183,18 +1183,30 @@ input.changed { border-color:#C98A3A !important; background:#FFFBF2; }
 .rgrid td.rule-bad { box-shadow: inset 0 0 0 3px #C1443B; position: relative; }
 .rgrid td.rg-sum.rule-bad { color: #C1443B; font-weight: 700; }
 
-/* TSM: ตารางวันหยุดแบบอ่านสบาย — วันทำงานเป็นช่องว่าง เห็นเฉพาะวันหยุด/ลา */
-.ts-root .rgrid th, .ts-root .rgrid td { border-bottom:1px solid #F0F1F3; border-right:none; }
-.ts-root .rgrid tbody tr:hover td { background-color:#F7F9FB; }
+/* TSM: ตารางวันหยุด — วันทำงานเป็นช่องว่าง วันหยุดสีเทาจาง วันลาสีทึบตามรหัส เส้นตารางชัด */
+.ts-root .rgrid th, .ts-root .rgrid td { border-bottom:1px solid #DDE1E7; border-right:1px solid #E6E9EE; }
+.ts-root .rgrid tbody tr:hover td.rg-cell:not([style]), .ts-root .rgrid tbody tr:hover td.rg-name { background-color:#F3F7FA; }
 .ts-root .rg-cell { height:32px; }
-.ts-root .rg-cell.wkend, .ts-root .rg-day.wkend { background:#FAFAF8 !important; }
-.ts-root .rg-cell.today, .ts-root .rg-day.today { background:#EEF7F4 !important; }
+.ts-root .rg-cell.wkend:not([style]), .ts-root .rg-day.wkend { background:#F7F7F5 !important; }
+.ts-root .rg-cell.today:not([style]), .ts-root .rg-day.today { background:#E9F5F1 !important; }
 .ts-root .rg-work select { color:transparent; }
 .ts-root .rg-work:hover select, .ts-root .rg-work select:focus { color:#98A2B3; }
-.ts-root .rg-leave select { width:calc(100% - 6px); height:24px; margin:4px 3px; border-radius:6px; font-weight:600;
-  background-color:color-mix(in srgb, var(--c) 16%, #fff); color:color-mix(in srgb, var(--c) 80%, #000); }
-.ts-root .rg-leave > span { display:inline-block; min-width:36px; padding:3px 4px; border-radius:6px; font-weight:600;
-  background:color-mix(in srgb, var(--c) 16%, #fff); color:color-mix(in srgb, var(--c) 80%, #000); }
-.ts-root .rg-team td { height:30px; background:#F7F8FA; border-bottom:1px solid #E7E9EE; }
-.ts-root .rg-team .rg-name { font-weight:700; font-size:12.5px; box-shadow:inset 3px 0 0 var(--c); background:#F7F8FA; }
+.ts-root .rg-off select, .ts-root .rg-off > span { color:#667085; font-weight:600; }
+.ts-root .rgrid td.rg-cell.rg-off { background:#ECEEF1 !important; }
+.ts-root .rg-leave select { color:inherit; font-weight:700; }
+.ts-root .rg-team td { height:30px; background:#F4F6F8; border-bottom:1px solid #D0D5DD; border-right:none; }
+.ts-root .rg-team .rg-name { font-weight:700; font-size:12.5px; box-shadow:inset 4px 0 0 var(--c); background:#F4F6F8; }
 .ts-root .rgrid td.rule-bad { box-shadow:inset 0 0 0 2px #D92D20; }
+.rg-click { cursor:pointer; }
+.rgrid thead th.rg-click:hover { background:#E3EEF9 !important; color:var(--ink); }
+.rgrid td.rg-name.rg-click:hover strong { text-decoration:underline; }
+.kpi-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; }
+.rp-h { margin:0 0 6px; font-size:13px; }
+.rp-team { margin-bottom:10px; }
+.rp-team-h { font-weight:700; font-size:12.5px; padding:4px 8px; box-shadow:inset 3px 0 0 var(--c); background:#F4F6F8; border-radius:4px; }
+.rp-tbl { width:100%; border-collapse:collapse; font-size:12.5px; }
+.rp-tbl th { text-align:left; font-weight:600; color:var(--slate); border-bottom:1px solid #DDE1E7; padding:5px 6px; }
+.rp-tbl td { border-bottom:1px solid #EEF0F3; padding:5px 6px; }
+.rp-tbl .num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.rp-tbl .coral { color:#B42318; }
+.kpi-coral .kpi-value { color:#B42318; }

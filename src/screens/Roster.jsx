@@ -6,6 +6,8 @@ import { scanRoster, remapRoster, applyDecisions, suggest } from "../lib/newItem
 import { readWorkbook, downloadXlsx } from "../lib/io";
 import { buildRosterAoa, parseRosterAoa, sheetAoa, chunk } from "../lib/parsers";
 import { fetchAll } from "../lib/db";
+import { makeForecaster, DOW_DAYS } from "../lib/forecast";
+import { DayPanel, PersonPanel } from "../components/RosterPanels";
 
 const keyOf = (date, empId) => `${date}|${empId}`;
 // cell value: "S:CODE|OFFICE" / "S:CODE|WFH" (shift + work location), "S:CODE" (shift default location), "L:CODE" (leave), "" (empty)
@@ -76,6 +78,9 @@ export default function Roster({ app }) {
   const [preview, setPreview] = useState(null);
   const [ask, setAsk] = useState(null);
   const [rules, setRules] = useState(null);
+  const [hist, setHist] = useState([]);
+  const [dayOpen, setDayOpen] = useState(null);
+  const [empOpen, setEmpOpen] = useState(null);
   useEffect(() => { app.supabase.from("dayoff_rules").select("*").eq("id", 1).maybeSingle().then(({ data }) => setRules(data || null)); }, []);
   const [year, month] = ym.split("-").map(Number);
   const dim = daysInMonth(year, month);
@@ -91,6 +96,15 @@ export default function Roster({ app }) {
     setRows(new Map((data || []).map((r) => [keyOf(r.work_date, r.employee_id), r])));
   }, [dates, dim]);
   useEffect(() => { load(); }, [load]);
+  // ยอดขายรายวันย้อนหลัง (สำหรับประมาณยอด) ตั้งแต่ 12 สัปดาห์ก่อนเดือนนี้ถึงสิ้นเดือน
+  useEffect(() => {
+    const from = new Date(Date.parse(dates[0] + "T00:00:00Z") - DOW_DAYS * 86400000).toISOString().slice(0, 10);
+    fetchAll(() => app.supabase.from("tls_daily").select("work_date,employee_id,team,sales").gte("work_date", from).lte("work_date", dates[dim - 1]).not("sales", "is", null).order("id"))
+      .then(({ data }) => setHist((data || []).filter((r) => r.employee_id)));
+  }, [dates, dim]);
+  const fc = useMemo(() => (hist.length ? makeForecaster(hist) : null), [hist]);
+  const actualMap = useMemo(() => new Map(hist.map((r) => [keyOf(r.work_date, r.employee_id), +r.sales])), [hist]);
+  const actualOf = (empId, d) => actualMap.get(keyOf(d, empId)) ?? null;
 
   // employees shown: current staff of the team + anyone who already has roster rows this month
   const hasRows = new Set([...rows.values()].map((r) => r.employee_id));
@@ -267,7 +281,7 @@ export default function Roster({ app }) {
             <thead>
               <tr>
                 <th className="rg-name">พนักงาน</th>
-                {dates.map((d) => <th key={d} className={"rg-day" + ([0, 6].includes(dowOf(d)) ? " wkend" : "") + (d === today ? " today" : "")}><div>{+d.slice(8)}</div><div className="rg-dow">{TH_DOW[dowOf(d)]}</div></th>)}
+                {dates.map((d) => <th key={d} className={"rg-day rg-click" + ([0, 6].includes(dowOf(d)) ? " wkend" : "") + (d === today ? " today" : "")} onClick={() => setDayOpen(d)} title="ดูว่าใครมาทำงาน และยอดคาดการณ์"><div>{+d.slice(8)}</div><div className="rg-dow">{TH_DOW[dowOf(d)]}</div></th>)}
                 <th className="rg-sum">ทำงาน</th><th className="rg-sum">หยุด</th><th className="rg-sum">ลา</th>
               </tr>
             </thead>
@@ -281,7 +295,7 @@ export default function Roster({ app }) {
                     <tr key={"t" + (e.team || "")} className="rg-team"><td className="rg-name" style={{ "--c": teamBy[e.team]?.color || "#98A2B3" }}>{teamBy[e.team]?.name || "ไม่มีทีม"} <span className="muted small">({teamSize} คน)</span></td><td colSpan={dates.length + 3} /></tr>
                   ),
                   <tr key={e.id}>
-                    <td className="rg-name"><strong>{e.nickname || e.first_name}</strong> <span className="muted small mono">{e.emp_code}</span></td>
+                    <td className="rg-name rg-click" onClick={() => setEmpOpen(e)} title="ดูวันลาและยอดที่เสียไป"><strong>{e.nickname || e.first_name}</strong> <span className="muted small mono">{e.emp_code}</span></td>
                     {dates.map((d) => {
                       const r = rows.get(keyOf(d, e.id));
                       if (r?.shift_code) w++; else if (r?.leave_code) (leaveBy[r.leave_code]?.is_day_off ? off++ : lv++);
@@ -289,7 +303,7 @@ export default function Roster({ app }) {
                       const v = valueOf(r);
                       const iss = cellIssues(d, e, r);
                       return (
-                        <td key={d} className={"rg-cell" + ([0, 6].includes(dowOf(d)) ? " wkend" : "") + (d === today ? " today" : "") + (r?.leave_code ? " rg-leave" : r?.shift_code ? " rg-work" : "") + (iss.length ? " rule-bad" : "")} title={iss.length ? iss.join("\n") : leaveBy[r?.leave_code]?.name || shiftBy[r?.shift_code]?.name} style={r?.leave_code && c ? { "--c": c } : undefined}>
+                        <td key={d} className={"rg-cell" + ([0, 6].includes(dowOf(d)) ? " wkend" : "") + (d === today ? " today" : "") + (r?.leave_code ? (leaveBy[r.leave_code]?.is_day_off ? " rg-off" : " rg-leave") : r?.shift_code ? " rg-work" : "") + (iss.length ? " rule-bad" : "")} title={iss.length ? iss.join("\n") : leaveBy[r?.leave_code]?.name || shiftBy[r?.shift_code]?.name} style={r?.leave_code && c && !leaveBy[r.leave_code]?.is_day_off ? { background: c, color: contrastText(c) } : undefined}>
                           {can ? (
                             <select aria-label={`${e.emp_code} ${d}`} value={v} onChange={(ev) => setCell(d, e, ev.target.value)}>
                               <option value=""></option>
@@ -323,6 +337,8 @@ export default function Roster({ app }) {
         </div>
         {!emps.length && <p className="muted small" style={{ padding: 16 }}>ยังไม่มีพนักงานในทีมนี้ — เพิ่มที่เมนู "พนักงาน"</p>}
       </div>
+      {dayOpen && <DayPanel date={dayOpen} emps={emps} rows={rows} keyOf={keyOf} leaveBy={leaveBy} teamBy={teamBy} fc={fc} actualOf={actualOf} onClose={() => setDayOpen(null)} />}
+      {empOpen && <PersonPanel emp={empOpen} dates={dates} rows={rows} keyOf={keyOf} leaveBy={leaveBy} teamBy={teamBy} fc={fc} actualOf={actualOf} onClose={() => setEmpOpen(null)} />}
       {bulk && <BulkFillModal employees={emps} shifts={shifts.filter((s) => s.active)} leaves={leaves.filter((l) => l.active)} year={year} month={month} onApply={applyBulk} onClose={() => setBulk(false)} />}
     </section>
   );
