@@ -1,4 +1,4 @@
-// TSM: อ่านและตรวจข้อมูลจากชีต Runrat (ผลงานรายวัน) และชีต Daily (เป้ารายวัน)
+// TSM: อ่านและตรวจข้อมูลจากชีต Runrat (ผลงานรายวัน)
 // ข้อมูลเข้าเป็นตาราง (array of arrays) จาก CSV ของ Google Sheets
 // ความหมายคอลัมน์ (ตรวจกับข้อมูลจริงแล้ว):
 //   Talk Time/Day (Hr.)  = เวลาคุยรวมทั้งวัน แบบ ชม.นาที (2.05 = 2 ชม. 5 นาที)
@@ -158,22 +158,6 @@ export function validateRunrat(rows, { today, limits = DEFAULT_LIMITS } = {}) {
   return rows;
 }
 
-// ชีต Daily: เป้ายอดรายคนรายวัน
-export function parseDaily(aoa) {
-  const hi = findHeader(aoa, "tlsname");
-  if (hi < 0) return { targets: [], fatal: "ไม่พบหัวคอลัมน์ \"TLS Name\" ในแท็บ Daily" };
-  const head = aoa[hi].map(norm);
-  const cName = head.indexOf("tlsname"), cDate = head.indexOf("date"), cTarget = head.indexOf("target");
-  if (cDate < 0 || cTarget < 0) return { targets: [], fatal: "แท็บ Daily ต้องมีคอลัมน์ Date และ Target" };
-  const targets = [];
-  for (let i = hi + 1; i < aoa.length; i++) {
-    const r = aoa[i] || [], nm = splitName(r[cName]), d = parseDate(r[cDate]), t = parseNum(r[cTarget]);
-    if (!nm || !d || typeof t !== "number") continue;
-    targets.push({ line: i + 1, emp_code: nm.emp_code, work_date: d, target: t });
-  }
-  return { targets };
-}
-
 // ลิงก์ Google Sheet -> { id, gid } และลิงก์ดาวน์โหลด CSV / ลิงก์ไปเซลล์
 export function parseSheetLink(url) {
   const id = String(url || "").match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]{20,})/)?.[1];
@@ -181,6 +165,4 @@ export function parseSheetLink(url) {
   return id ? { id, gid } : null;
 }
 export const csvUrl = ({ id, gid }) => `https://docs.google.com/spreadsheets/d/${id}/export?format=csv${gid ? `&gid=${gid}` : ""}`;
-// ดึงแท็บตามชื่อ (ใช้กับแท็บ Daily ในไฟล์เดียวกัน)
-export const csvByNameUrl = ({ id }, name) => `https://docs.google.com/spreadsheets/d/${id}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(name)}`;
 export const cellUrl = ({ id, gid }, line) => `https://docs.google.com/spreadsheets/d/${id}/edit#gid=${gid ?? 0}&range=A${line}`;

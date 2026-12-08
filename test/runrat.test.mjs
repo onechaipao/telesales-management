@@ -1,7 +1,7 @@
 // node test/runrat.test.mjs [path-to-runrat-export]  — ทดสอบตัวอ่าน/ตัวตรวจ Runrat
 import fs from "fs";
 import * as XLSX from "xlsx";
-import { parseRunrat, validateRunrat, parseDaily, parseDate, hmToHours, msToSec, splitName, parseSheetLink } from "../src/lib/runrat.js";
+import { parseRunrat, validateRunrat, parseDate, hmToHours, msToSec, splitName, parseSheetLink } from "../src/lib/runrat.js";
 let fails = 0; const ok = (c, m) => { console.log(c ? "ok  " : "FAIL", m); if (!c) fails++; };
 const aoaOf = (csv) => XLSX.utils.sheet_to_json(XLSX.read(csv, { type: "string", raw: true }).Sheets.Sheet1, { header: 1, raw: true, defval: "" });
 
@@ -40,8 +40,6 @@ if (file && fs.existsSync(file)) {
   console.log(`ไฟล์จริง: ${real.rows.length} แถว · ผิดพลาด ${count("error")} · ผิดปกติ ${count("warn")}`, kinds);
   ok(real.rows.length > 12000 && count("error") < 50, "ไฟล์จริงอ่านได้เกือบทั้งหมด");
   ok(real.rows.filter((r) => r.talk_hours != null).length > 7000, "อ่านเวลาแบบ 2:05 ได้");
-  const d = parseDaily(aoaOf(daily.replace(/^ \n/, "")));
-  console.log("เป้ารายวัน:", d.targets.length, d.targets[0]);
-  ok(d.targets.length > 100, "อ่านเป้าจากแท็บ Daily");
+
 }
 console.log(fails ? `${fails} FAILED` : "all passed"); process.exit(fails ? 1 : 0);

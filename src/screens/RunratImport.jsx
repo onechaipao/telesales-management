@@ -1,4 +1,4 @@
-// TSM: ดึงข้อมูลจากชีต Runrat (+ เป้าจากแท็บ Daily) ตรวจก่อนนำเข้า และรายการรอตรวจ
+// TSM: ดึงข้อมูลจากชีต Runrat ตรวจก่อนนำเข้า และรายการรอตรวจ
 import { useState, useEffect, useCallback, useMemo } from "react";
 import * as XLSX from "xlsx";
 import { RefreshCw, Upload, AlertTriangle, CheckCircle2, ExternalLink, Info, XCircle, Save } from "lucide-react";
@@ -6,7 +6,7 @@ import { FileButton, Seg } from "../ui";
 import { thb, fmtDate, todayIso } from "../lib/helpers";
 import { fetchAll } from "../lib/db";
 import { chunk } from "../lib/parsers";
-import { parseRunrat, validateRunrat, parseDaily, parseSheetLink, csvUrl, csvByNameUrl, cellUrl } from "../lib/runrat";
+import { parseRunrat, validateRunrat, parseSheetLink, csvUrl, cellUrl } from "../lib/runrat";
 
 const CHUNK = 500;
 const keyOf = (d, c) => `${d}|${c}`;
@@ -17,11 +17,11 @@ const prevMonth = (iso) => { const [y, m] = iso.split("-").map(Number); return n
 const aoaOfCsv = (text) => { const wb = XLSX.read(text, { type: "string", raw: true }); return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: "" }); };
 const CHOICES = [["flag", "ติดธงไว้ ตรวจทีหลัง"], ["ok", "นำเข้า (ถูกต้องแล้ว)"], ["skip", "ยังไม่นำเข้า"]];
 
-async function fetchCsv(link, tabName) {
+async function fetchCsv(link) {
   const p = parseSheetLink(link);
   if (!p) throw new Error("ลิงก์ไม่ใช่ลิงก์ Google Sheet");
   let res;
-  try { res = await fetch(tabName ? csvByNameUrl(p, tabName) : csvUrl(p)); } catch { throw new Error("ดึงชีตไม่ได้ — ตรวจว่าชีตแชร์แบบ \"ทุกคนที่มีลิงก์\" หรือดาวน์โหลดเป็น CSV แล้วแนบไฟล์แทน"); }
+  try { res = await fetch(csvUrl(p)); } catch { throw new Error("ดึงชีตไม่ได้ — ตรวจว่าชีตแชร์แบบ \"ทุกคนที่มีลิงก์\" หรือดาวน์โหลดเป็น CSV แล้วแนบไฟล์แทน"); }
   if (!res.ok) throw new Error(`ดึงชีตไม่ได้ (รหัส ${res.status}) — ตรวจการแชร์ของชีต`);
   const text = await res.text();
   if (/^\s*<!DOCTYPE html/i.test(text)) throw new Error("ชีตยังไม่ได้แชร์แบบ \"ทุกคนที่มีลิงก์\" (ได้หน้าล็อกอินแทนข้อมูล)");
@@ -33,13 +33,11 @@ export function RunratImport({ app, onImported }) {
   const [links, setLinks] = useState({ runrat: "" });
   const [range, setRange] = useState("this");
   const [custom, setCustom] = useState({ from: monthStart(todayIso()), to: todayIso() });
-  const [withTargets, setWithTargets] = useState(false);
   const [syncRoster, setSyncRoster] = useState(true);
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
   const [pv, setPv] = useState(null);          // preview
   const [choice, setChoice] = useState({});    // key -> flag | ok | skip
-  const [tPick, setTPick] = useState({});      // target key -> bool
   const [done, setDone] = useState("");
 
   useEffect(() => {
@@ -47,8 +45,6 @@ export function RunratImport({ app, onImported }) {
       const m = Object.fromEntries((data || []).map((x) => [x.key, x.url]));
       setLinks({ runrat: m.runrat || "" });
     });
-    // ยังไม่มีเป้าในระบบ = ดึงครั้งแรก -> ติ๊กดึงเป้าให้อัตโนมัติ
-    app.supabase.from("daily_targets").select("work_date").limit(1).then(({ data }) => setWithTargets(!(data || []).length));
   }, []);
 
   const span = () => {
@@ -59,7 +55,7 @@ export function RunratImport({ app, onImported }) {
     return custom;
   };
 
-  const analyse = async (aoa, dailyAoa) => {
+  const analyse = async (aoa) => {
     const { from, to } = span(), today = todayIso();
     const parsed = parseRunrat(aoa);
     if (parsed.fatal) throw new Error(parsed.fatal);
@@ -100,38 +96,19 @@ export function RunratImport({ app, onImported }) {
     const missing = [];
     app.m.employees.filter((e) => app.m.statuses.find((s) => s.name === e.status)?.is_active && rows.some((r) => r.emp_code === e.emp_code))
       .forEach((e) => { const miss = byDate.filter((d) => !has.has(keyOf(d, e.emp_code))); if (miss.length) missing.push({ e, miss }); });
-    // เป้าจากแท็บ Daily
-    let targets = [];
-    if (dailyAoa) {
-      const d = parseDaily(dailyAoa);
-      if (d.fatal) throw new Error(d.fatal);
-      const list = d.targets.filter((t) => t.work_date >= from && t.work_date <= to);
-      const tl = list.map((t) => t.work_date).sort();
-      const { data: cur } = tl.length ? await fetchAll(() => app.supabase.from("daily_targets").select("*").gte("work_date", tl[0]).lte("work_date", tl.at(-1)).order("work_date")) : { data: [] };
-      const curBy = new Map((cur || []).map((x) => [x.work_date + "|" + x.employee_id, x]));
-      targets = list.map((t) => { const e = empBy.get(t.emp_code); const c = e && curBy.get(t.work_date + "|" + e.id); return { ...t, key: t.work_date + "|" + t.emp_code, cur: c?.target != null ? +c.target : null, manual: c?.source === "manual" }; })
-        .filter((t) => t.cur !== t.target);
-      setTPick(Object.fromEntries(targets.map((t) => [t.key, !t.manual])));
-    }
     setChoice(Object.fromEntries(warns.map((r) => [r.key, "flag"])));
-    setPv({ rows, errors, warns, infos, changes, newEmp: [...newEmp.values()], unknownCodes: [...unknownCodes], missing, targets, accepted, lo, hi, total: rows.length - errors.length });
+    setPv({ rows, errors, warns, infos, changes, newEmp: [...newEmp.values()], unknownCodes: [...unknownCodes], missing, accepted, lo, hi, total: rows.length - errors.length });
   };
 
   const pull = async () => {
     setErr(""); setDone(""); setPv(null); setBusy("กำลังดึงชีต Runrat…");
     try {
-      // แท็บ Runrat = แท็บในลิงก์ (หรือแท็บแรกของไฟล์) · แท็บ Daily = ดึงตามชื่อจากไฟล์เดียวกัน
+      // แท็บ Runrat = แท็บในลิงก์ (หรือแท็บแรกของไฟล์)
       let aoa = await fetchCsv(links.runrat);
       // ถ้าลิงก์เปิดค้างไว้ที่แท็บอื่น (เช่น Daily) ให้ใช้แท็บแรกของไฟล์ (Runrat)
       if (parseRunrat(aoa).fatal && parseSheetLink(links.runrat)?.gid) aoa = await fetchCsv(links.runrat.replace(/[#&?]gid=\d+/, ""));
-      let daily = null;
-      if (withTargets) {
-        setBusy("กำลังดึงแท็บ Daily…");
-        for (const name of ["Daily ", "Daily"]) { try { daily = await fetchCsv(links.runrat, name); if (parseDaily(daily).targets.length) break; daily = null; } catch { daily = null; } }
-        if (!daily) throw new Error("ไม่พบแท็บ Daily ในไฟล์นี้ — ยกเลิกการติ๊ก \"ดึงเป้า\" หรือตรวจชื่อแท็บ");
-      }
       setBusy("กำลังตรวจข้อมูล…");
-      await analyse(aoa, daily);
+      await analyse(aoa);
     } catch (e) { setErr(e.message); }
     setBusy("");
   };
@@ -141,9 +118,8 @@ export function RunratImport({ app, onImported }) {
       const buf = await file.arrayBuffer();
       const wb = /\.csv$/i.test(file.name) ? XLSX.read(new TextDecoder().decode(buf), { type: "string", raw: true }) : XLSX.read(buf, { type: "array", cellDates: true });
       const name = wb.SheetNames.find((n) => /runrat/i.test(n)) || wb.SheetNames[0];
-      const dn = wb.SheetNames.find((n) => /^daily/i.test(n.trim()));
       const toAoa = (n) => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: "" });
-      await analyse(toAoa(name), withTargets && dn ? toAoa(dn) : null);
+      await analyse(toAoa(name));
     } catch (e) { setErr(`อ่านไฟล์ไม่สำเร็จ: ${e.message}`); }
     setBusy("");
   };
@@ -192,13 +168,10 @@ export function RunratImport({ app, onImported }) {
           const { error } = await sb.from("roster").upsert(part, { onConflict: "work_date,employee_id" }); if (error) throw error;
         }
       }
-      // 5) เป้า
-      const tg = pv.targets.filter((t) => tPick[t.key] && idOf.get(t.emp_code)).map((t) => ({ work_date: t.work_date, employee_id: idOf.get(t.emp_code), target: t.target, source: "sheet", updated_by: who, updated_at: now }));
-      for (const part of chunk(tg, CHUNK)) { const { error } = await sb.from("daily_targets").upsert(part, { onConflict: "work_date,employee_id" }); if (error) throw error; }
-      // 6) จำลิงก์ + ปิดงาน
+      // 5) จำลิงก์ + ปิดงาน
       await sb.from("tsm_sources").upsert(Object.entries(links).filter(([, v]) => v).map(([key, url]) => ({ key, url, updated_by: who, updated_at: now })));
       await sb.from("import_batches").update({ status: "done" }).eq("id", batch.id);
-      setDone(`นำเข้าแล้ว ${thb(out.length)} แถว (${fmtDate(pv.lo)} – ${fmtDate(pv.hi)})${flags.filter((f) => f.status === "open").length ? ` · รอตรวจ ${flags.filter((f) => f.status === "open").length} รายการ` : ""}${tg.length ? ` · เป้า ${tg.length} รายการ` : ""}`);
+      setDone(`นำเข้าแล้ว ${thb(out.length)} แถว (${fmtDate(pv.lo)} – ${fmtDate(pv.hi)})${flags.filter((f) => f.status === "open").length ? ` · รอตรวจ ${flags.filter((f) => f.status === "open").length} รายการ` : ""}`);
       setPv(null); onImported?.();
     } catch (e) { setErr(`บันทึกไม่สำเร็จ: ${e.message || e}`); }
     setBusy("");
@@ -212,11 +185,10 @@ export function RunratImport({ app, onImported }) {
   return (
     <div className="card">
       <h4>ผลงาน Telesale จากชีต Runrat</h4>
-      <label className="field"><span>ลิงก์ไฟล์ Call performance (ระบบอ่านแท็บ Runrat และแท็บ Daily ให้เอง)</span><input value={links.runrat} disabled={!can} onChange={(e) => setLinks({ runrat: e.target.value })} placeholder="วางลิงก์ Google Sheet" /></label>
+      <label className="field"><span>ลิงก์ชีต Runrat (Google Sheet)</span><input value={links.runrat} disabled={!can} onChange={(e) => setLinks({ runrat: e.target.value })} placeholder="วางลิงก์ Google Sheet" /></label>
       <div className="inline-row" style={{ flexWrap: "wrap", gap: 12, marginTop: 10 }}>
         <Seg value={range} onChange={setRange} options={[{ value: "this", label: "เดือนนี้" }, { value: "prev", label: "เดือนก่อน" }, { value: "all", label: "ทั้งหมด" }, { value: "custom", label: "เลือกช่วง" }]} />
         {range === "custom" && <span className="inline-row"><input type="date" value={custom.from} onChange={(e) => setCustom({ ...custom, from: e.target.value })} /> ถึง <input type="date" value={custom.to} onChange={(e) => setCustom({ ...custom, to: e.target.value })} /></span>}
-        <label className="inline-check"><input type="checkbox" checked={withTargets} onChange={(e) => setWithTargets(e.target.checked)} /> ดึงเป้าจากแท็บ Daily ด้วย</label>
         <label className="inline-check"><input type="checkbox" checked={syncRoster} onChange={(e) => setSyncRoster(e.target.checked)} /> อัปเดตตารางวันหยุดของวันที่ผ่านมาแล้วให้ตรงกับชีต</label>
       </div>
       {can && <div className="inline-row" style={{ marginTop: 12, gap: 8 }}>
@@ -258,10 +230,6 @@ export function RunratImport({ app, onImported }) {
             {pv.infos.slice(0, 30).map((x, i) => <p key={i} className="small">{x.r.raw_name} {fmtDate(x.r.work_date)}: {x.msg}</p>)}
           </details>}
 
-          {pv.targets.length > 0 && <details className="rr-sec"><summary>เป้าที่ต่างจากในระบบ {pv.targets.length} รายการ</summary>
-            <table className="rp-tbl"><thead><tr><th></th><th>วันที่</th><th>พนักงาน</th><th className="num">ในระบบ</th><th className="num">ในชีต</th></tr></thead>
-              <tbody>{pv.targets.slice(0, 400).map((t) => <tr key={t.key}><td><input type="checkbox" checked={!!tPick[t.key]} onChange={(e) => setTPick({ ...tPick, [t.key]: e.target.checked })} /></td><td>{fmtDate(t.work_date)}</td><td>{t.emp_code}</td><td className="num">{t.cur == null ? "–" : thb(t.cur)}{t.manual && <span className="muted small"> (ตั้งใน TSM)</span>}</td><td className="num">{thb(t.target)}</td></tr>)}</tbody></table>
-          </details>}
 
           <div className="modal-foot" style={{ justifyContent: "flex-start" }}>
             <button className="btn-primary" disabled={!!busy} onClick={confirm}><Save size={15} /> นำเข้า {thb(pv.total - nSkip)} แถว</button>
