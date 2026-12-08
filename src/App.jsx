@@ -9,7 +9,6 @@ import { PERMISSION_FIELDS, noPerms, errText } from "./lib/helpers";
 import { fetchAll } from "./lib/db";
 import Dashboard from "./screens/TsmDashboard";
 import Targets from "./screens/Targets";
-import LeadAssign from "./screens/LeadAssign";
 import Employees from "./screens/Employees";
 import Roster from "./screens/Roster";
 import Assign from "./screens/Assign";
@@ -278,7 +277,7 @@ export default function App() {
   const NAV = [
     { key: "dashboard", icon: LayoutDashboard, label: "ภาพรวมผลงาน" },
     { key: "roster", icon: CalendarDays, label: "ตารางวันหยุด" },
-    { key: "leads", icon: LayoutGrid, label: "จัดลีด" },
+    // TSM: จัดลีด เก็บไว้ก่อน (ร่างอยู่ใน branch leads-draft) รอวางแผนร่วมกัน
     // TSM: รายงานเพจของ Salechat (กระทบยอด / วิเคราะห์ / เชิงลึก) ซ่อนไว้ ใช้ภาพรวมผลงานแทน
     { key: "requests", icon: Inbox, label: "คำขอพนักงาน", badge: pendingReq },
     { key: "news", icon: Megaphone, label: "ข่าวสาร / คลังความรู้" },
@@ -329,7 +328,6 @@ export default function App() {
         {tab === "news" && <News app={app} />}
         {tab === "commission" && perms.manageCommission && <Commission app={app} />}
         {tab === "targets" && perms.manageCommission && <Targets app={app} />}
-        {tab === "leads" && <LeadAssign app={app} />}
         {tab === "imports" && <Imports app={app} />}
         {tab === "pages" && <Pages app={app} />}
         {tab === "employees" && <Employees app={app} />}
