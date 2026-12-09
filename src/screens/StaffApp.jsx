@@ -1,3 +1,4 @@
+import TsmLogo from "../components/TsmLogo";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { Settings, Copy, Check, LogOut, TrendingUp, CalendarDays, LayoutGrid, Inbox, KeyRound, ChevronLeft, ChevronRight, ShieldAlert, Send, X, Megaphone, Pin, AlertTriangle, Home as HomeIcon, Menu, BookOpen } from "lucide-react";
 import {
@@ -477,7 +478,7 @@ export default function StaffApp({ supabase, onLogout }) {
   return (
     <div className={"staff-root" + (menu ? " menu-open" : "")}>
       <aside className="sx-side">
-        <div className="sx-brand"><span className="sx-logo">TSM</span><b>Telesales</b><button className="icon-btn sx-close" aria-label="ปิดเมนู" onClick={() => setMenu(false)}><X size={18} /></button></div>
+        <div className="sx-brand"><TsmLogo size={30} /><b>Telesales</b><button className="icon-btn sx-close" aria-label="ปิดเมนู" onClick={() => setMenu(false)}><X size={18} /></button></div>
         <button type="button" className={"sx-me" + (tab === "acc" ? " on" : "")} disabled={forced} onClick={() => setTab("acc")} aria-label="โปรไฟล์ของฉัน">
           <span className="sx-avatar">{initial}</span>
           <div><b>{info.nickname}</b><span>{info.emp_code} · {info.team_name || info.team}</span></div>

@@ -1,7 +1,8 @@
+import TsmLogo from "./components/TsmLogo";
 import { useState, useEffect, useCallback, useRef } from "react";
 import {
   LayoutDashboard, Users, CalendarDays, LayoutGrid, Upload, Store, Settings2, UserCog,
-  LogOut, KeyRound, Eye, EyeOff, Save, AlertCircle, MessagesSquare, GitCompareArrows, Scale, TrendingUp, Microscope, Inbox, Megaphone, Coins,
+  LogOut, KeyRound, Eye, EyeOff, Save, AlertCircle, GitCompareArrows, Scale, TrendingUp, Microscope, Inbox, Megaphone, Coins,
 } from "lucide-react";
 import { supabase, isSupabaseConfigured } from "./supabaseClient";
 import { Modal, Field, NavItem } from "./ui";
@@ -55,7 +56,7 @@ function LoginScreen({ onLogin, onForgotPassword }) {
     <div className="login-wrap">
       <form className="login-card" onSubmit={submit}>
         <div className="login-brand">
-          <div className="brand-mark" style={{ color: "var(--jade)", background: "rgba(47,111,94,0.10)" }}><MessagesSquare size={20} /></div>
+          <TsmLogo size={38} />
           <div><div className="login-title">{APP_TITLE}</div><div className="login-sub">{APP_SUB}</div></div>
         </div>
         <h2>เข้าสู่ระบบ</h2>
@@ -89,7 +90,7 @@ function ResetPasswordScreen({ onSetPassword }) {
   return (
     <div className="login-wrap">
       <form className="login-card" onSubmit={submit}>
-        <div className="login-brand"><div className="brand-mark"><MessagesSquare size={20} /></div><div><div className="login-title">ตั้งรหัสผ่านใหม่</div><div className="login-sub">{APP_SUB}</div></div></div>
+        <div className="login-brand"><TsmLogo size={38} /><div><div className="login-title">ตั้งรหัสผ่านใหม่</div><div className="login-sub">{APP_SUB}</div></div></div>
         <div className="field"><span>รหัสผ่านใหม่</span><input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoFocus /></div>
         <div className="field"><span>ยืนยันรหัสผ่านใหม่</span><input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} /></div>
         {err && <div className="banner-error">{err}</div>}
@@ -291,7 +292,7 @@ export default function App() {
     <div className="ts-root">
       <aside className="sidebar no-print">
         <div className="brand">
-          <div className="brand-mark"><MessagesSquare size={20} /></div>
+          <TsmLogo size={38} />
           <div><div className="brand-title">{APP_TITLE}</div><div className="brand-sub">{APP_SUB}</div></div>
         </div>
         <nav>
