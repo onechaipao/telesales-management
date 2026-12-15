@@ -109,7 +109,9 @@ export function RunratImport({ app, onImported }) {
     const sheetDates = new Set(dates);
     const gone = (old || []).filter((o) => !sheetKeys.has(keyOf(o.work_date, o.emp_code)));
     const goneDays = [...new Set(gone.map((o) => o.work_date))].sort().map((d) => ({ d, whole: !sheetDates.has(d), rows: gone.filter((o) => o.work_date === d) }));
-    setDropMissing(false);
+    // ค่าเริ่มต้น = ทำให้ TSM ตรงกับชีต (แก้แถวเดิม + ลบแถวที่ชีตไม่มีแล้ว · เก็บค่าเดิมไว้ ย้อนกลับได้)
+    // ยกเว้นมีวันที่หายไปทั้งวัน (มักเป็นการลบในชีตโดยไม่ตั้งใจ) ให้ผู้นำเข้าเลือกเอง
+    setDropMissing(!goneDays.some((g) => g.whole));
     setChoice(Object.fromEntries(warns.map((r) => [r.key, "flag"])));
     setDupPick({});
     const dups = [...dupMap].map(([k, g]) => ({ k, rows: g }));
@@ -285,7 +287,7 @@ export function RunratImport({ app, onImported }) {
               <td>{g.rows.slice(0, 12).map((o) => `${o.raw_name || o.emp_code} ${o.status_code || money(o.sales)}`).join(" · ")}{g.rows.length > 12 ? " …" : ""}</td></tr>)}</tbody></table>
             <div className="inline-row" style={{ gap: 14, marginTop: 8, flexWrap: "wrap" }}>
               <label className="inline-check"><input type="radio" checked={!dropMissing} onChange={() => setDropMissing(false)} /> เก็บไว้ใน TSM (ยังไม่ลบ)</label>
-              <label className="inline-check"><input type="radio" checked={dropMissing} onChange={() => setDropMissing(true)} /> ลบออกจาก TSM ให้ตรงกับชีต (ย้อนกลับได้)</label>
+              <label className="inline-check"><input type="radio" checked={dropMissing} onChange={() => setDropMissing(true)} /> ลบออกจาก TSM ให้ตรงกับชีต (เก็บค่าเดิมไว้ ย้อนกลับได้)</label>
             </div>
           </details>}
 
