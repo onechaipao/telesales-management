@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node test/runrat.test.mjs && node test/forecast.test.mjs && node test/coach.test.mjs && node test/metrics.test.mjs && node test/autoassign.test.mjs && node test/gas.test.mjs",
+    "test:db": "bash test/db.sh"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.4",

@@ -1,86 +1,146 @@
-// TSM: ตั้งเป้ายอดขาย รายคนรายเดือน แล้วกระจายเป็นเป้ารายวันตามวันทำงานในตารางวันหยุด
+// TSM: เป้ายอดขาย (แหล่งเดียวของทั้งระบบ = sales_targets)
+// ตั้งได้ 3 ระดับ: ทั้งหมด (ทุกทีม) · ทีละทีม (เป้าต่อคนของทีม ใช้ต่อไปจนกว่าจะตั้งใหม่) · ทีละคน (เฉพาะเดือนนั้น ชนะเป้าทีม)
+// ตัวเลขเทียบเป้าคิดในฐานข้อมูล (rpc tsm_targets) ให้ตรงกับหน้าภาพรวม ค่าคอม และแอปพนักงาน
 import { useState, useEffect, useMemo } from "react";
 import { Save, Wand2 } from "lucide-react";
-import { PageHead } from "../ui";
-import { thb, todayIso, fmtMonth } from "../lib/helpers";
-import { fetchAll } from "../lib/db";
-import { chunk } from "../lib/parsers";
+import { PageHead, Seg, Kpi } from "../ui";
+import { thb, money, todayIso, fmtMonth, fmtDate } from "../lib/helpers";
+import { summarizeTargets } from "../lib/metrics";
 
-const monthEnd = (m) => { const [y, mm] = m.split("-").map(Number); return new Date(Date.UTC(y, mm, 0)).toISOString().slice(0, 10); };
-const daysOf = (m) => { const out = [], end = monthEnd(m); for (let d = m + "-01"; d <= end; d = new Date(Date.parse(d + "T00:00:00Z") + 86400000).toISOString().slice(0, 10)) out.push(d); return out; };
+const pct = (v) => (v == null ? "–" : `${Math.round(v * 100)}%`);
+const tone = (v) => (v == null ? undefined : v >= 1 ? "#2F6F5E" : v < 0.8 ? "#C1443B" : "#B2730D");
 
 export default function Targets({ app }) {
   const can = app.perms.manageCommission;
   const [ym, setYm] = useState(todayIso().slice(0, 7));
-  const [roster, setRoster] = useState([]);
-  const [cur, setCur] = useState([]);
-  const [actual, setActual] = useState([]);
-  const [edit, setEdit] = useState({});   // employee_id -> monthly target (string)
-  const [teamVal, setTeamVal] = useState({});
+  const [scope, setScope] = useState("all");      // all | team code | person
+  const [person, setPerson] = useState("");
+  const [rows, setRows] = useState(null);
+  const [own, setOwn] = useState([]);              // แถว sales_targets ของเดือนนี้ (รายคน + รายทีม)
+  const [teamT, setTeamT] = useState({});          // เป้าทีมที่มีผลเดือนนี้ (อาจตั้งไว้เดือนก่อน)
+  const [edit, setEdit] = useState({});            // employee_id -> เป้ารายคน (string) · "" = กลับไปใช้เป้าทีม
+  const [teamEdit, setTeamEdit] = useState({});    // team -> เป้าต่อคน
+  const [bulk, setBulk] = useState("");
   const [busy, setBusy] = useState(false);
-  const days = useMemo(() => daysOf(ym), [ym]);
-  const from = days[0], to = days.at(-1);
+  const m1 = ym + "-01";
 
   const load = async () => {
-    const [a, b, c] = await Promise.all([
-      fetchAll(() => app.supabase.from("roster").select("work_date,employee_id,shift_code,leave_code").gte("work_date", from).lte("work_date", to).order("id")),
-      fetchAll(() => app.supabase.from("daily_targets").select("*").gte("work_date", from).lte("work_date", to).order("work_date")),
-      fetchAll(() => app.supabase.from("tls_daily").select("employee_id,sales").gte("work_date", from).lte("work_date", to).order("id")),
+    setRows(null);
+    const [a, b] = await Promise.all([
+      app.supabase.rpc("tsm_targets", { p_month: m1, p_team: null }),
+      app.supabase.from("sales_targets").select("*").lte("month", m1).order("month", { ascending: false }),
     ]);
-    setRoster(a.data || []); setCur(b.data || []); setActual(c.data || []); setEdit({}); setTeamVal({});
+    if (a.error || b.error) { app.fail("โหลดเป้าไม่สำเร็จ", a.error || b.error); return; }
+    const st = b.data || [];
+    setOwn(st.filter((x) => x.month === m1));
+    setTeamT(Object.fromEntries(app.m.teams.map((t) => [t.code, st.find((x) => x.team === t.code) || null])));
+    setRows(a.data || []); setEdit({}); setTeamEdit({}); setBulk("");
   };
   useEffect(() => { load(); }, [ym]);
 
-  const active = new Set(app.m.statuses.filter((s) => s.is_active).map((s) => s.name));
-  const emps = app.m.employees.filter((e) => active.has(e.status)).sort((a, b) => (a.team || "").localeCompare(b.team || "") || a.emp_code.localeCompare(b.emp_code));
-  // วันทำงาน = ทุกวันในเดือน ยกเว้นวันที่ลงวันหยุด/ลาไว้ (ถ้ายังไม่จัดตาราง ถือว่าทำงานทุกวัน)
-  const workDays = (id) => { const off = new Set(roster.filter((r) => r.employee_id === id && r.leave_code).map((r) => r.work_date)); return days.filter((d) => !off.has(d)); };
-  const monthOf = (id) => cur.filter((t) => t.employee_id === id).reduce((s, t) => s + +t.target, 0);
-  const srcOf = (id) => { const s = new Set(cur.filter((t) => t.employee_id === id).map((t) => t.source)); return s.size ? [...s].map((x) => (x === "manual" ? "ตั้งใน TSM" : "จากชีต")).join(" + ") : ""; };
-  const sold = (id) => actual.filter((r) => r.employee_id === id).reduce((s, r) => s + (+r.sales || 0), 0);
-  const val = (id) => (edit[id] !== undefined ? edit[id] : monthOf(id) ? String(Math.round(monthOf(id))) : "");
-  const changed = Object.keys(edit).filter((id) => String(Math.round(monthOf(id))) !== edit[id] && !(edit[id] === "" && !monthOf(id)));
+  const inScope = (r) => scope === "all" || (scope === "person" ? r.employee_id === person : r.team === scope);
+  const view = useMemo(() => (rows || []).filter(inScope), [rows, scope, person]);
+  const S = summarizeTargets(view);
+  const changes = Object.keys(edit).length + Object.keys(teamEdit).length;
+  const teams = app.m.teams.filter((t) => (rows || []).some((r) => r.team === t.code));
 
-  const save = async () => {
+  // ใส่เป้าครั้งเดียวทั้งขอบเขตที่เลือก
+  const applyBulk = () => {
+    if (!(+bulk > 0)) return;
+    if (scope === "person") setEdit({ ...edit, [person]: bulk });
+    else {
+      const codes = scope === "all" ? teams.map((t) => t.code) : [scope];
+      setTeamEdit({ ...teamEdit, ...Object.fromEntries(codes.map((c) => [c, bulk])) });
+      // เป้ารายคนที่ตั้งไว้ในขอบเขตนี้ให้กลับไปใช้เป้าทีมใหม่
+      const clear = view.filter((r) => r.target_source === "person").map((r) => [r.employee_id, ""]);
+      if (clear.length) setEdit({ ...edit, ...Object.fromEntries(clear) });
+    }
+  };
+
+  const saveAll = async () => {
     setBusy(true);
+    const now = new Date().toISOString();
     try {
-      const who = app.profile?.email || "", now = new Date().toISOString();
-      for (const id of changed) {
-        const total = edit[id] === "" ? 0 : Math.max(0, +edit[id] || 0), wd = workDays(id);
-        const { error: de } = await app.supabase.from("daily_targets").delete().eq("employee_id", id).gte("work_date", from).lte("work_date", to);
-        if (de) throw de;
-        if (!total || !wd.length) continue;
-        // กระจายเท่า ๆ กัน เศษไปลงวันสุดท้าย ให้รวมได้ตรงยอดเดือน
-        const each = Math.floor(total / wd.length);
-        const rows = wd.map((d, i) => ({ work_date: d, employee_id: id, target: i === wd.length - 1 ? total - each * (wd.length - 1) : each, source: "manual", updated_by: who, updated_at: now }));
-        for (const part of chunk(rows, 500)) { const { error } = await app.supabase.from("daily_targets").insert(part); if (error) throw error; }
+      for (const [code, v] of Object.entries(teamEdit)) {
+        const cur = own.find((x) => x.team === code);
+        const r = cur ? await app.supabase.from("sales_targets").update({ sales: Number(v), updated_at: now }).eq("id", cur.id)
+          : await app.supabase.from("sales_targets").insert({ month: m1, team: code, sales: Number(v) });
+        if (r.error) throw r.error;
       }
-      app.flash(`บันทึกเป้า ${changed.length} คนแล้ว`);
+      for (const [eid, v] of Object.entries(edit)) {
+        const cur = own.find((x) => x.employee_id === eid);
+        let r = { error: null };
+        if (v === "" || v == null) { if (cur) r = await app.supabase.from("sales_targets").delete().eq("id", cur.id); }
+        else if (cur) r = await app.supabase.from("sales_targets").update({ sales: Number(v), updated_at: now }).eq("id", cur.id);
+        else r = await app.supabase.from("sales_targets").insert({ month: m1, employee_id: eid, sales: Number(v) });
+        if (r.error) throw r.error;
+      }
+      app.flash(`บันทึกเป้าแล้ว (ทีม ${Object.keys(teamEdit).length} · รายคน ${Object.keys(edit).length})`);
       await load();
     } catch (e) { app.fail("บันทึกเป้าไม่สำเร็จ", e); }
     setBusy(false);
   };
 
-  const teams = [...new Set(emps.map((e) => e.team || ""))];
+  const shownTarget = (r) => {
+    if (edit[r.employee_id] !== undefined) return edit[r.employee_id] === "" ? +(teamEdit[r.team] ?? teamT[r.team]?.sales ?? 0) : +edit[r.employee_id];
+    if (teamEdit[r.team] !== undefined && r.target_source !== "person") return +teamEdit[r.team];
+    return +r.target_month || 0;
+  };
+  const to = S.dataTo ? fmtDate(S.dataTo) : "–";
+
   return (
-    <section>
-      <PageHead title="เป้าหมาย" sub="ตั้งเป้ายอดขายรายเดือนของแต่ละคน ระบบกระจายเป็นเป้ารายวันตามวันทำงานในตารางวันหยุด">
-        {can && <button className="btn-primary" disabled={busy || !changed.length} onClick={save}><Save size={15} /> {busy ? "กำลังบันทึก…" : `บันทึก${changed.length ? ` (${changed.length} คน)` : ""}`}</button>}
-      </PageHead>
-      <div className="filter-bar card"><input type="month" value={ym} onChange={(e) => e.target.value && setYm(e.target.value)} /><strong>{fmtMonth(+ym.slice(0, 4), +ym.slice(5))}</strong>
-        <span className="muted small">ถ้าแก้ตารางวันหยุดภายหลัง ให้กดบันทึกเป้าใหม่ เป้ารายวันจะกระจายตามวันทำงานล่าสุด</span></div>
-      {teams.map((t) => { const tm = app.m.teams.find((x) => x.code === t); const mem = emps.filter((e) => (e.team || "") === t); return (
-        <div key={t} className="card no-pad" style={{ marginBottom: 14 }}>
-          <div className="inline-row" style={{ padding: "14px 20px 0", gap: 10 }}><h4 style={{ margin: 0 }}>{tm?.name || "ไม่มีทีม"}</h4>
-            {can && <span className="inline-row" style={{ gap: 6 }}><input type="number" min={0} placeholder="เป้าต่อคน" value={teamVal[t] || ""} onChange={(e) => setTeamVal({ ...teamVal, [t]: e.target.value })} style={{ width: 120 }} />
-              <button className="btn-secondary" disabled={!teamVal[t]} onClick={() => setEdit({ ...edit, ...Object.fromEntries(mem.map((e) => [e.id, teamVal[t]])) })}><Wand2 size={14} /> ใส่ให้ทุกคนในทีม</button></span>}</div>
-          <table className="tbl"><thead><tr><th>พนักงาน</th><th className="num">เป้าทั้งเดือน</th><th className="num">วันทำงาน</th><th className="num">เป้าต่อวัน</th><th className="num">ยอดจริงเดือนนี้</th><th className="num">ทำได้</th><th>ที่มา</th></tr></thead>
-            <tbody>{mem.map((e) => { const v = +val(e.id) || 0, wd = workDays(e.id).length, s = sold(e.id); return (
-              <tr key={e.id} className={edit[e.id] !== undefined ? "row-dirty" : ""}><td><b>{e.nickname}</b> <span className="muted small">{e.emp_code}</span></td>
-                <td className="num">{can ? <input type="number" min={0} value={val(e.id)} onChange={(ev) => setEdit({ ...edit, [e.id]: ev.target.value })} style={{ width: 120, textAlign: "right" }} /> : `฿${thb(v)}`}</td>
-                <td className="num">{wd}</td><td className="num">{v && wd ? `฿${thb(v / wd)}` : "–"}</td><td className="num">฿{thb(s)}</td>
-                <td className="num">{v ? `${((s / v) * 100).toFixed(0)}%` : "–"}</td><td className="muted small">{srcOf(e.id)}</td></tr>); })}</tbody></table>
-        </div>); })}
-    </section>
+    <div className="page">
+      <PageHead title="เป้าหมาย" sub="เป้ายอดขายชุดเดียวของทั้งระบบ · เป้ารายวัน = เป้าเดือน ÷ จำนวนวันในเดือน (นับทุกวัน เหมือนแท็บ Daily ในชีต)" />
+      <div className="filter-bar card" style={{ flexWrap: "wrap", gap: 10 }}>
+        <input type="month" value={ym} onChange={(e) => e.target.value && setYm(e.target.value)} />
+        <Seg value={scope} onChange={(v) => { setScope(v); setBulk(""); }} options={[{ value: "all", label: "ทั้งหมด" }, ...teams.map((t) => ({ value: t.code, label: t.name })), { value: "person", label: "รายคน" }]} />
+        {scope === "person" && <select value={person} onChange={(e) => setPerson(e.target.value)}><option value="">เลือกพนักงาน</option>
+          {(rows || []).map((r) => <option key={r.employee_id} value={r.employee_id}>{r.nickname} · {r.emp_code}</option>)}</select>}
+        {can && (scope !== "person" || person) && <span className="inline-row" style={{ gap: 6 }}>
+          <input type="number" min={0} step={1000} placeholder={scope === "person" ? "เป้าเดือนนี้" : "เป้าต่อคนต่อเดือน"} value={bulk} onChange={(e) => setBulk(e.target.value)} style={{ width: 150 }} />
+          <button className="btn-secondary" disabled={!(+bulk > 0)} onClick={applyBulk}><Wand2 size={14} /> {scope === "all" ? "ใส่ให้ทุกทีม" : scope === "person" ? "ใส่ให้คนนี้" : "ใส่ให้ทั้งทีม"}</button>
+        </span>}
+        {can && <span style={{ marginLeft: "auto", display: "inline-flex", gap: 8, alignItems: "center" }}>
+          {changes > 0 && <span className="small" style={{ color: "#B2730D" }}>แก้ไข {changes} รายการ ยังไม่บันทึก</span>}
+          <button className="btn-primary" disabled={busy || !changes} onClick={saveAll}><Save size={15} /> บันทึกทั้งหมด</button>
+        </span>}
+      </div>
+
+      {!rows ? <div className="card muted">กำลังโหลด…</div> : <>
+        <div className="kpi-row">
+          <Kpi label="เป้าทั้งเดือน" value={money(S.target)} sub={`ตั้งเป้าแล้ว ${S.withTarget} จาก ${S.people} คน`} />
+          <Kpi label={`เทียบเป้าถึง ${to}`} value={pct(S.pctToDate)} sub={`ยอด ${money(S.sales)} จากเป้า ${money(S.toDate)} · ${S.gap >= 0 ? "เกิน" : "ขาด"} ${money(Math.abs(S.gap))}`} tone={S.pctToDate != null && S.pctToDate < 1 ? "amber" : "jade"} />
+          <Kpi label="ทำได้ของเป้าทั้งเดือน" value={pct(S.pctMonth)} sub={`ผ่านไปแล้ว ${view[0]?.days_elapsed || 0} จาก ${view[0]?.days_in_month || 0} วัน`} />
+          <Kpi label="คาดการณ์สิ้นเดือน" value={pct(S.pctProjected)} sub={`${money(S.projected)} · ยอดเฉลี่ยต่อวันทำงาน × วันทำงานที่เหลือ`} />
+        </div>
+
+        <div className="card">
+          <h4>รายคน · {fmtMonth(+ym.slice(0, 4), +ym.slice(5))}</h4>
+          <p className="muted small">เป้าทีม = เป้าต่อคนของทุกคนในทีม ใช้ต่อไปทุกเดือนจนกว่าจะตั้งใหม่ · เป้ารายคนใช้เฉพาะเดือนที่ตั้งและมาก่อนเป้าทีม · ลบช่องให้ว่างเพื่อกลับไปใช้เป้าทีม</p>
+          <div className="tbl-wrap"><table className="tbl">
+            <thead><tr><th>พนักงาน</th><th>ทีม</th><th className="num">เป้าทั้งเดือน</th><th className="num">เป้าต่อวัน</th><th className="num">เป้าถึง {to}</th><th className="num">ยอดถึง {to}</th><th className="num">% ถึง {to}</th><th className="num">% ทั้งเดือน</th><th className="num">คาดการณ์</th></tr></thead>
+            <tbody>{view.map((r) => {
+              const T = shownTarget(r), per = T / (r.days_in_month || 30), td = per * (r.days_elapsed || 0), s = +r.sales_to_date || 0;
+              const src = edit[r.employee_id] !== undefined ? (edit[r.employee_id] === "" ? "team" : "person") : r.target_source;
+              return <tr key={r.employee_id}>
+                <td>{r.nickname} <span className="muted small mono">{r.emp_code}</span></td><td>{r.team}</td>
+                <td className="num">{can ? <input type="number" min={0} step={1000} value={edit[r.employee_id] ?? (r.target_source === "person" ? Math.round(r.target_month) : "")}
+                  placeholder={T ? `${thb(T)} ตามทีม` : "ยังไม่ตั้ง"} onChange={(e) => setEdit({ ...edit, [r.employee_id]: e.target.value })} style={{ width: 165, textAlign: "right" }} className={edit[r.employee_id] !== undefined ? "changed" : ""} />
+                  : money(T)}{src === "person" && <div className="muted small">ตั้งรายคน</div>}</td>
+                <td className="num">{T ? money(per) : "–"}</td><td className="num">{T ? money(td) : "–"}</td><td className="num">{money(s)}</td>
+                <td className="num" style={{ color: tone(T ? s / td : null) }}>{T && td ? pct(s / td) : "–"}</td>
+                <td className="num">{T ? pct(s / T) : "–"}</td>
+                <td className="num" style={{ color: tone(T ? r.projected_sales / T : null) }}>{money(r.projected_sales)}{T ? ` · ${pct(r.projected_sales / T)}` : ""}</td>
+              </tr>;
+            })}</tbody>
+          </table></div>
+          {can && scope !== "person" && <div className="inline-row" style={{ gap: 14, marginTop: 10, flexWrap: "wrap" }}>
+            {(scope === "all" ? teams : teams.filter((t) => t.code === scope)).map((t) => <span key={t.code} className="small">
+              {t.name}: เป้าต่อคน <b>{teamEdit[t.code] ? money(+teamEdit[t.code]) + " (ยังไม่บันทึก)" : teamT[t.code] ? money(teamT[t.code].sales) : "ยังไม่ตั้ง"}</b>
+              {teamT[t.code] && teamT[t.code].month !== m1 && !teamEdit[t.code] ? ` · ใช้ต่อจาก ${fmtDate(teamT[t.code].month)}` : ""}</span>)}
+          </div>}
+        </div>
+      </>}
+    </div>
   );
 }

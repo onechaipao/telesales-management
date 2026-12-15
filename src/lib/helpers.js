@@ -14,6 +14,7 @@ export const ROLE_PRESETS = {
 };
 
 export const thb = (n, d = 0) => (Number(n) || 0).toLocaleString("th-TH", { minimumFractionDigits: d, maximumFractionDigits: d });
+export const money = (v) => (v == null || !Number.isFinite(+v) ? "–" : `฿${thb(v)}`);
 export const pct = (a, b, d = 1) => (b ? `${((a / b) * 100).toFixed(d)}%` : "–");
 
 const TH_MONTHS_SHORT = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];

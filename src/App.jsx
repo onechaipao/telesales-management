@@ -1,5 +1,5 @@
 import TsmLogo from "./components/TsmLogo";
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
 import {
   LayoutDashboard, Users, CalendarDays, LayoutGrid, Upload, Store, Settings2, UserCog,
   LogOut, KeyRound, Eye, EyeOff, Save, AlertCircle, GitCompareArrows, Scale, TrendingUp, Microscope, Inbox, Megaphone, Coins,
@@ -8,24 +8,19 @@ import { supabase, isSupabaseConfigured } from "./supabaseClient";
 import { Modal, Field, NavItem } from "./ui";
 import { PERMISSION_FIELDS, noPerms, errText } from "./lib/helpers";
 import { fetchAll } from "./lib/db";
-import Dashboard from "./screens/TsmDashboard";
-import Targets from "./screens/Targets";
-import Employees from "./screens/Employees";
-import Roster from "./screens/Roster";
-import Assign from "./screens/Assign";
-import Imports from "./screens/Imports";
-import Pages from "./screens/Pages";
-import AdminPanel from "./screens/Admin";
-import PlanActual from "./screens/PlanActual";
-import MasterData from "./screens/MasterData";
-import Recon from "./screens/Recon";
-import Analysis from "./screens/Analysis";
-import DeepDive, { deepHash } from "./screens/DeepDive";
 import StaffApp, { staffLogin } from "./screens/StaffApp";
-import StaffRequests from "./screens/StaffRequests";
-import News from "./screens/News";
-import Commission from "./screens/Commission";
 import ErrorBoundary from "./components/ErrorBoundary";
+// แต่ละหน้าโหลดเมื่อเปิดใช้ (แอปเปิดเร็วขึ้น โดยเฉพาะบนมือถือ)
+const Dashboard = lazy(() => import("./screens/TsmDashboard"));
+const Targets = lazy(() => import("./screens/Targets"));
+const Employees = lazy(() => import("./screens/Employees"));
+const Roster = lazy(() => import("./screens/Roster"));
+const Imports = lazy(() => import("./screens/Imports"));
+const AdminPanel = lazy(() => import("./screens/Admin"));
+const MasterData = lazy(() => import("./screens/MasterData"));
+const StaffRequests = lazy(() => import("./screens/StaffRequests"));
+const News = lazy(() => import("./screens/News"));
+const Commission = lazy(() => import("./screens/Commission"));
 
 const APP_TITLE = "TSM · Telesales Management";
 const APP_SUB = "ระบบบริหารทีม Telesale";
@@ -131,7 +126,6 @@ const MASTER_TABLES = {
   employees: () => fetchAll(() => supabase.from("employees").select("*").order("emp_code")),
   pages: () => fetchAll(() => supabase.from("pages").select("*").order("name").order("id")),
   roles: () => supabase.from("roles").select("*").order("sort_order").order("code"),
-  reasons: () => supabase.from("recon_reasons").select("*").order("sort_order").order("code"),
 };
 
 // Faint name + time across every admin screen, so a leaked screenshot can be traced. No blocking: admins copy data and switch apps all day.
@@ -154,7 +148,6 @@ export default function App() {
     if (t !== "deep" && window.location.hash.startsWith("#deep")) window.history.replaceState(null, "", window.location.pathname + window.location.search);
     setTabRaw(t);
   }, []);
-  const openDeep = useCallback((v) => { window.location.hash = deepHash(v); setTabRaw("deep"); }, []);
   const [master, setMaster] = useState({ teams: [], statuses: [], shifts: [], leaves: [], employees: [], pages: [], roles: [] });
   const [profiles, setProfiles] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -273,7 +266,7 @@ export default function App() {
   if (profile.role === "STAFF") return <div className="ts-root"><StaffApp supabase={supabase} onLogout={logout} /></div>;
   if (loading) return <div className="ts-root"><div className="loading-screen">กำลังโหลดข้อมูล…</div></div>;
 
-  const app = { supabase, perms, profile, m: master, reload, flash, fail, setTab, openDeep };
+  const app = { supabase, perms, profile, m: master, reload, flash, fail, setTab };
   const canEditAny = PERMISSION_FIELDS.some((p) => p.key !== "manageUsers" && perms[p.key]);
   const NAV = [
     { key: "dashboard", icon: LayoutDashboard, label: "ภาพรวมผลงาน" },
@@ -318,22 +311,18 @@ export default function App() {
         <ErrorBoundary resetKey={tab}>
         {error && <div className="banner-error no-print" onClick={() => setError("")} style={{ cursor: "pointer" }}>{error} (คลิกเพื่อปิด)</div>}
         {notice && <div className="banner-ok no-print">{notice}</div>}
+        <Suspense fallback={<div className="card muted">กำลังเปิดหน้า…</div>}>
         {tab === "dashboard" && <Dashboard app={app} />}
         {tab === "roster" && <Roster app={app} />}
-        {tab === "assign" && <Assign app={app} />}
-        {tab === "planactual" && <PlanActual app={app} />}
-        {tab === "recon" && <Recon app={app} />}
-        {tab === "analysis" && <Analysis app={app} />}
-        {tab === "deep" && <DeepDive app={app} />}
         {tab === "requests" && <StaffRequests app={app} onChanged={loadPending} />}
         {tab === "news" && <News app={app} />}
         {tab === "commission" && perms.manageCommission && <Commission app={app} />}
         {tab === "targets" && perms.manageCommission && <Targets app={app} />}
         {tab === "imports" && <Imports app={app} />}
-        {tab === "pages" && <Pages app={app} />}
         {tab === "employees" && <Employees app={app} />}
         {tab === "master" && <MasterData app={app} />}
         {tab === "admin" && perms.manageUsers && <AdminPanel app={app} profiles={profiles} onChanged={async () => { await loadProfiles(); await reload("roles"); await refreshOwnProfile(); }} />}
+        </Suspense>
         </ErrorBoundary>
       </main>
       {pwModal && <ChangePasswordModal onClose={() => setPwModal(false)} onChangePassword={changePw} />}

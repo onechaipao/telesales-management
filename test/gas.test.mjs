@@ -2,6 +2,7 @@
 import fs from "fs"; import vm from "vm"; import * as XLSX from "xlsx";
 import { parseRunrat, validateRunrat, issueSheetRows } from "../src/lib/runrat.js";
 const file = process.argv[2] || "/tmp/shots-out/runrat.csv";
+if (!fs.existsSync(file)) { console.log("skip gas test: no Runrat file", file); process.exit(0); }
 const wb = XLSX.read(fs.readFileSync(file, "utf8"), { type: "string", raw: true });
 const aoa = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: "" });
 let assert = (c, m) => { if (!c) { console.error("FAIL", m); process.exit(1); } };

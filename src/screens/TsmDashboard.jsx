@@ -7,6 +7,7 @@ import { thb, fmtDate, todayIso } from "../lib/helpers";
 import { fetchAll } from "../lib/db";
 import { monthScores } from "../lib/scores";
 import SheetCompare from "../components/SheetCompare";
+import { summarizeTargets } from "../lib/metrics";
 
 const money = (v) => `฿${thb(v || 0)}`;
 const pct = (v, d = 1) => `${((v || 0) * 100).toFixed(d)}%`;
@@ -22,6 +23,7 @@ export default function TsmDashboard({ app }) {
   const [rows, setRows] = useState([]);
   const [prev, setPrev] = useState([]);
   const [targets, setTargets] = useState([]);
+  const [tgRows, setTgRows] = useState([]);
   const [openFlags, setOpenFlags] = useState(0);
   const [loading, setLoading] = useState(false);
   const [compare, setCompare] = useState(false);
@@ -32,13 +34,15 @@ export default function TsmDashboard({ app }) {
     const cols = "work_date,employee_id,emp_code,team,sales,orders,answered,leads_called,talk_hours";
     Promise.all([
       fetchAll(() => app.supabase.from("tls_daily").select(cols).gte("work_date", pFrom).lte("work_date", to).order("id")),
-      fetchAll(() => app.supabase.from("daily_targets").select("work_date,employee_id,target").gte("work_date", from).lte("work_date", to).order("work_date")),
+      app.supabase.rpc("tsm_daily_targets", { p_from: from, p_to: to }),
+      app.supabase.rpc("tsm_targets", { p_month: from, p_team: null }),
       app.supabase.from("tls_flags").select("id", { count: "exact", head: true }).eq("status", "open"),
-    ]).then(([a, b, c]) => {
+    ]).then(([a, b, t, c]) => {
       if (!live) return;
+      if (b.error || t.error) app.fail("โหลดเป้าไม่สำเร็จ", b.error || t.error);
       const all = (a.data || []).filter((r) => r.employee_id);
       setRows(all.filter((r) => r.work_date >= from)); setPrev(all.filter((r) => r.work_date < from));
-      setTargets(b.data || []); setOpenFlags(c.count || 0); setLoading(false);
+      setTargets(b.data || []); setTgRows(t.data || []); setOpenFlags(c.count || 0); setLoading(false);
     });
     return () => { live = false; };
   }, [ym]);
@@ -61,7 +65,7 @@ export default function TsmDashboard({ app }) {
   const delta = (a, b) => (b ? `${a >= b ? "▲" : "▼"} ${Math.abs((a / b - 1) * 100).toFixed(1)}% จากเดือนก่อน` : "");
   const lastDate = rows.reduce((m, r) => (r.work_date > m ? r.work_date : m), "");
   const tg = targets.filter((t) => inTeam(t.employee_id));
-  const tgMonth = tg.reduce((s, t) => s + +t.target, 0), tgToDate = tg.filter((t) => t.work_date <= (lastDate || from)).reduce((s, t) => s + +t.target, 0);
+  const TG = summarizeTargets(tgRows.filter((r) => !team || r.team === team)), tgMonth = TG.target;
 
   const daily = useMemo(() => {
     const m = new Map();
@@ -85,11 +89,13 @@ export default function TsmDashboard({ app }) {
         <Kpi label="ยอดขาย" value={money(T.sales)} sub={`เฉลี่ย ${money(perDay(T))} ต่อคนต่อวัน · ${delta(perDay(T), perDay(TP))}`} tone="jade" />
         <Kpi label="ออเดอร์ · Conversion" value={`${thb(T.orders)} · ${pct(T.answered ? T.orders / T.answered : 0)}`} sub={`ออเดอร์ ÷ สายที่ลูกค้ารับ · Basket ${money(T.orders ? T.sales / T.orders : 0)}`} />
         <Kpi label="ยอดขายต่อชั่วโมงสนทนา" value={money(T.hours ? T.salesTalk / T.hours : 0)} sub={`สนทนารวม ${thb(T.hours, 0)} ชม. · ${delta(T.hours ? T.salesTalk / T.hours : 0, TP.hours ? TP.salesTalk / TP.hours : 0)}`} />
-        <Kpi label="เทียบเป้า" value={tgMonth ? pct(tgToDate ? T.sales / tgToDate : 0, 0) : "ยังไม่ตั้งเป้า"} sub={tgMonth ? `ถึงวันนี้ ${money(T.sales)} จากเป้า ${money(tgToDate)} · ทั้งเดือน ${money(tgMonth)}` : "ตั้งเป้าที่เมนู เป้าหมาย"} tone={tgMonth && T.sales < tgToDate ? "amber" : "ink"} />
+        <Kpi label={tgMonth ? `เทียบเป้าถึง ${fmtDate(TG.dataTo)}` : "เทียบเป้า"} value={tgMonth ? pct(TG.pctToDate || 0, 0) : "ยังไม่ตั้งเป้า"}
+          sub={tgMonth ? `${money(TG.sales)} จากเป้า ${money(TG.toDate)} · ทั้งเดือน ${pct(TG.pctMonth || 0, 0)} ของ ${money(tgMonth)}${TG.withTarget < TG.people ? ` · ตั้งเป้าแล้ว ${TG.withTarget}/${TG.people} คน` : ""}` : "ตั้งเป้าที่เมนู เป้าหมาย"}
+          tone={tgMonth && TG.pctToDate < 1 ? "amber" : "ink"} />
       </div>
 
       <div className="grid-2">
-        <div className="card"><h4>ยอดขายรายวัน{tgMonth ? " เทียบเป้า" : ""}</h4>
+        <div className="card"><h4>ยอดขายรายวัน{tgMonth ? " เทียบเป้า" : ""}{tgMonth && TG.withTarget < TG.people ? <span className="muted small"> · เส้นเป้ารวมเฉพาะ {TG.withTarget} จาก {TG.people} คนที่ตั้งเป้าแล้ว</span> : ""}</h4>
           <ResponsiveContainer width="100%" height={260}><ComposedChart data={daily}>
             <CartesianGrid stroke="#EEF0F3" vertical={false} /><XAxis dataKey="label" tick={{ fontSize: 11 }} /><YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => (v >= 1000 ? `${Math.round(v / 1000)}k` : v)} />
             <Tooltip formatter={(v, n) => [money(v), n]} labelFormatter={(l) => `วันที่ ${l}`} />

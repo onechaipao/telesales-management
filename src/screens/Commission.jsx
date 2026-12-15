@@ -95,7 +95,7 @@ function PlanEditor({ app, plan, onClose, onSaved }) {
         <div className="comm-levels">{levels.map((l) => <span key={l}>{money(l)} → <b>{money(commissionOf(clean, l))}</b></span>)}</div>
       </div>
       <div className="aa-conds">
-        <label className="wide" style={{ flex: 1 }}>หมายเหตุถึงพนักงาน <input value={v.note || ""} onChange={(e) => setV({ ...v, note: e.target.value })} placeholder="เช่น คิดจากยอดขาย BC ตามวันที่สั่งซื้อ จ่ายพร้อมเงินเดือน" style={{ flex: 1 }} /></label>
+        <label className="wide" style={{ flex: 1 }}>หมายเหตุถึงพนักงาน <input value={v.note || ""} onChange={(e) => setV({ ...v, note: e.target.value })} placeholder="เช่น คิดจากยอดขายในชีต Runrat จ่ายพร้อมเงินเดือน" style={{ flex: 1 }} /></label>
         <label className="inline-check"><input type="checkbox" checked={!!v.active} onChange={(e) => setV({ ...v, active: e.target.checked })} /> ใช้งาน</label>
       </div>
       {err && <div className="banner-error">{err}</div>}
@@ -205,7 +205,7 @@ function Estimate({ app }) {
         {!rows ? <p className="muted">กำลังโหลด…</p> : (
           <div className="tbl-wrap deep-scroll">
             <SortTable className="tbl">
-              <thead><tr><th>พนักงาน</th><th>ทีม</th><th>แผน</th><th className="num">ยอดขาย</th><th className="num">ค่าคอม</th><th className="num">กะที่เหลือ</th><th className="num">ยอดคาดการณ์</th><th className="num">ค่าคอมคาดการณ์</th><th>ขั้นถัดไป</th></tr></thead>
+              <thead><tr><th>พนักงาน</th><th>ทีม</th><th>แผน</th><th className="num">ยอดขาย</th><th className="num">ค่าคอม</th><th className="num">วันทำงานที่เหลือ</th><th className="num">ยอดคาดการณ์</th><th className="num">ค่าคอมคาดการณ์</th><th>ขั้นถัดไป</th></tr></thead>
               <tbody>{rows.map((r) => (
                 <tr key={r.employee_id}><td>{r.nickname} <span className="muted small mono">{r.emp_code}</span></td><td>{r.team}</td><td>{r.plan_name || <span className="muted">ไม่มีแผน</span>}</td>
                   <td className="num">{money(n(r.sales))}</td><td className="num"><b>{r.plan_id ? money(n(r.commission)) : "–"}</b></td><td className="num">{r.remaining_shifts}</td>
@@ -220,123 +220,16 @@ function Estimate({ app }) {
   );
 }
 
-function Targets({ app }) {
-  const [month, setMonth] = useState(monthStart(todayIso()).slice(0, 7));
-  const m1 = month + "-01";
-  const [d, setD] = useState(null);
-  const [team, setTeam] = useState({});
-  const [edit, setEdit] = useState({});
-  const load = async () => {
-    setD(null);
-    const [a, b, c] = await Promise.all([
-      app.supabase.rpc("target_report", { p_month: m1, p_team: null }),
-      app.supabase.rpc("commission_report", { p_month: m1, p_team: null }),
-      app.supabase.from("sales_targets").select("*").lte("month", m1).order("month", { ascending: false }),
-    ]);
-    if (a.error || c.error) { app.fail("โหลดเป้าไม่สำเร็จ", a.error || c.error); return; }
-    const rows = c.data || [];
-    const tt = {};
-    app.m.teams.forEach((t) => { const r = rows.find((x) => x.team === t.code); tt[t.code] = { sales: r?.sales ?? "", conv: r?.conv ?? "", aov: r?.aov ?? "", from: r?.month || null, id: r?.month === m1 ? r.id : null }; });
-    setTeam(tt);
-    setD({ tg: Object.fromEntries((a.data || []).map((x) => [x.employee_id, x])), act: Object.fromEntries((b.data || []).map((x) => [x.employee_id, x])), own: rows.filter((x) => x.employee_id && x.month === m1) });
-    setEdit({}); setDirty(new Set());
-  };
-  useEffect(() => { load(); }, [month]);
-  const num = (v) => (v === "" || v == null ? null : Number(v));
-  const [dirty, setDirty] = useState(new Set());
-  const [busy, setBusy] = useState(false);
-  const changeTeam = (code, k, val) => { setTeam({ ...team, [code]: { ...team[code], [k]: val } }); setDirty(new Set([...dirty, code])); };
-  // one button saves every changed team target and personal target
-  const saveAll = async () => {
-    const bad = [...dirty].find((code) => num(team[code]?.sales) == null);
-    if (bad) { app.fail(`ใส่เป้ายอดขายของทีม ${bad}`); return; }
-    setBusy(true);
-    const now = new Date().toISOString();
-    for (const code of dirty) {
-      const v = team[code];
-      const out = { sales: num(v.sales), conv: num(v.conv), aov: num(v.aov), updated_at: now };
-      const r = v.id ? await app.supabase.from("sales_targets").update(out).eq("id", v.id) : await app.supabase.from("sales_targets").insert({ ...out, month: m1, team: code });
-      if (r.error) { setBusy(false); app.fail(`บันทึกเป้าทีม ${code} ไม่สำเร็จ`, r.error); return; }
-    }
-    for (const [eid, v] of Object.entries(edit)) {
-      const cur = d.own.find((x) => x.employee_id === eid);
-      let r = { error: null };
-      if (v === "" || v == null) { if (cur) r = await app.supabase.from("sales_targets").delete().eq("id", cur.id); }
-      else if (cur) r = await app.supabase.from("sales_targets").update({ sales: Number(v), updated_at: now }).eq("id", cur.id);
-      else r = await app.supabase.from("sales_targets").insert({ month: m1, employee_id: eid, sales: Number(v) });
-      if (r.error) { setBusy(false); app.fail("บันทึกเป้ารายคนไม่สำเร็จ", r.error); return; }
-    }
-    const nT = dirty.size, nP = Object.keys(edit).length;
-    setBusy(false); setDirty(new Set());
-    app.flash(`บันทึกเป้าแล้ว (ทีม ${nT} · รายคน ${nP})`); load();
-  };
-  const changes = dirty.size + Object.keys(edit).length;
-  const emps = app.m.employees.filter((e) => d?.tg[e.id] || d?.act[e.id]).sort((a, b) => (a.team || "").localeCompare(b.team || "") || (a.emp_code || "").localeCompare(b.emp_code || ""));
-  return (
-    <>
-      <div className="aa-conds">
-        <label>เดือน <input type="month" aria-label="target month" value={month} onChange={(e) => setMonth(e.target.value)} /></label>
-        <span className="muted small">เป้าทีมใช้ต่อไปทุกเดือนจนกว่าจะตั้งใหม่ · เป้ารายคนใช้เฉพาะเดือนที่ตั้ง (มาก่อนเป้าทีม) · ลบช่องรายคนให้ว่างเพื่อกลับไปใช้เป้าทีม</span>
-        <span style={{ marginLeft: "auto", display: "inline-flex", gap: 8, alignItems: "center" }}>
-          {changes > 0 && <span className="small" style={{ color: "#B2730D" }}>มีการแก้ไข {changes} รายการที่ยังไม่บันทึก</span>}
-          <button className="btn-primary" disabled={busy || !changes} onClick={saveAll}><Save size={15} /> บันทึกทั้งหมด</button>
-        </span>
-      </div>
-      {!d ? <div className="card muted">กำลังโหลด…</div> : (
-        <>
-          <div className="card">
-            <h4>เป้าของแต่ละทีม (ต่อคนต่อเดือน)</h4>
-            <table className="tbl" style={{ maxWidth: 760 }}>
-              <thead><tr><th>ทีม</th><th>ยอดขาย (บาท)</th><th>Conversion %</th><th>AOV (บาท)</th></tr></thead>
-              <tbody>{app.m.teams.map((t) => { const v = team[t.code] || {}; const set = (k) => (e) => changeTeam(t.code, k, e.target.value);
-                return (
-                  <tr key={t.code}><td>{t.name}{v.from && v.from !== m1 && <div className="muted small">ใช้เป้าจาก {fmtDate(v.from)}</div>}</td>
-                    <td><input aria-label={`team target ${t.code}`} type="number" min="0" step="10000" value={v.sales} onChange={set("sales")} style={{ width: 130 }} /></td>
-                    <td><input aria-label={`team conv ${t.code}`} type="number" min="0" max="100" step="0.5" value={v.conv} onChange={set("conv")} style={{ width: 80 }} placeholder="ไม่บังคับ" /></td>
-                    <td><input aria-label={`team aov ${t.code}`} type="number" min="0" step="10" value={v.aov} onChange={set("aov")} style={{ width: 100 }} placeholder="ไม่บังคับ" /></td></tr>
-                );
-              })}</tbody>
-            </table>
-          </div>
-          <div className="card">
-            <h4>รายคน · {month}</h4>
-            <div className="tbl-wrap deep-scroll">
-              <SortTable className="tbl">
-                <thead><tr><th>พนักงาน</th><th>ทีม</th><th className="num">เป้า</th><th className="num">ทำได้</th><th className="num">% เป้า</th><th className="num">คาดการณ์</th><th className="num">% คาดการณ์</th><th>เป้ารายคนเดือนนี้</th></tr></thead>
-                <tbody>{emps.map((e) => {
-                  const tg = d.tg[e.id] || {}, a = d.act[e.id] || {}; const T = n(tg.target_sales);
-                  const own = d.own.find((x) => x.employee_id === e.id);
-                  const val = edit[e.id] ?? (own ? own.sales : "");
-                  return (
-                    <tr key={e.id}><td>{e.nickname} <span className="muted small mono">{e.emp_code}</span></td><td>{e.team}</td>
-                      <td className="num">{T ? money(T) : "–"}{tg.source === "person" && <div className="muted small">รายคน</div>}</td>
-                      <td className="num">{money(n(a.sales))}</td>
-                      <td className="num" style={{ color: T ? (n(a.sales) >= T ? "#2F6F5E" : undefined) : undefined }}>{T ? `${Math.round((n(a.sales) / T) * 100)}%` : "–"}</td>
-                      <td className="num">{money(n(a.projected_sales))}</td>
-                      <td className="num" style={{ color: T ? (n(a.projected_sales) >= T ? "#2F6F5E" : "#C1443B") : undefined }}>{T ? `${Math.round((n(a.projected_sales) / T) * 100)}%` : "–"}</td>
-                      <td><input aria-label={`person target ${e.emp_code}`} type="number" min="0" step="10000" value={val} placeholder="ใช้เป้าทีม" onChange={(x) => setEdit({ ...edit, [e.id]: x.target.value })} style={{ width: 120 }} className={edit[e.id] !== undefined ? "changed" : ""} /></td></tr>
-                  );
-                })}</tbody>
-              </SortTable>
-            </div>
-          </div>
-        </>
-      )}
-    </>
-  );
-}
-
 export default function Commission({ app }) {
   const [view, setView] = useState("est");
   return (
     <section>
-      <PageHead title="ค่าคอม / เป้ายอดขาย" sub="ประมาณการค่าคอมจากยอดขาย BC · ตั้งแผนค่าคอมและเป้ายอดขายให้ทีมหรือรายคน · ไม่ใช่ยอดจ่ายจริง" />
+      <PageHead title="ค่าคอม" sub="ประมาณการค่าคอมจากยอดขายในชีต Runrat (ชุดเดียวกับหน้าภาพรวม) · ตั้งเป้ายอดขายที่เมนู เป้าหมาย · ไม่ใช่ยอดจ่ายจริง" />
       <div className="org-tabs">
         <button className={"org-tab" + (view === "est" ? " active" : "")} onClick={() => setView("est")}>ประมาณการ</button>
         <button className={"org-tab" + (view === "plans" ? " active" : "")} onClick={() => setView("plans")}>ตั้งค่าแผน</button>
-        <button className={"org-tab" + (view === "targets" ? " active" : "")} onClick={() => setView("targets")}>เป้ายอดขาย</button>
       </div>
-      {view === "est" ? <Estimate app={app} /> : view === "plans" ? <Plans app={app} /> : <Targets app={app} />}
+      {view === "est" ? <Estimate app={app} /> : <Plans app={app} />}
     </section>
   );
 }

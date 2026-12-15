@@ -1,9 +1,9 @@
 // TSM: ดึงข้อมูลจากชีต Runrat ตรวจก่อนนำเข้า และรายการรอตรวจ
 import { useState, useEffect, useCallback, useMemo } from "react";
 import * as XLSX from "xlsx";
-import { RefreshCw, Upload, AlertTriangle, CheckCircle2, ExternalLink, Info, XCircle, Save, Download } from "lucide-react";
+import { RefreshCw, Upload, AlertTriangle, CheckCircle2, ExternalLink, Info, XCircle, Save, Download, Trash2, Undo2 } from "lucide-react";
 import { FileButton, Seg } from "../ui";
-import { thb, fmtDate, todayIso } from "../lib/helpers";
+import { thb, money, fmtDate, todayIso } from "../lib/helpers";
 import { fetchAll } from "../lib/db";
 import { chunk } from "../lib/parsers";
 import { parseRunrat, validateRunrat, parseSheetLink, csvUrl, cellUrl, issueSheetRows } from "../lib/runrat";
@@ -39,6 +39,8 @@ export function RunratImport({ app, onImported }) {
   const [pv, setPv] = useState(null);          // preview
   const [choice, setChoice] = useState({});    // key -> flag | ok | skip
   const [done, setDone] = useState("");
+  const [dropMissing, setDropMissing] = useState(false);
+  const [histKey, setHistKey] = useState(0);
 
   useEffect(() => {
     app.supabase.from("tsm_sources").select("*").then(({ data }) => {
@@ -63,10 +65,10 @@ export function RunratImport({ app, onImported }) {
     const rows = parsed.rows.filter((r) => !r.work_date || (r.work_date >= from && r.work_date <= to));
     const dates = rows.map((r) => r.work_date).filter(Boolean).sort();
     const lo = dates[0], hi = dates.at(-1);
-    const [{ data: old }, { data: flags }] = lo ? await Promise.all([
-      fetchAll(() => app.supabase.from("tls_daily").select("work_date,emp_code,sales,orders,answered,talk_hours,status_code").gte("work_date", lo).lte("work_date", hi).order("id")),
-      fetchAll(() => app.supabase.from("tls_flags").select("*").gte("work_date", lo).lte("work_date", hi).order("id")),
-    ]) : [{ data: [] }, { data: [] }];
+    const [{ data: old }, { data: flags }] = await Promise.all([
+      fetchAll(() => app.supabase.from("tls_daily").select("work_date,emp_code,raw_name,sales,orders,answered,talk_hours,status_code").gte("work_date", from).lte("work_date", to).order("id")),
+      lo ? fetchAll(() => app.supabase.from("tls_flags").select("*").gte("work_date", lo).lte("work_date", hi).order("id")) : Promise.resolve({ data: [] }),
+    ]);
     const oldBy = new Map((old || []).map((x) => [keyOf(x.work_date, x.emp_code), x]));
     const okFlag = new Map((flags || []).filter((f) => f.status === "ok").map((f) => [keyOf(f.work_date, f.emp_code) + "|" + f.kind, f.row_sig]));
     const empBy = new Map(app.m.employees.map((e) => [e.emp_code, e]));
@@ -96,8 +98,14 @@ export function RunratImport({ app, onImported }) {
     const missing = [];
     app.m.employees.filter((e) => app.m.statuses.find((s) => s.name === e.status)?.is_active && rows.some((r) => r.emp_code === e.emp_code))
       .forEach((e) => { const miss = byDate.filter((d) => !has.has(keyOf(d, e.emp_code))); if (miss.length) missing.push({ e, miss }); });
+    // แถวที่ TSM มีแต่ชีตไม่มีแล้ว (ในช่วงที่ดึง) · วันที่หายไปทั้งวัน = เตือนแดง
+    const sheetKeys = new Set(rows.filter((r) => r.work_date && r.emp_code).map((r) => keyOf(r.work_date, r.emp_code)));
+    const sheetDates = new Set(dates);
+    const gone = (old || []).filter((o) => !sheetKeys.has(keyOf(o.work_date, o.emp_code)));
+    const goneDays = [...new Set(gone.map((o) => o.work_date))].sort().map((d) => ({ d, whole: !sheetDates.has(d), rows: gone.filter((o) => o.work_date === d) }));
+    setDropMissing(false);
     setChoice(Object.fromEntries(warns.map((r) => [r.key, "flag"])));
-    setPv({ col: parsed.col, rows, errors, warns, infos, changes, newEmp: [...newEmp.values()], unknownCodes: [...unknownCodes], missing, accepted, lo, hi, total: rows.length - errors.length });
+    setPv({ span: { from, to }, gone, goneDays, col: parsed.col, rows, errors, warns, infos, changes, newEmp: [...newEmp.values()], unknownCodes: [...unknownCodes], missing, accepted, lo, hi, total: rows.length - errors.length });
   };
 
   const pull = async () => {
@@ -127,6 +135,7 @@ export function RunratImport({ app, onImported }) {
   const confirm = async () => {
     const sb = app.supabase, who = app.profile?.email || "";
     setBusy("กำลังบันทึก…"); setErr("");
+    let pending = null;
     try {
       // 1) พนักงานใหม่
       if (pv.newEmp.length && app.perms.manageEmployees) {
@@ -137,17 +146,27 @@ export function RunratImport({ app, onImported }) {
       const { data: emps } = await fetchAll(() => sb.from("employees").select("id,emp_code").order("emp_code"));
       const idOf = new Map((emps || []).map((e) => [e.emp_code, e.id]));
       const keep = pv.rows.filter((r) => !pv.errors.includes(r) && choice[r.key] !== "skip");
-      // 2) ผลงานรายวัน
       const { data: batch, error: be } = await sb.from("import_batches").insert({ kind: "runrat", file_name: "Runrat", date_from: pv.lo, date_to: pv.hi, row_count: keep.length, created_by_email: who }).select().single();
       if (be) throw be;
-      const out = keep.map((r) => ({ batch_id: batch.id, work_date: r.work_date, emp_code: r.emp_code, raw_name: r.raw_name, employee_id: idOf.get(r.emp_code) || null, team: r.team,
-        sales: r.sales, orders: r.orders, answered: r.answered, leads_assigned: r.leads_assigned, leads_called: r.leads_called, contactable: r.contactable,
-        talk_hours: r.talk_hours, avg_talk_sec: r.avg_talk_sec, status_code: r.status_code || null, updated_at: new Date().toISOString() }));
+      pending = batch.id;
+      // 2) ส่งขึ้นพักไว้ แล้วยืนยันครั้งเดียว (ทั้งหมดสำเร็จหรือไม่มีอะไรเปลี่ยนเลย · ย้อนกลับได้)
+      const staged = new Set(), out = [];
+      const put = (r, action) => { const k = keyOf(r.work_date, r.emp_code); if (staged.has(k)) return; staged.add(k);
+        out.push({ batch_id: batch.id, action, work_date: r.work_date, emp_code: r.emp_code, raw_name: r.raw_name, employee_id: idOf.get(r.emp_code) || null, team: r.team,
+          sales: r.sales, orders: r.orders, answered: r.answered, leads_assigned: r.leads_assigned, leads_called: r.leads_called, contactable: r.contactable,
+          talk_hours: r.talk_hours, avg_talk_sec: r.avg_talk_sec, status_code: r.status_code || null }); };
+      keep.forEach((r) => put(r, "upsert"));
+      // แถวที่ไม่นำเข้า (ผิดพลาด / เลือกข้าม) ยังอยู่ในชีต จึงต้องไม่ถูกนับว่าหายไป
+      pv.rows.filter((r) => r.work_date && r.emp_code && !staged.has(keyOf(r.work_date, r.emp_code))).forEach((r) => put(r, "keep"));
       for (const [i, part] of chunk(out, CHUNK).entries()) {
-        setBusy(`กำลังบันทึกผลงาน ${Math.min((i + 1) * CHUNK, out.length)}/${out.length}…`);
-        const { error } = await sb.from("tls_daily").upsert(part, { onConflict: "work_date,emp_code" });
+        setBusy(`กำลังส่งข้อมูล ${Math.min((i + 1) * CHUNK, out.length)}/${out.length}…`);
+        const { error } = await sb.from("tls_staging").insert(part);
         if (error) throw error;
       }
+      setBusy("กำลังยืนยันการนำเข้า…");
+      const { data: st, error: ce } = await sb.rpc("runrat_commit", { p_batch: batch.id, p_from: pv.span.from, p_to: pv.span.to, p_delete_missing: dropMissing && pv.gone.length > 0 });
+      if (ce) throw ce;
+      pending = null;
       // 3) ธงผิดปกติ: ล้างธงที่รอตรวจในช่วงนี้ แล้วใส่ใหม่ตามที่เลือก
       setBusy("กำลังบันทึกรายการรอตรวจ…");
       await sb.from("tls_flags").delete().eq("status", "open").gte("work_date", pv.lo).lte("work_date", pv.hi);
@@ -170,10 +189,14 @@ export function RunratImport({ app, onImported }) {
       }
       // 5) จำลิงก์ + ปิดงาน
       await sb.from("tsm_sources").upsert(Object.entries(links).filter(([, v]) => v).map(([key, url]) => ({ key, url, updated_by: who, updated_at: now })));
-      await sb.from("import_batches").update({ status: "done" }).eq("id", batch.id);
-      setDone(`นำเข้าแล้ว ${thb(out.length)} แถว (${fmtDate(pv.lo)} – ${fmtDate(pv.hi)})${flags.filter((f) => f.status === "open").length ? ` · รอตรวจ ${flags.filter((f) => f.status === "open").length} รายการ` : ""}`);
+      setHistKey((k) => k + 1);
+      setDone(`นำเข้าแล้ว (${fmtDate(pv.lo)} – ${fmtDate(pv.hi)}): ใหม่ ${thb(st.inserted)} · แก้ ${thb(st.updated)} · ลบ ${thb(st.deleted)} · ไม่เปลี่ยน ${thb(st.unchanged)} แถว${flags.filter((f) => f.status === "open").length ? ` · รอตรวจ ${flags.filter((f) => f.status === "open").length} รายการ` : ""}`);
       setPv(null); onImported?.();
-    } catch (e) { setErr(`บันทึกไม่สำเร็จ: ${e.message || e}`); }
+    } catch (e) {
+      // ยังไม่ได้ยืนยัน = ข้อมูลจริงไม่เปลี่ยน · ลบรอบที่ค้างทิ้ง
+      if (pending) await sb.from("import_batches").delete().eq("id", pending);
+      setErr(`บันทึกไม่สำเร็จ: ${e.message || e}${pending ? " — ข้อมูลเดิมไม่ถูกแก้ไข" : ""}`);
+    }
     setBusy("");
   };
 
@@ -194,6 +217,7 @@ export function RunratImport({ app, onImported }) {
   const nSkip = pv ? pv.warns.filter((r) => choice[r.key] === "skip").length : 0;
 
   return (
+    <>
     <div className="card">
       <h4>ผลงาน Telesale จากชีต Runrat</h4>
       <label className="field"><span>ลิงก์ชีต Runrat (Google Sheet)</span><input value={links.runrat} disabled={!can} onChange={(e) => setLinks({ runrat: e.target.value })} placeholder="วางลิงก์ Google Sheet" /></label>
@@ -217,6 +241,7 @@ export function RunratImport({ app, onImported }) {
             <div className={"preview-stat " + (pv.errors.length ? "bad" : "")}><div className="preview-stat-v">{pv.errors.length}</div><div className="preview-stat-l">ผิดพลาด (ไม่นำเข้า)</div></div>
             <div className={"preview-stat " + (pv.warns.length ? "warn" : "")}><div className="preview-stat-v">{pv.warns.length}</div><div className="preview-stat-l">ผิดปกติ (เลือกได้)</div></div>
             <div className="preview-stat"><div className="preview-stat-v">{pv.changes.length}</div><div className="preview-stat-l">ถูกแก้ย้อนหลัง</div></div>
+            <div className={"preview-stat " + (pv.gone.length ? "bad" : "")}><div className="preview-stat-v">{pv.gone.length}</div><div className="preview-stat-l">หายไปจากชีต</div></div>
           </div>
 
           {pv.errors.length > 0 && <details className="rr-sec bad" open><summary><XCircle size={15} /> ผิดพลาด {pv.errors.length} แถว — ต้องแก้ในชีตก่อน แถวเหล่านี้จะไม่ถูกนำเข้า</summary>
@@ -229,6 +254,17 @@ export function RunratImport({ app, onImported }) {
               <tbody>{pv.warns.slice(0, 300).map((r) => <tr key={r.key}><td>{toCell(r.line)}</td><td>{fmtDate(r.work_date)}</td><td>{r.raw_name}</td><td>{r.open.map((x) => x.msg).join(" · ")}</td>
                 <td><select value={choice[r.key]} onChange={(e) => setChoice({ ...choice, [r.key]: e.target.value })}>{CHOICES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></td></tr>)}</tbody></table>
             {pv.warns.length > 300 && <p className="muted small">แสดง 300 แถวแรก — ใช้ปุ่มด้านบนเพื่อเลือกทั้งหมด</p>}
+          </details>}
+
+          {pv.gone.length > 0 && <details className={"rr-sec " + (pv.goneDays.some((g) => g.whole) ? "bad" : "warn")} open>
+            <summary><Trash2 size={15} /> หายไปจากชีต {thb(pv.gone.length)} แถว — TSM มีข้อมูล แต่ในชีต Runrat ไม่มีแล้ว</summary>
+            {pv.goneDays.some((g) => g.whole) && <p className="small"><b>มีวันที่หายไปทั้งวัน: {pv.goneDays.filter((g) => g.whole).map((g) => fmtDate(g.d)).join(", ")}</b> — อาจมีคนลบแถวในชีตโดยไม่ตั้งใจ ตรวจที่ ไฟล์ › ประวัติเวอร์ชัน ในชีตก่อน</p>}
+            <table className="rp-tbl"><tbody>{pv.goneDays.slice(0, 60).map((g) => <tr key={g.d}><td>{fmtDate(g.d)}</td><td>{g.whole ? "ทั้งวัน · " : ""}{g.rows.length} คน</td>
+              <td>{g.rows.slice(0, 12).map((o) => `${o.raw_name || o.emp_code} ${o.status_code || money(o.sales)}`).join(" · ")}{g.rows.length > 12 ? " …" : ""}</td></tr>)}</tbody></table>
+            <div className="inline-row" style={{ gap: 14, marginTop: 8, flexWrap: "wrap" }}>
+              <label className="inline-check"><input type="radio" checked={!dropMissing} onChange={() => setDropMissing(false)} /> เก็บไว้ใน TSM (ยังไม่ลบ)</label>
+              <label className="inline-check"><input type="radio" checked={dropMissing} onChange={() => setDropMissing(true)} /> ลบออกจาก TSM ให้ตรงกับชีต (ย้อนกลับได้)</label>
+            </div>
           </details>}
 
           {(pv.newEmp.length > 0 || pv.unknownCodes.length > 0 || pv.changes.length > 0 || pv.missing.length > 0 || pv.infos.length > 0 || pv.accepted > 0) && <details className="rr-sec info"><summary><Info size={15} /> แจ้งให้ทราบ</summary>
@@ -249,6 +285,41 @@ export function RunratImport({ app, onImported }) {
           </div>
         </div>
       )}
+    </div>
+    <ImportHistory app={app} refreshKey={histKey} onChanged={onImported} />
+    </>
+  );
+}
+
+// ประวัติการนำเข้า: ดูผลแต่ละรอบ และย้อนกลับรอบล่าสุดได้
+function ImportHistory({ app, refreshKey, onChanged }) {
+  const [list, setList] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => {
+    app.supabase.from("import_batches").select("id,date_from,date_to,status,stats,created_by_email,created_at,committed_at").eq("kind", "runrat").neq("status", "loading")
+      .order("created_at", { ascending: false }).limit(8).then(({ data }) => setList(data || []));
+  }, [app.supabase]);
+  useEffect(load, [load, refreshKey]);
+  if (!list?.length) return null;
+  const latest = list.find((b) => b.status === "done");
+  const undo = async (b) => {
+    if (!window.confirm(`ย้อนกลับการนำเข้ารอบ ${fmtDate(b.date_from)} – ${fmtDate(b.date_to)}?\nข้อมูลจะกลับไปเป็นเหมือนก่อนนำเข้ารอบนี้`)) return;
+    setBusy(true);
+    const { error } = await app.supabase.rpc("runrat_rollback", { p_batch: b.id });
+    setBusy(false);
+    if (error) app.fail("ย้อนกลับไม่สำเร็จ", error); else { load(); onChanged?.(); }
+  };
+  const when = (t) => new Date(t).toLocaleString("th-TH", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return (
+    <div className="card" style={{ marginTop: 14 }}>
+      <h4>ประวัติการนำเข้า</h4>
+      <table className="rp-tbl"><thead><tr><th>เวลา</th><th>ช่วงข้อมูล</th><th>ผล</th><th>โดย</th><th></th></tr></thead>
+        <tbody>{list.map((b) => <tr key={b.id} className={b.status === "rolled_back" ? "muted" : ""}>
+          <td>{when(b.committed_at || b.created_at)}</td><td>{fmtDate(b.date_from)} – {fmtDate(b.date_to)}</td>
+          <td>{b.status === "rolled_back" ? "ย้อนกลับแล้ว" : b.stats ? `ใหม่ ${thb(b.stats.inserted)} · แก้ ${thb(b.stats.updated)} · ลบ ${thb(b.stats.deleted)}` : "ระบบเดิม (ย้อนกลับไม่ได้)"}</td>
+          <td className="small">{b.created_by_email || ""}</td>
+          <td>{b === latest && b.stats && app.perms.manageSales && <button className="btn-ghost" disabled={busy} onClick={() => undo(b)}><Undo2 size={14} /> ย้อนกลับ</button>}</td>
+        </tr>)}</tbody></table>
     </div>
   );
 }

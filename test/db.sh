@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# ทดสอบฐานข้อมูล: ติดตั้ง schema ใหม่ทั้งหมด + ทดสอบ migration บนฐานที่มีข้อมูลแบบระบบจริง
+# ใช้ตัวแปร PSQL ได้ (ค่าเริ่มต้น: psql ของ postgres ในเครื่อง)
+set -euo pipefail
+cd "$(dirname "$0")"
+PSQL=${PSQL:-"sudo -u postgres psql"}
+P="$PSQL -q -v ON_ERROR_STOP=1"
+$P -c "drop database if exists tsm_test" -c "create database tsm_test" >/dev/null 2>&1
+DB="$P -d tsm_test"
+$DB -f auth_stub.sql >/dev/null 2>&1
+# ฐานที่ติดตั้งจากเวอร์ชันก่อน migration (ตัดส่วน migrations ท้ายไฟล์ออก) แล้วค่อยรัน migration
+sed '/^-- ===== migrations/,$d' ../supabase/schema.sql > /tmp/schema_base.sql
+$DB -f /tmp/schema_base.sql >/dev/null 2>&1
+out=$($DB -f tsm_core.sql 2>&1) || { echo "$out" | grep -E "FAIL|ERROR"; exit 1; }
+echo "$out" | grep -E "OK"
+# ติดตั้งใหม่ทั้งไฟล์ (รวม migration) ต้องผ่าน และรันซ้ำได้
+$P -c "drop database tsm_test" -c "create database tsm_test" >/dev/null 2>&1
+$DB -f auth_stub.sql >/dev/null 2>&1
+$DB -f ../supabase/schema.sql >/dev/null 2>&1 && $DB -f ../supabase/schema.sql >/dev/null 2>&1 && echo "OK fresh install + rerun"

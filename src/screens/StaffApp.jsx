@@ -97,79 +97,6 @@ function rangeOf(kind) {
 }
 
 /* ---------------- my pages ---------------- */
-function MyPages({ supabase, openDay }) {
-  const [mode, setMode] = useState("7");
-  const [start, setStart] = useState(todayIso());
-  const span = mode === "day" ? 1 : Number(mode);
-  const end = addDays(start, span - 1);
-  const [rows, setRows] = useState(null);
-  const [ros, setRos] = useState({});
-  useEffect(() => {
-    setRows(null);
-    supabase.rpc("my_assignments", { p_from: start, p_to: end }).then(({ data }) => setRows(data || []));
-    supabase.rpc("my_roster", { p_from: start, p_to: end }).then(({ data }) => setRos(Object.fromEntries((data || []).map((r) => [r.work_date, r]))));
-  }, [start, end]);
-  const t = todayIso();
-  const days = []; for (let x = start; x <= end; x = addDays(x, 1)) days.push(x);
-  const grid = useMemo(() => {
-    const m = new Map();
-    (rows || []).forEach((r) => { if (!m.has(r.page_name)) m.set(r.page_name, {}); m.get(r.page_name)[r.work_date] = r.shift_code || "✓"; });
-    return [...m.entries()].map(([name, by]) => ({ name, by, cnt: Object.keys(by).length })).sort((a, b) => b.cnt - a.cnt || a.name.localeCompare(b.name, "th"));
-  }, [rows]);
-  const perDay = Object.fromEntries(days.map((d) => [d, grid.filter((g) => g.by[d]).length]));
-  return (
-    <>
-      <div className="staff-bar">
-        <Seg value={mode} onChange={setMode} options={[{ value: "day", label: "รายวัน" }, { value: "7", label: "ตาราง 7 วัน" }, { value: "14", label: "ตาราง 14 วัน" }]} />
-        <button className="icon-btn" aria-label="ช่วงก่อน" onClick={() => setStart(addDays(start, -span))}><ChevronLeft size={16} /></button>
-        <b>{span === 1 ? fmtDateDow(start) : `${fmtShort(start)} – ${fmtDate(end)}`}</b>
-        <button className="icon-btn" aria-label="ช่วงถัดไป" onClick={() => setStart(addDays(start, span))}><ChevronRight size={16} /></button>
-        {start !== t && <button className="sidebar-link-btn" onClick={() => setStart(t)}>วันนี้</button>}
-      </div>
-      {!rows ? <div className="card muted">กำลังโหลด…</div> : span === 1 ? (
-        <div className="card">
-          <h4>เพจที่ฉันดูแล ({grid.length})</h4>
-          {!grid.length ? <p className="muted">ยังไม่มีการจัดเพจให้ในวันนี้</p> : (
-            <ol className="staff-pages">{grid.map((g) => <li key={g.name}><span>{g.name}</span>{g.by[start] !== "✓" && <span className="pill">{g.by[start]}</span>}</li>)}</ol>
-          )}
-          <div className="req-actions" style={{ marginTop: 10 }}>
-            {grid.length > 0 && <CopyPages names={grid.map((g) => g.name)} day={start} />}
-            <button className="sidebar-link-btn" onClick={() => openDay(start)}>{start >= todayIso() ? "ดูกะและเพจของวันนี้ →" : "ดูผลงานของวันนั้น →"}</button>
-          </div>
-        </div>
-      ) : !grid.length ? <div className="card muted">ยังไม่มีการจัดเพจให้ในช่วงนี้</div> : (
-        <div className="card no-pad">
-          <div className="sx-pg-wrap">
-            <table className="sx-pg">
-              <thead><tr><th className="sx-pg-name">เพจ ({grid.length})</th>{days.map((d) => {
-                const r = ros[d];
-                return (
-                  <th key={d} className={(d === t ? "today" : "") + (r?.leave_code ? " off" : "")}>
-                    <button onClick={() => openDay(d)} aria-label={`ผลงาน ${d}`}><i>{TH_DOW[dowOf(d)]}</i><b>{Number(d.slice(8))}</b><span>{r?.leave_code ? "ลา" : r?.shift_code || "–"}</span></button>
-                    {perDay[d] > 0 && <CopyPages icon names={grid.filter((g) => g.by[d]).map((g) => g.name)} day={d} />}
-                  </th>
-                );
-              })}<th className="num">วัน</th></tr></thead>
-              <tbody>{grid.map((g) => (
-                <tr key={g.name}><td className="sx-pg-name">{g.name}</td>
-                  {days.map((d) => <td key={d} className={(d === t ? "today" : "") + (ros[d]?.leave_code ? " off" : "")}>{g.by[d] && <span className="sx-pg-on">{g.by[d] === "✓" ? "●" : g.by[d]}</span>}</td>)}
-                  <td className="num">{g.cnt}</td></tr>
-              ))}</tbody>
-              <tfoot><tr><td className="sx-pg-name">รวมเพจต่อวัน</td>{days.map((d) => <td key={d} className={d === t ? "today" : ""}>{perDay[d] || ""}</td>)}<td /></tr></tfoot>
-            </table>
-          </div>
-          <p className="muted small" style={{ padding: "8px 14px" }}>● = ได้รับมอบหมาย · คลิกหัววันที่เพื่อดูผลงานของวันนั้น · กดไอคอน <Copy size={11} /> ใต้วันที่เพื่อคัดลอกรายชื่อเพจของวันนั้น</p>
-        </div>
-      )}
-    </>
-  );
-}
-
-/* ---------------- requests ---------------- */
-const STATUS = { pending: ["รออนุมัติ", "#B2730D"], approved: ["อนุมัติแล้ว", "#2F6F5E"], rejected: ["ไม่อนุมัติ", "#C1443B"], cancelled: ["ยกเลิกแล้ว", "#667085"] };
-const PSTAT = { pending: ["รอเพื่อนตอบ", "#B2730D"], accepted: ["เพื่อนตกลงแล้ว", "#2F6F5E"], declined: ["เพื่อนปฏิเสธ", "#C1443B"] };
-const who = (p) => (p.leave_code ? (p.leave_name || p.leave_code) : p.shift_code ? `${p.shift_code} ${(p.start_time || "").slice(0, 5)}–${(p.end_time || "").slice(0, 5)}${p.work_mode === "WFH" ? " WFH" : ""}` : "หยุด");
-const works = (p) => !!p?.shift_code && !p?.leave_code;
 function DayPeople({ title, people, pick, onPick, candidates }) {
   if (!people) return <p className="muted small">กำลังโหลด…</p>;
   const groups = {};
@@ -510,7 +437,6 @@ export default function StaffApp({ supabase, onLogout }) {
               {tab === "news" && <NewsList news={news} onRead={readNews} />}
               {tab === "perf" && <MyPerformance supabase={supabase} />}
               {tab === "roster" && <TsmRoster supabase={supabase} openDay={setDay} />}
-              {tab === "pages" && <MyPages supabase={supabase} openDay={setDay} />}
               {tab === "req" && <MyRequests supabase={supabase} incoming={incoming} reloadIncoming={loadIncoming} />}
               {tab === "kb" && <Knowledge supabase={supabase} info={info} />}
               {tab === "acc" && <Profile supabase={supabase} info={info} />}
