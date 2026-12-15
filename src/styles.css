@@ -1280,3 +1280,6 @@ input.changed { border-color:#C98A3A !important; background:#FFFBF2; }
 .deep-dotrow u { position:absolute; top:2px; bottom:2px; width:3px; background:#0E2A2C; }
 .deep-axis { display:flex; justify-content:space-between; font-size:11px; color:#475467; padding-left:72px; }
 .nav-group { font-size:11px; color:#94A3B8; padding:12px 12px 4px; letter-spacing:.02em; }
+
+.app-version { font-size:11px; color:#94A3B8; padding:8px 12px 0; }
+.app-version.login { color:#667085; text-align:center; padding-top:12px; }

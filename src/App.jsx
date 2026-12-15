@@ -10,6 +10,7 @@ import { PERMISSION_FIELDS, noPerms, errText } from "./lib/helpers";
 import { fetchAll } from "./lib/db";
 import StaffApp, { staffLogin } from "./screens/StaffApp";
 import ErrorBoundary from "./components/ErrorBoundary";
+import { VERSION_TEXT } from "./version";
 // แต่ละหน้าโหลดเมื่อเปิดใช้ (แอปเปิดเร็วขึ้น โดยเฉพาะบนมือถือ)
 const Dashboard = lazy(() => import("./screens/TsmDashboard"));
 const Targets = lazy(() => import("./screens/Targets"));
@@ -70,6 +71,7 @@ function LoginScreen({ onLogin, onForgotPassword }) {
         <button className="btn-primary login-btn" type="submit" disabled={busy || !email.trim() || !password}>{busy ? "กำลังเข้าสู่ระบบ…" : "เข้าสู่ระบบ"}</button>
         <button type="button" className="login-forgot" onClick={forgot} disabled={busy}>ลืมรหัสผ่าน?</button>
         <p className="muted small login-note">บัญชีใหม่สร้างโดยผู้ดูแลระบบเท่านั้น</p>
+        <div className="app-version login">{VERSION_TEXT}</div>
       </form>
     </div>
   );
@@ -92,6 +94,7 @@ function ResetPasswordScreen({ onSetPassword }) {
         <div className="field"><span>ยืนยันรหัสผ่านใหม่</span><input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} /></div>
         {err && <div className="banner-error">{err}</div>}
         <button className="btn-primary login-btn" type="submit" disabled={busy}>{busy ? "กำลังบันทึก…" : "ตั้งรหัสผ่านใหม่"}</button>
+        <div className="app-version login">{VERSION_TEXT}</div>
       </form>
     </div>
   );
@@ -318,6 +321,7 @@ export default function App() {
             <button className="sidebar-link-btn" onClick={() => setPwModal(true)}><KeyRound size={13} /> <span>เปลี่ยนรหัสผ่าน</span></button>
             <button className="sidebar-link-btn" onClick={() => window.confirm("ออกจากระบบ?") && logout()}><LogOut size={13} /> <span>ออกจากระบบ</span></button>
           </div>
+          <div className="app-version">{VERSION_TEXT}</div>
         </div>
       </aside>
       <AdminWatermark who={profile.display_name && profile.display_name !== profile.email ? `${profile.display_name} · ${profile.email}` : profile.email} />

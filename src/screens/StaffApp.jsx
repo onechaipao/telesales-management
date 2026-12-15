@@ -1,3 +1,4 @@
+import { VERSION_TEXT } from "../version";
 import TsmLogo from "../components/TsmLogo";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { Settings, Copy, Check, LogOut, TrendingUp, CalendarDays, LayoutGrid, Inbox, KeyRound, ChevronLeft, ChevronRight, ShieldAlert, Send, X, Megaphone, Pin, AlertTriangle, Home as HomeIcon, Menu, BookOpen } from "lucide-react";
@@ -415,6 +416,7 @@ export default function StaffApp({ supabase, onLogout }) {
           <button key={key} className={"staff-tab" + (tab === key ? " on" : "")} onClick={() => setTab(key)}><I size={17} /><span>{label}</span>{badge[key] > 0 && <b className="nav-badge">{badge[key]}</b>}</button>
         ))}</nav>}
         <button className="sx-logout" onClick={onLogout}><LogOut size={16} /> ออกจากระบบ</button>
+        <div className="app-version">{VERSION_TEXT}</div>
       </aside>
       {menu && <div className="sx-scrim" onClick={() => setMenu(false)} />}
       <div className={"sx-body staff-main" + (shield || veil ? " shielded" : "")}>
