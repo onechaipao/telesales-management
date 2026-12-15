@@ -34,8 +34,10 @@ export default function SheetCompare({ app, onClose }) {
       const head = aoa[0].map((h) => String(h).trim());
       const iName = head.indexOf("TLS Name"), iMonth = head.findIndex((h) => h.startsWith("เดือนที่เลือก"));
       if (iName < 0) throw new Error("ลิงก์นี้ไม่ใช่แท็บ Trainer Analysis");
-      const mm = String(aoa[1]?.[iMonth] || "").trim().match(/^([A-Za-z]{3})[a-z]*\s+(\d{4})$/);
-      if (!mm) throw new Error("อ่านเดือนที่เลือกในชีตไม่ได้");
+      // ช่อง "เดือนที่เลือก" อาจย้ายแถวได้ (เคยอยู่แถว 2 ตอนนี้อยู่แถว 5) จึงหาค่าแรกในคอลัมน์นั้นที่เป็น "Dec 2026"
+      const MONTH_RE = /^([A-Za-z]{3})[a-z]*\s+(\d{4})$/;
+      const mm = iMonth < 0 ? null : aoa.slice(1).map((row) => String(row[iMonth] ?? "").trim().match(MONTH_RE)).find(Boolean);
+      if (!mm) throw new Error(iMonth < 0 ? "ไม่พบคอลัมน์ \"เดือนที่เลือก (จาก Dashboard)\" ในแท็บนี้" : "อ่านเดือนที่เลือกในชีตไม่ได้ — ช่อง \"เดือนที่เลือก\" ว่างหรือไม่ใช่รูปแบบ เช่น Dec 2026");
       const month = `${mm[2]}-${String(MON[mm[1].toLowerCase()]).padStart(2, "0")}`;
       const to = new Date(Date.UTC(+mm[2], MON[mm[1].toLowerCase()], 0)).toISOString().slice(0, 10);
       const { data } = await fetchAll(() => app.supabase.from("tls_daily").select("work_date,employee_id,sales,orders,answered,leads_called,talk_hours").gte("work_date", month + "-01").lte("work_date", to).order("id"));
