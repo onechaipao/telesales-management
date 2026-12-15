@@ -90,3 +90,15 @@ begin
   if exists (select 1 from public.tls_staging where batch_id = '00000000-0000-0000-0000-0000000000f1') then raise exception 'FAIL staging kept'; end if;
   raise notice 'OK stale batch marked failed, history kept';
 end $$;
+
+-- 20261217: คาดการณ์สิ้นเดือน เมื่อยังไม่ลงตารางวันหยุดวันที่เหลือ
+reset role;
+\i ../supabase/migrations/20261217_projection.sql
+set role authenticated;
+do $$ declare r record;
+begin
+  -- CTLS_0001: ข้อมูล 1–11 ธ.ค. ทำงานทุกวัน วันละ 1000 · ยังไม่มีตารางวันที่ 12–31 (20 วัน) → คาดการณ์ 11000 + 1000 × 20
+  select * into r from public.tsm_targets('2026-12-01') where emp_code = 'CTLS_0001';
+  if r.work_days_left <> 20 or r.projected_sales <> 31000 then raise exception 'FAIL projection %', row_to_json(r); end if;
+  raise notice 'OK projection without roster: left % projected %', r.work_days_left, r.projected_sales;
+end $$;

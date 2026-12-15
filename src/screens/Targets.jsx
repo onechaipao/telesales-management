@@ -111,7 +111,7 @@ export default function Targets({ app }) {
           <Kpi label="เป้าทั้งเดือน" value={money(S.target)} sub={`ตั้งเป้าแล้ว ${S.withTarget} จาก ${S.people} คน`} />
           <Kpi label={`เทียบเป้าถึง ${to}`} value={pct(S.pctToDate)} sub={`ยอด ${money(S.sales)} จากเป้า ${money(S.toDate)} · ${S.gap >= 0 ? "เกิน" : "ขาด"} ${money(Math.abs(S.gap))}`} tone={S.pctToDate != null && S.pctToDate < 1 ? "amber" : "jade"} />
           <Kpi label="ทำได้ของเป้าทั้งเดือน" value={pct(S.pctMonth)} sub={`ผ่านไปแล้ว ${view[0]?.days_elapsed || 0} จาก ${view[0]?.days_in_month || 0} วัน`} />
-          <Kpi label="คาดการณ์สิ้นเดือน" value={pct(S.pctProjected)} sub={`${money(S.projected)} · ยอดเฉลี่ยต่อวันทำงาน × วันทำงานที่เหลือ`} />
+          <Kpi label="คาดการณ์สิ้นเดือน" value={pct(S.pctProjected)} sub={`${money(S.projected)} · ยอดเฉลี่ยต่อวันทำงาน × วันทำงานที่เหลือ (วันที่ยังไม่ลงตารางวันหยุด คิดตามสัดส่วนวันทำงานจริงของเดือนนี้)`} />
         </div>
 
         <div className="card">
