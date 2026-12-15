@@ -5,7 +5,7 @@
 //   Avg:Talk Time /Min   = เวลาคุยเฉลี่ยต่อสายที่ลูกค้ารับ แบบ นาที.วินาที (1.29 = 1 นาที 29 วินาที)
 //   Total called = จำนวนลีดที่โทร · Answer Call = จำนวนครั้งที่ลูกค้ารับ (ลีดเดียวรับได้หลายครั้ง)
 
-export const LEVEL = { error: "error", warn: "warn", info: "info" };
+export const LEVEL = { error: "error", dup: "dup", warn: "warn", info: "info" };
 
 const norm = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9ก-๙]/g, "");
 const COLS = [
@@ -121,13 +121,17 @@ export const DEFAULT_LIMITS = { avgGapSec: 60, maxAvgSec: 600, spikeX: 3, basket
 export function validateRunrat(rows, { today, limits = DEFAULT_LIMITS } = {}) {
   const L = { ...DEFAULT_LIMITS, ...limits };
   const warn = (r, kind, msg, cols) => r.issues.push({ level: LEVEL.warn, kind, msg, cols });
-  const seen = new Map();
+  // แถวซ้ำ (วันเดียวกัน คนเดียวกัน): ระงับทุกแถวในกลุ่ม แล้วให้ผู้นำเข้าเลือกเองว่าแถวไหนถูก (ไม่เดาว่าแถวแรกถูก)
+  const groups = new Map();
   rows.forEach((r) => {
     if (!r.work_date || !r.emp_code) return;
     if (today && r.work_date > today) r.issues.push({ level: LEVEL.error, kind: "future", msg: `วันที่ ${r.work_date} เป็นวันในอนาคต`, cols: ["date"] });
     const k = r.work_date + "|" + r.emp_code;
-    if (seen.has(k)) r.issues.push({ level: LEVEL.error, kind: "dup", msg: `ซ้ำกับแถว ${seen.get(k).line} (วันเดียวกัน คนเดียวกัน)`, cols: ["date", "name"] });
-    else seen.set(k, r);
+    groups.set(k, [...(groups.get(k) || []), r]);
+  });
+  groups.forEach((g, k) => {
+    if (g.length < 2) return;
+    g.forEach((r) => { r.dupKey = k; r.issues.push({ level: LEVEL.dup, kind: "dup", msg: `ซ้ำกับแถว ${g.filter((x) => x !== r).map((x) => x.line).join(", ")} (วันเดียวกัน คนเดียวกัน)`, cols: ["date", "name"] }); });
   });
   // ค่ากลางยอดต่อวันของแต่ละคน (ใช้จับตัวเลขพิมพ์ผิดหลัก)
   const byEmp = new Map();
@@ -135,7 +139,7 @@ export function validateRunrat(rows, { today, limits = DEFAULT_LIMITS } = {}) {
   const med = new Map([...byEmp].map(([k, a]) => [k, a.length >= 5 ? median(a.map((x) => x.sales)) : 0]));
   const prevOf = new Map();
   [...rows].filter((r) => r.work_date && r.emp_code).sort((a, b) => (a.work_date < b.work_date ? -1 : 1)).forEach((r) => {
-    if (r.issues.some((x) => x.level === LEVEL.error)) return;
+    if (r.issues.some((x) => x.level === LEVEL.error || x.level === LEVEL.dup)) return;
     const worked = r.sales != null || r.answered != null;
     if (worked) {
       const H = r.answered || 0;
@@ -176,8 +180,8 @@ export function issueSheetRows(items, col) {
   const out = [["แถว", "วันที่", "ชื่อ", "ระดับ", "ช่องที่ต้องดู", "เหตุผล", "รหัสสี"]];
   [...items].sort((a, b) => a[0].line - b[0].line).forEach(([r, iss]) => {
     const code = new Map();
-    iss.forEach((x) => (x.cols || []).map(letter).filter(Boolean).forEach((c) => { if (x.level === "error" || !code.has(c)) code.set(c, x.level === "error" ? "E" : "W"); }));
-    out.push([r.line, r.work_date || rawDate(r.raw_date), r.raw_name, iss.some((x) => x.level === "error") ? "ผิดพลาด" : "ผิดปกติ",
+    iss.forEach((x) => (x.cols || []).map(letter).filter(Boolean).forEach((c) => { if (x.level === "error" || x.level === "dup" || !code.has(c)) code.set(c, x.level === "warn" ? "W" : "E"); }));
+    out.push([r.line, r.work_date || rawDate(r.raw_date), r.raw_name, iss.some((x) => x.level === "error") || iss.some((x) => x.level === "dup") ? "ผิดพลาด" : "ผิดปกติ",
       [...code.keys()].sort().join(", "), iss.map((x) => x.msg).join(" · "), [...code].map(([c, l]) => c + "=" + l).join(",")]);
   });
   return out;

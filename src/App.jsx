@@ -2,7 +2,7 @@ import TsmLogo from "./components/TsmLogo";
 import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
 import {
   LayoutDashboard, Users, CalendarDays, LayoutGrid, Upload, Store, Settings2, UserCog,
-  LogOut, KeyRound, Eye, EyeOff, Save, AlertCircle, GitCompareArrows, Scale, TrendingUp, Microscope, Inbox, Megaphone, Coins,
+  LogOut, KeyRound, Eye, EyeOff, Save, AlertCircle, GitCompareArrows, Scale, TrendingUp, Microscope, Inbox, Megaphone, Coins, BookOpen, ShieldCheck,
 } from "lucide-react";
 import { supabase, isSupabaseConfigured } from "./supabaseClient";
 import { Modal, Field, NavItem } from "./ui";
@@ -21,6 +21,8 @@ const MasterData = lazy(() => import("./screens/MasterData"));
 const StaffRequests = lazy(() => import("./screens/StaffRequests"));
 const News = lazy(() => import("./screens/News"));
 const Commission = lazy(() => import("./screens/Commission"));
+const Deep = lazy(() => import("./screens/TsmDeep"));
+const QaScores = lazy(() => import("./screens/QaScores"));
 
 const APP_TITLE = "TSM · Telesales Management";
 const APP_SUB = "ระบบบริหารทีม Telesale";
@@ -268,17 +270,29 @@ export default function App() {
 
   const app = { supabase, perms, profile, m: master, reload, flash, fail, setTab };
   const canEditAny = PERMISSION_FIELDS.some((p) => p.key !== "manageUsers" && perms[p.key]);
+  // เมนูจัดกลุ่มตามงาน (ตาม UX/UI ที่ออกแบบ): ภาพรวม · งานประจำวัน · ยอดและค่าตอบแทน · สื่อสารกับทีม · จัดการ
   const NAV = [
-    { key: "dashboard", icon: LayoutDashboard, label: "ภาพรวมผลงาน" },
-    { key: "roster", icon: CalendarDays, label: "ตารางวันหยุด" },
-    // TSM: จัดลีด เก็บไว้ก่อน (ร่างอยู่ใน branch leads-draft) รอวางแผนร่วมกัน
-    // TSM: รายงานเพจของ Salechat (กระทบยอด / วิเคราะห์ / เชิงลึก) ซ่อนไว้ ใช้ภาพรวมผลงานแทน
-    { key: "requests", icon: Inbox, label: "คำขอพนักงาน", badge: pendingReq },
-    { key: "news", icon: Megaphone, label: "ข่าวสาร / คลังความรู้" },
-    ...(perms.manageCommission ? [{ key: "targets", icon: TrendingUp, label: "เป้าหมาย" }, { key: "commission", icon: Coins, label: "ค่าคอม" }] : []),
-    { key: "imports", icon: Upload, label: "นำเข้าข้อมูล" },
-    { key: "employees", icon: Users, label: "พนักงาน" },
-    { key: "master", icon: Settings2, label: "ตั้งค่า ลา / ทีม" },
+    ["ภาพรวม", [
+      { key: "dashboard", icon: LayoutDashboard, label: "ภาพรวมผลงาน" },
+      { key: "deep", icon: Microscope, label: "วิเคราะห์เชิงลึก" },
+      { key: "qa", icon: ShieldCheck, label: "คะแนน QA" },
+    ]],
+    ["งานประจำวัน", [
+      { key: "imports", icon: Upload, label: "นำเข้าข้อมูล" },
+      { key: "roster", icon: CalendarDays, label: "ตารางวันหยุด" },
+      // TSM: จัดลีด เก็บไว้ก่อน (ร่างอยู่ใน branch leads-draft) รอวางแผนร่วมกัน
+      { key: "requests", icon: Inbox, label: "คำขอพนักงาน", badge: pendingReq },
+    ]],
+    ...(perms.manageCommission ? [["ยอดและค่าตอบแทน", [{ key: "targets", icon: TrendingUp, label: "เป้าหมาย" }, { key: "commission", icon: Coins, label: "ค่าคอม" }]]] : []),
+    ["สื่อสารกับทีม", [
+      { key: "news", icon: Megaphone, label: "ประกาศข่าวสาร" },
+      { key: "kb", icon: BookOpen, label: "คลังความรู้" },
+    ]],
+    ["จัดการ", [
+      { key: "employees", icon: Users, label: "พนักงาน" },
+      { key: "master", icon: Settings2, label: "ตั้งค่า ลา / ทีม" },
+      ...(perms.manageUsers ? [{ key: "admin", icon: UserCog, label: "ผู้ดูแลระบบ" }] : []),
+    ]],
   ];
 
   return (
@@ -289,8 +303,8 @@ export default function App() {
           <div><div className="brand-title">{APP_TITLE}</div><div className="brand-sub">{APP_SUB}</div></div>
         </div>
         <nav>
-          {NAV.map((n) => <NavItem key={n.key} icon={n.icon} label={n.label} badge={n.badge} active={tab === n.key} onClick={() => setTab(n.key)} />)}
-          {perms.manageUsers && <NavItem icon={UserCog} label="ผู้ดูแลระบบ" active={tab === "admin"} onClick={() => setTab("admin")} />}
+          {NAV.map(([g, items]) => <div key={g} role="group" aria-label={g}><div className="nav-group">{g}</div>
+            {items.map((n) => <NavItem key={n.key} icon={n.icon} label={n.label} badge={n.badge} active={tab === n.key} onClick={() => setTab(n.key)} />)}</div>)}
         </nav>
         <div className="sidebar-user">
           <div className="sidebar-user-row">
@@ -315,7 +329,10 @@ export default function App() {
         {tab === "dashboard" && <Dashboard app={app} />}
         {tab === "roster" && <Roster app={app} />}
         {tab === "requests" && <StaffRequests app={app} onChanged={loadPending} />}
-        {tab === "news" && <News app={app} />}
+        {tab === "deep" && <Deep app={app} />}
+        {tab === "qa" && <QaScores app={app} />}
+        {tab === "news" && <News app={app} view="news" />}
+        {tab === "kb" && <News app={app} view="kb" />}
         {tab === "commission" && perms.manageCommission && <Commission app={app} />}
         {tab === "targets" && perms.manageCommission && <Targets app={app} />}
         {tab === "imports" && <Imports app={app} />}

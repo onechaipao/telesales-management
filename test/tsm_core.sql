@@ -71,3 +71,22 @@ begin
   if r.sales <> 11000 or r.data_to <> '2026-12-11' then raise exception 'FAIL commission %', row_to_json(r); end if;
   raise notice 'OK commission from Runrat %', r.sales;
 end $$;
+
+-- 20261216: รอบนำเข้าที่ค้าง ติดสถานะ failed (ไม่ลบประวัติ) และล้างแถวพัก
+reset role;
+\i ../supabase/migrations/20261216_import_failed.sql
+\i ../supabase/migrations/20261216_import_failed.sql
+insert into public.import_batches (id, kind, file_name, status, created_at) values
+  ('00000000-0000-0000-0000-0000000000f1', 'runrat', 'stuck', 'loading', now() - interval '2 hours'),
+  ('00000000-0000-0000-0000-0000000000f2', 'runrat', 'fresh', 'loading', now());
+insert into public.tls_staging (batch_id, action, work_date, emp_code) values ('00000000-0000-0000-0000-0000000000f1', 'upsert', '2026-12-01', 'CTLS_0001');
+set role authenticated;
+do $$ declare n int;
+begin
+  n := public.runrat_mark_failed(null, null);
+  if n <> 1 then raise exception 'FAIL mark stale %', n; end if;
+  if (select status from public.import_batches where id = '00000000-0000-0000-0000-0000000000f1') <> 'failed' then raise exception 'FAIL status'; end if;
+  if (select status from public.import_batches where id = '00000000-0000-0000-0000-0000000000f2') <> 'loading' then raise exception 'FAIL fresh touched'; end if;
+  if exists (select 1 from public.tls_staging where batch_id = '00000000-0000-0000-0000-0000000000f1') then raise exception 'FAIL staging kept'; end if;
+  raise notice 'OK stale batch marked failed, history kept';
+end $$;

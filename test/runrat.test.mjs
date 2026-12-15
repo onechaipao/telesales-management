@@ -23,7 +23,8 @@ const synth = `Date,TLS Name,TEAM,Gross Sales,Order,Basket,Total Call1CALL,Answe
 9/12/2099,ATLS_0001 พี่เอื้อง,A,100,1,100,,10,0.20,10%,10,10,5,1.20`;
 const p = parseRunrat(aoaOf(synth)); validateRunrat(p.rows, { today: "2026-12-08" });
 const lv = (line, level) => p.rows.find((r) => r.line === line).issues.filter((x) => x.level === level).map((x) => x.kind);
-ok(lv(3, "error").includes("dup"), "จับแถวซ้ำ");
+ok(lv(3, "dup").includes("dup") && lv(2, "dup").includes("dup"), "แถวซ้ำ: ระงับทั้งคู่ (แถวแรกและแถวที่ซ้ำ)");
+ok(p.rows.find((r) => r.line === 2).dupKey === p.rows.find((r) => r.line === 3).dupKey, "แถวซ้ำอยู่กลุ่มเดียวกัน");
 ok(p.rows.find((r) => r.line === 4).status_code === "VAC", "รหัสลาในช่องยอดขาย");
 ok(lv(5, "warn").includes("talk_vs_avg"), "เวลาคุยไม่ตรงกับเวลาเฉลี่ย (แบบแถวของนุ้ย)");
 ok(lv(6, "warn").includes("field") && lv(6, "warn").includes("contact_gt_called"), "นาทีเกิน 59 และ ลีดติดต่อได้ > ลีดที่โทร (เตือน แต่ยังนำเข้ายอดได้)");

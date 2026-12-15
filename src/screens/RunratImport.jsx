@@ -38,6 +38,7 @@ export function RunratImport({ app, onImported }) {
   const [err, setErr] = useState("");
   const [pv, setPv] = useState(null);          // preview
   const [choice, setChoice] = useState({});    // key -> flag | ok | skip
+  const [dupPick, setDupPick] = useState({});  // กลุ่มแถวซ้ำ -> เลขแถวที่เลือกนำเข้า (ไม่เลือก = ระงับทั้งกลุ่ม)
   const [done, setDone] = useState("");
   const [dropMissing, setDropMissing] = useState(false);
   const [histKey, setHistKey] = useState(0);
@@ -73,13 +74,18 @@ export function RunratImport({ app, onImported }) {
     const okFlag = new Map((flags || []).filter((f) => f.status === "ok").map((f) => [keyOf(f.work_date, f.emp_code) + "|" + f.kind, f.row_sig]));
     const empBy = new Map(app.m.employees.map((e) => [e.emp_code, e]));
     const leaveCodes = new Set(app.m.leaves.map((l) => l.code));
-    const errors = [], warns = [], infos = [], changes = [], newEmp = new Map(), unknownCodes = new Map();
+    const errors = [], warns = [], infos = [], changes = [], newEmp = new Map(), unknownCodes = new Map(), dupMap = new Map();
     let accepted = 0;
+    // แถวซ้ำ: นับเฉพาะแถวที่ไม่ผิดพลาด · กลุ่มที่เหลือแถวเดียว (อีกแถวผิดพลาด) ไม่ถือว่าซ้ำ นำเข้าตามปกติ
+    rows.filter((r) => r.dupKey && !r.issues.some((x) => x.level === "error")).forEach((r) => dupMap.set(r.dupKey, [...(dupMap.get(r.dupKey) || []), r]));
+    dupMap.forEach((g, k) => { if (g.length < 2) { g.forEach((r) => { delete r.dupKey; r.issues = r.issues.filter((x) => x.level !== "dup"); }); dupMap.delete(k); } });
+    rows.filter((r) => r.dupKey && r.issues.some((x) => x.level === "error")).forEach((r) => { delete r.dupKey; });
     for (const r of rows) {
       r.key = r.emp_code && r.work_date ? keyOf(r.work_date, r.emp_code) : "line" + r.line;
       r.sig = sigOf(r);
       const e = r.issues.filter((x) => x.level === "error");
       if (e.length) { errors.push(r); continue; }
+      if (r.dupKey) continue;
       r.open = r.issues.filter((x) => x.level === "warn" && okFlag.get(r.key + "|" + x.kind) !== r.sig);
       if (r.issues.some((x) => x.level === "warn") && !r.open.length) accepted++;
       if (r.open.length) warns.push(r);
@@ -105,7 +111,9 @@ export function RunratImport({ app, onImported }) {
     const goneDays = [...new Set(gone.map((o) => o.work_date))].sort().map((d) => ({ d, whole: !sheetDates.has(d), rows: gone.filter((o) => o.work_date === d) }));
     setDropMissing(false);
     setChoice(Object.fromEntries(warns.map((r) => [r.key, "flag"])));
-    setPv({ span: { from, to }, gone, goneDays, col: parsed.col, rows, errors, warns, infos, changes, newEmp: [...newEmp.values()], unknownCodes: [...unknownCodes], missing, accepted, lo, hi, total: rows.length - errors.length });
+    setDupPick({});
+    const dups = [...dupMap].map(([k, g]) => ({ k, rows: g }));
+    setPv({ span: { from, to }, gone, goneDays, col: parsed.col, rows, errors, warns, infos, changes, newEmp: [...newEmp.values()], unknownCodes: [...unknownCodes], missing, accepted, lo, hi, dups, total: rows.length - errors.length - dups.reduce((n, d) => n + d.rows.length, 0) });
   };
 
   const pull = async () => {
@@ -145,7 +153,8 @@ export function RunratImport({ app, onImported }) {
       }
       const { data: emps } = await fetchAll(() => sb.from("employees").select("id,emp_code").order("emp_code"));
       const idOf = new Map((emps || []).map((e) => [e.emp_code, e.id]));
-      const keep = pv.rows.filter((r) => !pv.errors.includes(r) && choice[r.key] !== "skip");
+      const picked = new Set(pv.dups.map((d) => d.rows.find((r) => r.line === dupPick[d.k])).filter(Boolean));
+      const keep = pv.rows.filter((r) => !pv.errors.includes(r) && (!r.dupKey || picked.has(r)) && choice[r.key] !== "skip");
       const { data: batch, error: be } = await sb.from("import_batches").insert({ kind: "runrat", file_name: "Runrat", date_from: pv.lo, date_to: pv.hi, row_count: keep.length, created_by_email: who }).select().single();
       if (be) throw be;
       pending = batch.id;
@@ -194,7 +203,8 @@ export function RunratImport({ app, onImported }) {
       setPv(null); onImported?.();
     } catch (e) {
       // ยังไม่ได้ยืนยัน = ข้อมูลจริงไม่เปลี่ยน · ลบรอบที่ค้างทิ้ง
-      if (pending) await sb.from("import_batches").delete().eq("id", pending);
+      // เก็บประวัติไว้ทุกรอบ: รอบที่ไม่สำเร็จติดสถานะ failed แทนการลบ
+      if (pending) await sb.rpc("runrat_mark_failed", { p_batch: pending, p_note: String(e.message || e).slice(0, 300) });
       setErr(`บันทึกไม่สำเร็จ: ${e.message || e}${pending ? " — ข้อมูลเดิมไม่ถูกแก้ไข" : ""}`);
     }
     setBusy("");
@@ -205,6 +215,7 @@ export function RunratImport({ app, onImported }) {
   // ส่งออกแถวที่มีปัญหาเป็น Excel → นำเข้าเป็นแท็บใหม่ในไฟล์ Runrat แล้วกดเมนู TSM › ใส่เหตุผลลงแถว
   const exportIssues = () => {
     const list = [...pv.errors.map((r) => [r, r.issues.filter((x) => x.level === "error")]),
+      ...pv.dups.filter((d) => !dupPick[d.k]).flatMap((d) => d.rows.map((r) => [r, r.issues.filter((x) => x.level === "dup")])),
       ...pv.warns.filter((r) => choice[r.key] !== "ok").map((r) => [r, r.open])];
     const aoa = issueSheetRows(list, pv.col);
     const ws = XLSX.utils.aoa_to_sheet(aoa);
@@ -214,7 +225,7 @@ export function RunratImport({ app, onImported }) {
     XLSX.writeFile(wb, `TSM-ปัญหา-Runrat-${pv.lo || "all"}-${pv.hi || ""}.xlsx`);
   };
   const setAll = (v) => setChoice(Object.fromEntries(pv.warns.map((r) => [r.key, v])));
-  const nSkip = pv ? pv.warns.filter((r) => choice[r.key] === "skip").length : 0;
+  const nSkip = pv ? pv.warns.filter((r) => choice[r.key] === "skip").length - pv.dups.filter((d) => dupPick[d.k]).length : 0;
 
   return (
     <>
@@ -239,6 +250,7 @@ export function RunratImport({ app, onImported }) {
           <div className="preview-stats">
             <div className="preview-stat good"><div className="preview-stat-v">{thb(pv.total - nSkip)}</div><div className="preview-stat-l">แถวที่จะนำเข้า ({fmtDate(pv.lo)} – {fmtDate(pv.hi)})</div></div>
             <div className={"preview-stat " + (pv.errors.length ? "bad" : "")}><div className="preview-stat-v">{pv.errors.length}</div><div className="preview-stat-l">ผิดพลาด (ไม่นำเข้า)</div></div>
+            {pv.dups.length > 0 && <div className="preview-stat bad"><div className="preview-stat-v">{pv.dups.length - pv.dups.filter((d) => dupPick[d.k]).length}</div><div className="preview-stat-l">กลุ่มแถวซ้ำ รอเลือก</div></div>}
             <div className={"preview-stat " + (pv.warns.length ? "warn" : "")}><div className="preview-stat-v">{pv.warns.length}</div><div className="preview-stat-l">ผิดปกติ (เลือกได้)</div></div>
             <div className="preview-stat"><div className="preview-stat-v">{pv.changes.length}</div><div className="preview-stat-l">ถูกแก้ย้อนหลัง</div></div>
             <div className={"preview-stat " + (pv.gone.length ? "bad" : "")}><div className="preview-stat-v">{pv.gone.length}</div><div className="preview-stat-l">หายไปจากชีต</div></div>
@@ -246,6 +258,16 @@ export function RunratImport({ app, onImported }) {
 
           {pv.errors.length > 0 && <details className="rr-sec bad" open><summary><XCircle size={15} /> ผิดพลาด {pv.errors.length} แถว — ต้องแก้ในชีตก่อน แถวเหล่านี้จะไม่ถูกนำเข้า</summary>
             <table className="rp-tbl"><tbody>{pv.errors.slice(0, 200).map((r) => <tr key={r.line}><td>{toCell(r.line)}</td><td>{r.raw_date}</td><td>{r.raw_name}</td><td>{r.issues.filter((x) => x.level === "error").map((x) => x.msg).join(" · ")}</td></tr>)}</tbody></table>
+          </details>}
+
+          {pv.dups.length > 0 && <details className="rr-sec bad" open><summary><XCircle size={15} /> แถวซ้ำ {pv.dups.length} กลุ่ม — ระงับไว้ทั้งกลุ่ม เลือกแถวที่ถูกต้อง (ไม่เลือก = ไม่นำเข้า ข้อมูลเดิมใน TSM ไม่ถูกลบ)</summary>
+            <table className="rp-tbl"><thead><tr><th>วันที่</th><th>พนักงาน</th><th>ใช้แถวไหน</th></tr></thead>
+              <tbody>{pv.dups.slice(0, 200).map((d) => <tr key={d.k}><td>{fmtDate(d.rows[0].work_date)}</td><td>{d.rows[0].raw_name}</td><td>
+                <div className="inline-row" style={{ gap: 12, flexWrap: "wrap" }}>
+                  <label className="inline-check"><input type="radio" name={"dup" + d.k} checked={!dupPick[d.k]} onChange={() => setDupPick({ ...dupPick, [d.k]: undefined })} /> ยังไม่นำเข้า</label>
+                  {d.rows.map((r) => <label key={r.line} className="inline-check"><input type="radio" name={"dup" + d.k} checked={dupPick[d.k] === r.line} onChange={() => setDupPick({ ...dupPick, [d.k]: r.line })} />
+                    แถว {toCell(r.line)} · {r.status_code || money(r.sales)} · {thb(r.orders || 0)} ออเดอร์ · รับสาย {thb(r.answered || 0)}</label>)}
+                </div></td></tr>)}</tbody></table>
           </details>}
 
           {pv.warns.length > 0 && <details className="rr-sec warn" open><summary><AlertTriangle size={15} /> ผิดปกติ {pv.warns.length} แถว — เลือกว่าจะทำอย่างไรกับแต่ละแถว</summary>
@@ -280,7 +302,7 @@ export function RunratImport({ app, onImported }) {
 
           <div className="modal-foot" style={{ justifyContent: "flex-start" }}>
             <button className="btn-primary" disabled={!!busy} onClick={confirm}><Save size={15} /> นำเข้า {thb(pv.total - nSkip)} แถว</button>
-            {(pv.errors.length > 0 || pv.warns.length > 0) && <button className="btn-secondary" disabled={!!busy} onClick={exportIssues}><Download size={15} /> ส่งออกปัญหา (Excel)</button>}
+            {(pv.errors.length > 0 || pv.warns.length > 0 || pv.dups.length > 0) && <button className="btn-secondary" disabled={!!busy} onClick={exportIssues}><Download size={15} /> ส่งออกปัญหา (Excel)</button>}
             <button className="btn-ghost" disabled={!!busy} onClick={() => setPv(null)}>ยกเลิก ไปแก้ชีตก่อน</button>
           </div>
         </div>
@@ -298,6 +320,8 @@ function ImportHistory({ app, refreshKey, onChanged }) {
   const load = useCallback(() => {
     app.supabase.from("import_batches").select("id,date_from,date_to,status,stats,created_by_email,created_at,committed_at").eq("kind", "runrat").neq("status", "loading")
       .order("created_at", { ascending: false }).limit(8).then(({ data }) => setList(data || []));
+    // รอบที่ค้างเกิน 30 นาที (ปิดหน้าระหว่างส่งข้อมูล ฯลฯ) ไม่ได้เปลี่ยนข้อมูล · ติดสถานะ "ไม่สำเร็จ" ให้เอง
+    if (app.perms.manageSales) app.supabase.rpc("runrat_mark_failed", { p_batch: null, p_note: null }).then(({ data }) => { if (data > 0) load(); });
   }, [app.supabase]);
   useEffect(load, [load, refreshKey]);
   if (!list?.length) return null;
@@ -314,11 +338,11 @@ function ImportHistory({ app, refreshKey, onChanged }) {
     <div className="card" style={{ marginTop: 14 }}>
       <h4>ประวัติการนำเข้า</h4>
       <table className="rp-tbl"><thead><tr><th>เวลา</th><th>ช่วงข้อมูล</th><th>ผล</th><th>โดย</th><th></th></tr></thead>
-        <tbody>{list.map((b) => <tr key={b.id} className={b.status === "rolled_back" ? "muted" : ""}>
+        <tbody>{list.map((b) => <tr key={b.id} className={b.status !== "done" ? "muted" : ""}>
           <td>{when(b.committed_at || b.created_at)}</td><td>{fmtDate(b.date_from)} – {fmtDate(b.date_to)}</td>
-          <td>{b.status === "rolled_back" ? "ย้อนกลับแล้ว" : b.stats ? `ใหม่ ${thb(b.stats.inserted)} · แก้ ${thb(b.stats.updated)} · ลบ ${thb(b.stats.deleted)}` : "ระบบเดิม (ย้อนกลับไม่ได้)"}</td>
+          <td>{b.status === "failed" ? `ไม่สำเร็จ · ไม่มีการเปลี่ยนข้อมูล${b.stats?.note ? ` (${b.stats.note})` : ""}` : b.status === "rolled_back" ? "ย้อนกลับแล้ว" : b.stats ? `ใหม่ ${thb(b.stats.inserted)} · แก้ ${thb(b.stats.updated)} · ลบ ${thb(b.stats.deleted)}` : "ระบบเดิม (ย้อนกลับไม่ได้)"}</td>
           <td className="small">{b.created_by_email || ""}</td>
-          <td>{b === latest && b.stats && app.perms.manageSales && <button className="btn-ghost" disabled={busy} onClick={() => undo(b)}><Undo2 size={14} /> ย้อนกลับ</button>}</td>
+          <td>{b === latest && b.status === "done" && b.stats && app.perms.manageSales && <button className="btn-ghost" disabled={busy} onClick={() => undo(b)}><Undo2 size={14} /> ย้อนกลับ</button>}</td>
         </tr>)}</tbody></table>
     </div>
   );

@@ -1,6 +1,6 @@
 // TSM: ภาพรวมผลงานทีม Telesale รายเดือน (คะแนนแบบเดียวกับ Trainer Analysis)
 import { useState, useEffect, useMemo } from "react";
-import { ResponsiveContainer, ComposedChart, Line, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Legend, BarChart } from "recharts";
+import { ResponsiveContainer, ComposedChart, Line, Bar, XAxis, YAxis, Tooltip, CartesianGrid, BarChart } from "recharts";
 import { AlertTriangle, GitCompareArrows } from "lucide-react";
 import { PageHead, Kpi } from "../ui";
 import { thb, fmtDate, todayIso } from "../lib/helpers";
@@ -103,14 +103,20 @@ export default function TsmDashboard({ app }) {
             {tgMonth > 0 && <Line isAnimationActive={false} dataKey="target" name="เป้า" stroke="#C98A3A" strokeDasharray="4 3" dot={false} />}
           </ComposedChart></ResponsiveContainer>
         </div>
-        <div className="card"><h4>เทียบทีม: ยอดต่อคนต่อวัน และ Conversion</h4>
-          <ResponsiveContainer width="100%" height={260}><BarChart data={byTeam}>
-            <CartesianGrid stroke="#EEF0F3" vertical={false} /><XAxis dataKey="name" tick={{ fontSize: 12 }} />
-            <YAxis yAxisId="a" tick={{ fontSize: 11 }} tickFormatter={(v) => `${Math.round(v / 1000)}k`} /><YAxis yAxisId="b" orientation="right" tick={{ fontSize: 11 }} unit="%" />
-            <Tooltip formatter={(v, n) => (n === "Conversion" ? `${v.toFixed(1)}%` : money(v))} /><Legend />
-            <Bar isAnimationActive={false} yAxisId="a" dataKey="perDay" name="ยอด/คน/วัน" fill="#3E5C9A" radius={[3, 3, 0, 0]} />
-            <Bar isAnimationActive={false} yAxisId="b" dataKey="conv" name="Conversion" fill="#5FA8A0" radius={[3, 3, 0, 0]} />
-          </BarChart></ResponsiveContainer>
+        <div className="card"><h4>เทียบทีม</h4>
+          <div className="grid-2" style={{ marginBottom: 0 }}>
+            <div><div className="small muted">ยอดต่อคนต่อวัน</div>
+              <ResponsiveContainer width="100%" height={230}><BarChart data={byTeam}>
+                <CartesianGrid stroke="#EEF0F3" vertical={false} /><XAxis dataKey="name" tick={{ fontSize: 12 }} /><YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => `${Math.round(v / 1000)}k`} />
+                <Tooltip formatter={(v) => [money(v), "ยอด/คน/วัน"]} /><Bar isAnimationActive={false} dataKey="perDay" fill="#3E7CB1" radius={[4, 4, 0, 0]} />
+              </BarChart></ResponsiveContainer></div>
+            <div><div className="small muted">Conversion</div>
+              <ResponsiveContainer width="100%" height={230}><BarChart data={byTeam}>
+                <CartesianGrid stroke="#EEF0F3" vertical={false} /><XAxis dataKey="name" tick={{ fontSize: 12 }} /><YAxis tick={{ fontSize: 11 }} unit="%" />
+                <Tooltip formatter={(v) => [`${v.toFixed(1)}%`, "Conversion"]} /><Bar isAnimationActive={false} dataKey="conv" fill="#0E8A6A" radius={[4, 4, 0, 0]} />
+              </BarChart></ResponsiveContainer></div>
+          </div>
+          <button className="btn-link" onClick={() => app.setTab("deep")}>ดูการวิเคราะห์เชิงลึก 8 มุม →</button>
         </div>
       </div>
 
