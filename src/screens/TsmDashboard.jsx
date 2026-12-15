@@ -89,8 +89,14 @@ export default function TsmDashboard({ app }) {
         <Kpi label="ยอดขาย" value={money(T.sales)} sub={`เฉลี่ย ${money(perDay(T))} ต่อคนต่อวัน · ${delta(perDay(T), perDay(TP))}`} tone="jade" />
         <Kpi label="ออเดอร์ · Conversion" value={`${thb(T.orders)} · ${pct(T.answered ? T.orders / T.answered : 0)}`} sub={`ออเดอร์ ÷ สายที่ลูกค้ารับ · Basket ${money(T.orders ? T.sales / T.orders : 0)}`} />
         <Kpi label="ยอดขายต่อชั่วโมงสนทนา" value={money(T.hours ? T.salesTalk / T.hours : 0)} sub={`สนทนารวม ${thb(T.hours, 0)} ชม. · ${delta(T.hours ? T.salesTalk / T.hours : 0, TP.hours ? TP.salesTalk / TP.hours : 0)}`} />
-        <Kpi label={tgMonth ? `เทียบเป้าถึง ${fmtDate(TG.dataTo)}` : "เทียบเป้า"} value={tgMonth ? pct(TG.pctToDate || 0, 0) : "ยังไม่ตั้งเป้า"}
-          sub={tgMonth ? `${money(TG.sales)} จากเป้า ${money(TG.toDate)} · ทั้งเดือน ${pct(TG.pctMonth || 0, 0)} ของ ${money(tgMonth)}${TG.withTarget < TG.people ? ` · ตั้งเป้าแล้ว ${TG.withTarget}/${TG.people} คน` : ""}` : "ตั้งเป้าที่เมนู เป้าหมาย"}
+        {/* อ่านง่าย: % = ยอดที่ขายได้ ÷ เป้าที่ควรได้ถึงวันล่าสุดที่มีข้อมูล · บรรทัดล่าง = ภาพทั้งเดือน */}
+        <Kpi label={tgMonth ? `ยอดเทียบเป้า ถึง ${fmtDate(TG.dataTo)}` : "ยอดเทียบเป้า"} value={tgMonth ? pct(TG.pctToDate || 0, 0) : "ยังไม่ตั้งเป้า"}
+          sub={tgMonth ? <>
+            <div>ขายได้ {money(TG.sales)} · ควรได้ {money(TG.toDate)}</div>
+            <div>{TG.sales >= TG.toDate ? `เกินเป้า ${money(TG.sales - TG.toDate)}` : `ขาดอีก ${money(TG.toDate - TG.sales)}`}</div>
+            <div className="muted">เป้าทั้งเดือน {money(tgMonth)} · ทำได้แล้ว {pct(TG.pctMonth || 0, 0)}</div>
+            {TG.withTarget < TG.people && <div className="muted">นับเฉพาะ {TG.withTarget} จาก {TG.people} คนที่ตั้งเป้าแล้ว</div>}
+          </> : "ตั้งเป้าที่เมนู เป้าหมาย"}
           tone={tgMonth && TG.pctToDate < 1 ? "amber" : "ink"} />
       </div>
 
