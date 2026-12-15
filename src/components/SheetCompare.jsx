@@ -27,13 +27,22 @@ export default function SheetCompare({ app, onClose }) {
     try {
       const p = parseSheetLink(link);
       if (!p?.gid) throw new Error("วางลิงก์ของแท็บ Trainer Analysis (เปิดแท็บนั้นแล้วคัดลอกลิงก์ ลิงก์ต้องมี gid=)");
-      const r = await fetch(csvUrl(p)).catch(() => null);
-      if (!r?.ok) throw new Error("ดึงชีตไม่ได้ — ตรวจว่าชีตแชร์แบบ \"ทุกคนที่มีลิงก์ดูได้\"");
-      const wb = XLSX.read(await r.text(), { type: "string", raw: true });
-      const aoa = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: "" });
+      const load = async (url) => {
+        const r = await fetch(url).catch(() => null);
+        if (!r?.ok) return null;
+        const text = await r.text();
+        if (text.trimStart().startsWith("<")) return null; // หน้าเข้าสู่ระบบของ Google = ชีตไม่ได้แชร์
+        const wb = XLSX.read(text, { type: "string", raw: true });
+        return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: "" });
+      };
+      const isTrainer = (a) => { const h = (a?.[0] || []).map((x) => String(x).trim()); return h[0] === "TLS Name" && h.some((x) => x.startsWith("เดือนที่เลือก")); };
+      let aoa = await load(csvUrl(p));
+      // วางลิงก์แท็บอื่นของไฟล์เดียวกัน (เช่น BI Talent Base): ดึงแท็บ Trainer Analysis ตามชื่อให้เอง
+      if (!isTrainer(aoa)) aoa = await load(`https://docs.google.com/spreadsheets/d/${p.id}/gviz/tq?tqx=out:csv&headers=1&sheet=${encodeURIComponent("Trainer Analysis")}`) || aoa;
+      if (!aoa) throw new Error("ดึงชีตไม่ได้ — ตรวจว่าชีตแชร์แบบ \"ทุกคนที่มีลิงก์ดูได้\"");
       const head = aoa[0].map((h) => String(h).trim());
       const iName = head.indexOf("TLS Name"), iMonth = head.findIndex((h) => h.startsWith("เดือนที่เลือก"));
-      if (iName < 0) throw new Error("ลิงก์นี้ไม่ใช่แท็บ Trainer Analysis");
+      if (!isTrainer(aoa)) throw new Error("หาแท็บ Trainer Analysis ในไฟล์นี้ไม่เจอ — วางลิงก์ของแท็บ Trainer Analysis (เปิดแท็บนั้นแล้วคัดลอกลิงก์)");
       // ช่อง "เดือนที่เลือก" อาจย้ายแถวได้ (เคยอยู่แถว 2 ตอนนี้อยู่แถว 5) จึงหาค่าแรกในคอลัมน์นั้นที่เป็น "Dec 2026"
       const MONTH_RE = /^([A-Za-z]{3})[a-z]*\s+(\d{4})$/;
       const mm = iMonth < 0 ? null : aoa.slice(1).map((row) => String(row[iMonth] ?? "").trim().match(MONTH_RE)).find(Boolean);
