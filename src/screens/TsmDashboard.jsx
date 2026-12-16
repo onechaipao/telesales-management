@@ -6,6 +6,7 @@ import { PageHead, Kpi } from "../ui";
 import { thb, fmtDate, todayIso } from "../lib/helpers";
 import { fetchAll } from "../lib/db";
 import { monthScores } from "../lib/scores";
+import SortTable from "../components/SortTable";
 import SheetCompare from "../components/SheetCompare";
 import { summarizeTargets } from "../lib/metrics";
 
@@ -140,15 +141,17 @@ export default function TsmDashboard({ app }) {
 
       <div className="card no-pad">
         <div style={{ padding: "16px 20px 0" }}><h4>คะแนนรายคน</h4></div>
-        <div className="preview-scroll"><table className="tbl">
-          <thead><tr><th>#</th><th>พนักงาน</th><th>ทีม</th><th className="num">ยอดขาย</th><th className="num">ออเดอร์</th><th className="num">Conversion</th><th className="num">ยอด/ชม.สนทนา</th><th className="num">ผลงาน</th><th className="num">ศักยภาพ</th><th>กลุ่ม</th><th>จุดที่ควรพัฒนา</th></tr></thead>
-          <tbody>{view.map((p, i) => { const e = empBy.get(p.employee_id); return (
-            <tr key={p.employee_id}><td className="muted">{i + 1}</td><td><b>{e?.nickname}</b> <span className="muted small">{e?.emp_code}</span></td><td>{e?.team}</td>
-              <td className="num">{money(p.sales)}</td><td className="num">{thb(p.orders)}</td><td className="num">{pct(p.conversion)}</td><td className="num">{money(p.perHour)}</td>
-              <td className="num"><b>{p.overall.toFixed(1)}</b></td><td className="num">{p.potential.toFixed(1)}</td>
-              <td><span className="pill" style={{ background: GROUP_COLOR[p.group], color: "#fff" }}>{p.group}</span></td><td className="small" title={p.tip}>{p.gap}: {p.tip}</td></tr>); })}</tbody>
-        </table></div>
-        {!view.length && <p className="muted" style={{ padding: 16 }}>ยังไม่มีข้อมูลเดือนนี้</p>}
+        {/* กดหัวคอลัมน์เพื่อเรียงได้ · ดูแผนพัฒนารายคนที่หน้าวิเคราะห์เชิงลึก */}
+        <SortTable rowKey={(p) => p.employee_id} initialSort={{ key: "sales", dir: -1 }} emptyText="ยังไม่มีข้อมูลเดือนนี้"
+          rows={view.map((p) => { const e = empBy.get(p.employee_id); return { ...p, nickname: e?.nickname || "", code: e?.emp_code || "", team: e?.team || "" }; })} columns={[
+            { key: "nickname", label: "พนักงาน", render: (p) => <><b>{p.nickname}</b> <span className="muted small">{p.code}</span></> },
+            { key: "team", label: "ทีม" },
+            { key: "sales", label: "ยอดขาย", num: true, render: (p) => money(p.sales) }, { key: "orders", label: "ออเดอร์", num: true, render: (p) => thb(p.orders) },
+            { key: "conversion", label: "Conversion", num: true, render: (p) => pct(p.conversion) }, { key: "perHour", label: "ยอด/ชม.สนทนา", num: true, render: (p) => money(p.perHour) },
+            { key: "overall", label: "ผลงาน", num: true, render: (p) => <b>{p.overall.toFixed(1)}</b> }, { key: "potential", label: "ศักยภาพ", num: true, render: (p) => p.potential.toFixed(1) },
+            { key: "group", label: "กลุ่ม", render: (p) => <span className="pill" style={{ background: GROUP_COLOR[p.group], color: "#fff" }}>{p.group}</span> },
+            { key: "gap", label: "จุดที่ควรพัฒนา", render: (p) => <span className="small" title={p.tip}>{p.gap}: {p.tip}</span> },
+          ]} />
       </div>
       {compare && <SheetCompare app={app} rows={rows} onClose={() => setCompare(false)} />}
     </section>

@@ -19,7 +19,7 @@ const rows = [];
     } }); });
 const targets = []; employees.forEach((e) => { for (let d = 1; d <= 31; d++) targets.push({ work_date: `2026-12-${String(d).padStart(2, "0")}`, employee_id: e.id, target: 7862.9 }); });
 // range(a, b) ตัดข้อมูลจริง เพื่อให้ fetchAll หยุดวนเมื่อหน้าสุดท้ายสั้นกว่าหน้าเต็ม
-const q = (data, extra = {}) => { let d = data; const o = { select: () => o, order: () => o, eq: () => o, in: () => o, lte: () => o, gte: () => o, neq: () => o,
+const q = (data, extra = {}) => { let d = data; const o = { select: () => o, order: () => o, eq: () => o, in: () => o, lte: () => o, gte: () => o, neq: () => o, limit: () => o,
   range: (a, b) => { d = Array.isArray(data) ? data.slice(a, b + 1) : data; return o; }, then: (a, b) => Promise.resolve({ data: d, error: null, count: 0, ...extra }).then(a, b) }; return o; };
 const supabase = {
   from: (t) => q(t === "tls_daily" ? rows : []),

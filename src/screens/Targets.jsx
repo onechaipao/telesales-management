@@ -3,6 +3,7 @@
 // ตัวเลขเทียบเป้าคิดในฐานข้อมูล (rpc tsm_targets) ให้ตรงกับหน้าภาพรวม ค่าคอม และแอปพนักงาน
 import { useState, useEffect, useMemo } from "react";
 import { Save, Wand2 } from "lucide-react";
+import SortTable from "../components/SortTable";
 import { PageHead, Seg, Kpi } from "../ui";
 import { thb, money, todayIso, fmtMonth, fmtDate } from "../lib/helpers";
 import { summarizeTargets } from "../lib/metrics";
@@ -117,23 +118,24 @@ export default function Targets({ app }) {
         <div className="card">
           <h4>รายคน · {fmtMonth(+ym.slice(0, 4), +ym.slice(5))}</h4>
           <p className="muted small">เป้าทีม = เป้าต่อคนของทุกคนในทีม ใช้ต่อไปทุกเดือนจนกว่าจะตั้งใหม่ · เป้ารายคนใช้เฉพาะเดือนที่ตั้งและมาก่อนเป้าทีม · ลบช่องให้ว่างเพื่อกลับไปใช้เป้าทีม</p>
-          <div className="tbl-wrap"><table className="tbl">
-            <thead><tr><th>พนักงาน</th><th>ทีม</th><th className="num">เป้าทั้งเดือน</th><th className="num">เป้าต่อวัน</th><th className="num">เป้าถึง {to}</th><th className="num">ยอดถึง {to}</th><th className="num">% ถึง {to}</th><th className="num">% ทั้งเดือน</th><th className="num">คาดการณ์</th></tr></thead>
-            <tbody>{view.map((r) => {
+          {/* กดหัวคอลัมน์เพื่อเรียงได้ */}
+          <SortTable rowKey={(r) => r.employee_id} rows={view.map((r) => {
               const T = shownTarget(r), per = T / (r.days_in_month || 30), td = per * (r.days_elapsed || 0), s = +r.sales_to_date || 0;
               const src = edit[r.employee_id] !== undefined ? (edit[r.employee_id] === "" ? "team" : "person") : r.target_source;
-              return <tr key={r.employee_id}>
-                <td>{r.nickname} <span className="muted small mono">{r.emp_code}</span></td><td>{r.team}</td>
-                <td className="num">{can ? <input type="number" min={0} step={1000} value={edit[r.employee_id] ?? (r.target_source === "person" ? Math.round(r.target_month) : "")}
-                  placeholder={T ? `${thb(T)} ตามทีม` : "ยังไม่ตั้ง"} onChange={(e) => setEdit({ ...edit, [r.employee_id]: e.target.value })} style={{ width: 165, textAlign: "right" }} className={edit[r.employee_id] !== undefined ? "changed" : ""} />
-                  : money(T)}{src === "person" && <div className="muted small">ตั้งรายคน</div>}</td>
-                <td className="num">{T ? money(per) : "–"}</td><td className="num">{T ? money(td) : "–"}</td><td className="num">{money(s)}</td>
-                <td className="num" style={{ color: tone(T ? s / td : null) }}>{T && td ? pct(s / td) : "–"}</td>
-                <td className="num">{T ? pct(s / T) : "–"}</td>
-                <td className="num" style={{ color: tone(T ? r.projected_sales / T : null) }}>{money(r.projected_sales)}{T ? ` · ${pct(r.projected_sales / T)}` : ""}</td>
-              </tr>;
-            })}</tbody>
-          </table></div>
+              return { ...r, T, per: T ? per : null, td: T ? td : null, s, pTd: T && td ? s / td : null, pMonth: T ? s / T : null, pProj: T ? r.projected_sales / T : null, src };
+            })} columns={[
+              { key: "nickname", label: "พนักงาน", render: (r) => <>{r.nickname} <span className="muted small mono">{r.emp_code}</span></> },
+              { key: "team", label: "ทีม" },
+              { key: "T", label: "เป้าทั้งเดือน", num: true, render: (r) => <>{can ? <input type="number" min={0} step={1000} value={edit[r.employee_id] ?? (r.target_source === "person" ? Math.round(r.target_month) : "")}
+                  placeholder={r.T ? `${thb(r.T)} ตามทีม` : "ยังไม่ตั้ง"} onChange={(e) => setEdit({ ...edit, [r.employee_id]: e.target.value })} onClick={(e) => e.stopPropagation()} style={{ width: 165, textAlign: "right" }} className={edit[r.employee_id] !== undefined ? "changed" : ""} />
+                  : money(r.T)}{r.src === "person" && <div className="muted small">ตั้งรายคน</div>}</> },
+              { key: "per", label: "เป้าต่อวัน", num: true, render: (r) => (r.T ? money(r.per) : "–") },
+              { key: "td", label: `เป้าถึง ${to}`, num: true, render: (r) => (r.T ? money(r.td) : "–") },
+              { key: "s", label: `ยอดถึง ${to}`, num: true, render: (r) => money(r.s) },
+              { key: "pTd", label: `% ถึง ${to}`, num: true, render: (r) => <span style={{ color: tone(r.pTd) }}>{r.pTd != null ? pct(r.pTd) : "–"}</span> },
+              { key: "pMonth", label: "% ทั้งเดือน", num: true, render: (r) => (r.pMonth != null ? pct(r.pMonth) : "–") },
+              { key: "projected_sales", label: "คาดการณ์", num: true, value: (r) => +r.projected_sales, render: (r) => <span style={{ color: tone(r.pProj) }}>{money(r.projected_sales)}{r.T ? ` · ${pct(r.pProj)}` : ""}</span> },
+            ]} />
           {can && scope !== "person" && <div className="inline-row" style={{ gap: 14, marginTop: 10, flexWrap: "wrap" }}>
             {(scope === "all" ? teams : teams.filter((t) => t.code === scope)).map((t) => <span key={t.code} className="small">
               {t.name}: เป้าต่อคน <b>{teamEdit[t.code] ? money(+teamEdit[t.code]) + " (ยังไม่บันทึก)" : teamT[t.code] ? money(teamT[t.code].sales) : "ยังไม่ตั้ง"}</b>

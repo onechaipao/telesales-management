@@ -40,12 +40,14 @@ export const GAP_TIP = {
 };
 
 // คะแนนรายเดือนของทุกคนที่มีแถวในเดือนนั้น (รวมคนที่มีแต่วันหยุด เหมือนในชีต)
-export function monthScores(rows, monthIso) {
+// fromIso: ช่วงวันที่ที่ไม่ได้เริ่มวันที่ 1 → สัปดาห์นับจากวันเริ่มช่วง (W1 = 7 วันแรกของช่วง)
+export function monthScores(rows, monthIso, fromIso = null) {
   const by = new Map();
   rows.forEach((r) => { if (!r.employee_id) return; const a = by.get(r.employee_id) || []; a.push(r); by.set(r.employee_id, a); });
   const [y, m] = monthIso.split("-").map(Number);
   const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  const week = (d) => Math.min(4, Math.floor((+d.slice(8) - 1) / 7)); // W1 = 1–7 ... W5 = 29–สิ้นเดือน
+  const f0 = fromIso ? Date.parse(fromIso + "T00:00:00Z") : null;
+  const week = (d) => Math.min(4, Math.max(0, f0 != null ? Math.floor((Date.parse(d + "T00:00:00Z") - f0) / 6048e5) : Math.floor((+d.slice(8) - 1) / 7))); // W1 = 1–7 ... W5 = 29–สิ้นเดือน
   const people = [...by].map(([id, a]) => {
     const sales = sum(a.map((r) => r.sales)), orders = sum(a.map((r) => r.orders)), answered = sum(a.map((r) => r.answered));
     const called = sum(a.map((r) => r.leads_called));

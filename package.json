@@ -1,13 +1,13 @@
 {
   "name": "salechat-roster-system",
   "private": true,
-  "version": "1.13.5",
+  "version": "1.14.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node test/runrat.test.mjs && node test/forecast.test.mjs && node test/coach.test.mjs && node test/metrics.test.mjs && node test/deep.test.mjs && node test/autoassign.test.mjs && node test/gas.test.mjs",
+    "test": "node test/runrat.test.mjs && node test/forecast.test.mjs && node test/coach.test.mjs && node test/metrics.test.mjs && node test/deep.test.mjs && node test/develop.test.mjs && node test/autoassign.test.mjs && node test/gas.test.mjs",
     "test:db": "bash test/db.sh"
   },
   "dependencies": {
