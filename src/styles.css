@@ -1331,3 +1331,9 @@ th.num .th-sort { justify-content:flex-end; }
 .link-btn:focus-visible { outline:2px solid #0F766E; }
 @media (max-width: 900px) { .deep-stage { grid-template-columns:100px minmax(60px,1fr); } .deep-stage em, .deep-stage > b { grid-column:2; text-align:left; } .deep-factions { margin-left:0; } }
 @media print { .deep-filters { position:static; } }
+
+.modal-panel.xl { width:min(1180px, 96vw); }
+.deep-pop-bar { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
+.deep-pop-nav { display:flex; align-items:center; gap:6px; }
+.deep-pop-nav select { max-width:240px; }
+.modal-panel.xl .grid-2 .card { box-shadow:none; }

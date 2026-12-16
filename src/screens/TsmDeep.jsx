@@ -1,10 +1,10 @@
 // TSM: วิเคราะห์เชิงลึก — หน้าเดียวเรียงตามลำดับที่หัวหน้าทีมใช้งาน (ใช้บริหารทีม ไม่ใช่ใบประเมิน)
 //   1) ตัวกรอง  2) สรุปทีม  3) ควรพัฒนาเรื่องไหนก่อน  4) ตารางรายคน (กดหัวคอลัมน์เรียงได้)  5) แผนพัฒนารายคน  6) ภาพรวมทีม  7) การมาทำงาน
 // ข้อมูล: tls_daily (Runrat) · เป้า: tsm_daily_targets · คะแนน: scores.js (สูตรเดียวกับ Trainer Analysis) · แผนพัฒนา: develop.js
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { ResponsiveContainer, ComposedChart, BarChart, ScatterChart, Scatter, Line, Bar, XAxis, YAxis, ZAxis, Tooltip, CartesianGrid, ReferenceLine, Cell, Legend, LineChart } from "recharts";
-import { Download, RotateCcw, Target, Lightbulb, ThumbsUp } from "lucide-react";
-import { PageHead, Field, Seg } from "../ui";
+import { Download, RotateCcw, Target, Lightbulb, ThumbsUp, ChevronLeft, ChevronRight } from "lucide-react";
+import { PageHead, Field, Seg, Modal } from "../ui";
 import SortTable from "../components/SortTable";
 import { thb, fmtDate, todayIso } from "../lib/helpers";
 import { fetchAll } from "../lib/db";
@@ -55,7 +55,6 @@ export default function TsmDeep({ app }) {
   const [targets, setTargets] = useState([]);
   const [loading, setLoading] = useState(false);
   const [lastData, setLastData] = useState(today);
-  const panelRef = useRef(null);
 
   // ช่วงเวลา: เดือน · 7 / 30 วันล่าสุด (นับถึงวันล่าสุดที่มีข้อมูล) · กำหนดเอง
   useEffect(() => { app.supabase.from("tls_daily").select("work_date").order("work_date", { ascending: false }).limit(1).then(({ data }) => data?.[0] && setLastData(data[0].work_date)); }, []);
@@ -98,10 +97,19 @@ export default function TsmDeep({ app }) {
   const ids = useMemo(() => new Set(shown.map((p) => p.employee_id)), [shown.map((p) => p.employee_id).join()]);
   const RS = useMemo(() => R.filter((r) => ids.has(r.employee_id)), [R, ids]);
   const shownTeams = teams.filter((t) => shown.some((p) => p.team === t.code));
-  const cur = shown.find((p) => p.employee_id === sel) || [...shown].sort((a, b) => (b.opp[b.main] || 0) - (a.opp[a.main] || 0))[0];
+  // แผนพัฒนารายคนเปิดเป็นป๊อปอัป · ปุ่มก่อนหน้า/ถัดไป เรียงตามยอดที่เพิ่มได้ (เหมือนลำดับเริ่มต้นของตาราง)
+  const cur = shown.find((p) => p.employee_id === sel);
+  const order = [...shown].sort((a, b) => (b.opp[b.main] || 0) - (a.opp[a.main] || 0));
+  const at = cur ? order.findIndex((p) => p.employee_id === cur.employee_id) : -1;
+  const step = (d) => at >= 0 && order.length && setSel(order[(at + d + order.length) % order.length].employee_id);
+  useEffect(() => {
+    if (!cur) return;
+    const k = (e) => { if (e.key === "Escape") setSel(""); else if (e.key === "ArrowRight" && e.target.tagName !== "SELECT") step(1); else if (e.key === "ArrowLeft" && e.target.tagName !== "SELECT") step(-1); };
+    window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k);
+  });
   const issues = issueSummary(shown);
   const filtered = !!(team || grp || issue || q);
-  const pick = (id) => { setSel(id); setTimeout(() => panelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); };
+  const pick = (id) => setSel(id);
 
   // ----- รายวัน (เฉพาะคนที่แสดง) -----
   const daily = useMemo(() => {
@@ -209,13 +217,21 @@ export default function TsmDeep({ app }) {
           </Section>
 
           {/* 4) ตารางรายคน */}
-          <Section title="รายคน" sub={`กดหัวคอลัมน์เพื่อเรียง · กดแถวเพื่อดูแผนพัฒนา · พื้นแดง = ต่ำกว่า${baseMode === "team" ? "ค่ากลางทีม" : "ค่ากลาง"}เกิน 10% · พื้นเขียว = สูงกว่าเกิน 10%`}>
+          <Section title="รายคน" sub={`กดหัวคอลัมน์เพื่อเรียง · กดแถวเพื่อเปิดแผนพัฒนา · พื้นแดง = ต่ำกว่า${baseMode === "team" ? "ค่ากลางทีม" : "ค่ากลาง"}เกิน 10% · พื้นเขียว = สูงกว่าเกิน 10%`}>
             <div className="card no-pad"><SortTable columns={COLS} rows={shown} rowKey={(p) => p.employee_id} initialSort={{ key: "opp", dir: -1 }} onRowClick={(p) => pick(p.employee_id)} selectedKey={cur?.employee_id} minWidth={1500} caption="ตารางวิเคราะห์รายคน" /></div>
           </Section>
 
-          {/* 5) แผนพัฒนารายคน */}
-          {cur && <div ref={panelRef}><Section title={`แผนพัฒนา: ${cur.name}`} sub={`ทีม ${cur.team} · ${cur.group} · ${cur.days} วันทำงาน · เทียบ${baseMode === "team" ? "ค่ากลางทีมเดียวกัน" : "ค่ากลางทุกคน"}`}
-            right={<select aria-label="เลือกพนักงาน" style={{ maxWidth: 260 }} value={cur.employee_id} onChange={(e) => setSel(e.target.value)}>{[...shown].sort((a, b) => a.name.localeCompare(b.name, "th")).map((p) => <option key={p.employee_id} value={p.employee_id}>{p.name} · ทีม {p.team}</option>)}</select>}>
+          {/* 5) แผนพัฒนารายคน: ป๊อปอัป */}
+          {cur && <Modal wide="xl" title={`แผนพัฒนา: ${cur.name}`} onClose={() => setSel("")}>
+            <div className="deep-pop-bar">
+              <span className="muted small">ทีม {cur.team} · <span className="pill" style={{ background: GROUP_COLOR[cur.group], color: "#fff" }}>{cur.group}</span> · {cur.days} วันทำงาน · เทียบ{baseMode === "team" ? "ค่ากลางทีมเดียวกัน" : "ค่ากลางทุกคน"}</span>
+              <div className="deep-pop-nav">
+                <button type="button" className="btn-ghost" onClick={() => step(-1)} aria-label="คนก่อนหน้า"><ChevronLeft size={16} /></button>
+                <select aria-label="เลือกพนักงาน" value={cur.employee_id} onChange={(e) => setSel(e.target.value)}>{order.map((p, i) => <option key={p.employee_id} value={p.employee_id}>{i + 1}. {p.name} · ทีม {p.team}</option>)}</select>
+                <span className="muted small">{at + 1}/{order.length}</span>
+                <button type="button" className="btn-ghost" onClick={() => step(1)} aria-label="คนถัดไป"><ChevronRight size={16} /></button>
+              </div>
+            </div>
             <div className="grid-2">
               <div className="card">
                 <h4>ขั้นการขาย เทียบค่ากลาง</h4>
@@ -248,7 +264,7 @@ export default function TsmDeep({ app }) {
                   <div key={x.i} className="deep-hbar"><span>สัปดาห์ {x.i + 1}</span><div><i style={{ width: `${(x.v / Math.max(...cur.weeks)) * 100}%`, background: "#3E7CB1" }} /></div><b>{money(x.v)}</b></div>))}</div>
               </div>
             </div>
-          </Section></div>}
+          </Modal>}
 
           {/* 6) ภาพรวมทีม */}
           <Section title="ภาพรวมทีม" sub="ทุกกราฟแสดงเฉพาะคนที่ผ่านตัวกรอง · กดจุดหรือชื่อเพื่อดูแผนพัฒนาของคนนั้น">
@@ -342,7 +358,7 @@ function PersonDaily({ rows, targets }) {
   return (
     <ResponsiveContainer width="100%" height={220}><BarChart data={data}>{GRID}<XAxis dataKey="label" tick={{ fontSize: 11 }} /><YAxis tickFormatter={kfmt} tick={{ fontSize: 11 }} />
       <Tooltip formatter={(v, n, p) => [p.payload.off || money(v), "ยอด"]} />
-      {perTarget > 0 && <ReferenceLine y={perTarget} stroke="#0E2A2C" strokeDasharray="5 4" label={{ value: `เป้าวัน ${money(perTarget)}`, position: "insideTopRight", fontSize: 11, fill: "#344054" }} />}
+      {perTarget > 0 && <ReferenceLine y={perTarget} stroke="#0E2A2C" strokeDasharray="5 4" label={{ value: `เป้าวัน ${money(perTarget)}`, position: "insideBottomLeft", fontSize: 11, fill: "#344054" }} />}
       <Bar isAnimationActive={false} dataKey="sales" radius={[4, 4, 0, 0]}>{data.map((d, i) => <Cell key={i} fill={perTarget && d.sales >= perTarget ? "#0E8A6A" : "#3E7CB1"} />)}</Bar></BarChart></ResponsiveContainer>
   );
 }

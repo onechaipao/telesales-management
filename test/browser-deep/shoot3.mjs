@@ -1,0 +1,15 @@
+import puppeteer from "puppeteer-core"; import http from "http"; import fs from "fs"; import path from "path";
+http.createServer((req, res) => { let p = path.join("/tmp/bd", req.url.split("?")[0]); if (p.endsWith("/")) p += "index.html"; if (!fs.existsSync(p)) { res.writeHead(404); return res.end(); } res.writeHead(200, { "content-type": p.endsWith(".js") ? "text/javascript" : p.endsWith(".css") ? "text/css" : "text/html" }); fs.createReadStream(p).pipe(res); }).listen(5591);
+const b = await puppeteer.launch({ executablePath: "/usr/bin/google-chrome", args: ["--no-sandbox"] }); const p = await b.newPage(); await p.setViewport({ width: 1366, height: 900 });
+const logs = []; p.on("pageerror", (e) => logs.push("pageerror " + e.message));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+await p.goto("http://localhost:5591/index.html?m=deep"); await sleep(2500);
+await p.evaluate(() => document.querySelectorAll(".sort-tbl tbody tr")[2].click()); await sleep(800);
+const t1 = await p.evaluate(() => document.querySelector(".modal-head h3")?.textContent);
+await p.screenshot({ path: "/tmp/pop.png" });
+await p.keyboard.press("ArrowRight"); await sleep(300);
+const t2 = await p.evaluate(() => document.querySelector(".modal-head h3")?.textContent);
+await p.keyboard.press("Escape"); await sleep(300);
+const closed = await p.evaluate(() => !document.querySelector(".modal-overlay"));
+console.log(JSON.stringify({ t1, t2, closed, logs }));
+await b.close(); process.exit(0);
