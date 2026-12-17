@@ -40,7 +40,7 @@ export default function SortTable({ columns, rows, rowKey = (r) => r.id, initial
             return <tr key={k} className={(onRowClick ? "row-click" : "") + (selectedKey === k ? " row-on" : "")} style={rowStyle?.(r)}
               onClick={onRowClick ? () => onRowClick(r) : undefined} tabIndex={onRowClick ? 0 : undefined}
               onKeyDown={onRowClick ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onRowClick(r); } } : undefined}>
-              {columns.map((c) => <td key={c.key} className={c.num ? "num" : undefined} style={c.cellStyle?.(r)}>{c.render ? c.render(r, i) : r[c.key]}</td>)}
+              {columns.map((c) => <td key={c.key} className={c.num ? "num" : undefined} style={c.cellStyle?.(r)}>{c.render ? c.render(r, i) : c.value ? c.value(r) : r[c.key]}</td>)}
             </tr>;
           })}
           {!sorted.length && <tr><td colSpan={columns.length} className="muted">{emptyText}</td></tr>}

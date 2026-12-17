@@ -1,0 +1,30 @@
+import puppeteer from "puppeteer-core";
+import http from "http"; import fs from "fs"; import path from "path";
+const root = "/tmp/bl";
+const srv = http.createServer((req, res) => { let p = path.join(root, decodeURIComponent(req.url.split("?")[0])); if (p.endsWith("/")) p += "index.html";
+  if (!fs.existsSync(p)) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { "content-type": p.endsWith(".js") ? "text/javascript" : p.endsWith(".css") ? "text/css" : "text/html" }); fs.createReadStream(p).pipe(res); }).listen(5595);
+const b = await puppeteer.launch({ executablePath: "/usr/bin/google-chrome", args: ["--no-sandbox"] });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const p = await b.newPage(); await p.setViewport({ width: 1366, height: 900 });
+const logs = []; p.on("pageerror", (e) => logs.push("pageerror " + e.message));
+await p.goto("http://localhost:5595/index.html?m=qa"); await sleep(1000);
+// รหัสแบบเดียวกับ QAM Connections.jsx (b64url ของ JSON ที่มีภาษาไทยได้)
+const code = await p.evaluate(() => { const b64url = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return "QAM1." + b64url(JSON.stringify({ u: "https://qamproj.supabase.co", a: "eyJhbGciOi.anon", k: "qam_9f2c_ทดสอบ" })); });
+const setv = (sel, v) => p.evaluate((sel, v) => { const el = document.querySelector(sel); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); }, sel, v);
+await setv('[aria-label="รหัสเชื่อมต่อ QAM"]', "abc"); await p.evaluate(() => [...document.querySelectorAll("button")].find((x) => x.textContent === "เชื่อม").click()); await sleep(200);
+console.log("BAD", await p.evaluate(() => window.__fail));
+await setv('[aria-label="รหัสเชื่อมต่อ QAM"]', code); await p.evaluate(() => [...document.querySelectorAll("button")].find((x) => x.textContent === "เชื่อม").click()); await sleep(800);
+console.log("ARGS", JSON.stringify(await p.evaluate(() => window.__qamArgs)), "| FLASH", await p.evaluate(() => window.__flash));
+console.log("STATUS", await p.evaluate(() => [...document.querySelectorAll("section")].find((s) => s.textContent.includes("เชื่อม QAM")).innerText.split("\n")[1]));
+console.log("TILES", await p.evaluate(() => [...document.querySelectorAll(".qa-tile")].map((t) => t.innerText.replace(/\s+/g, " ")).join(" | ")));
+console.log("FIRST", await p.evaluate(() => document.querySelector("tbody tr").innerText.replace(/\s+/g, " ")));
+await p.evaluate(() => document.querySelector("tbody tr").click()); await sleep(400);
+console.log("POPUP", await p.evaluate(() => document.querySelector(".modal-panel").innerText.replace(/\s+/g, " ").slice(0, 260)));
+await p.screenshot({ path: "/tmp/qa-1.png" });
+await p.goto("http://localhost:5595/index.html?m=myqa"); await sleep(800);
+const t = await p.evaluate(() => document.body.innerText);
+console.log("MYQA", t.replace(/\s+/g, " ").slice(0, 160), "| no sup data:", !t.includes("เคสที่ยังไม่ปิด") && !t.includes("คะแนนความเสี่ยง"));
+console.log("ERR", JSON.stringify(logs));
+await b.close(); srv.close(); process.exit(0);

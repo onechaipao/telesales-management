@@ -9,6 +9,7 @@ import LeadFields from "../../src/screens/LeadFields";
 import LeadRules from "../../src/screens/LeadRules";
 import LeadTrack from "../../src/screens/LeadTrack";
 import LeadList from "../../src/screens/LeadList";
+import QaScores, { MyQa } from "../../src/screens/QaScores";
 const P = (ab, c) => ({ ADMIN: "edit", SUP: "edit", "team:A": ab, "team:B": ab, "team:C": c });
 const fields = [["o", "เลขออเดอร์", "order", ["หมายเลขคำสั่งซื้อภายใน", "หมายเลขออเดอร์"], P("view", "view")], ["emp", "ผู้ถือ (รหัสพนักงาน)", "text", ["รหัสพนักงาน"], {}],
   ["code", "รหัสสินค้า", "text", ["รหัสสินค้า"], P("view", "view")], ["p", "ชื่อสินค้า", "text", ["ชื่อสินค้า"], P("view", "view")], ["pr", "ราคา", "money", ["ราคา"], P("view", "view")],
@@ -27,10 +28,15 @@ const supabase = {
   from: (t) => q(t === "lead_fields" ? fields : t === "lead_field_options" ? options : t === "lead_import_templates" ? templates
     : t === "lead_cooldowns" ? [["*", "C", "ไม่รับสาย", 3], ["*", "C", "ขายได้-COD", 30], ["*", "C", null, 7], ["*", "C", "สั่งแล้วไม่รับ", null], ["C", "C", null, 14]].map(([from_team, to_team, outcome, days]) => ({ from_team, to_team, outcome, days }))
     : t === "app_settings" ? [{ value: { C: { mode: "equal", min: 100, max: 400, deductHold: false, returnDays: 5 } } }]
+    : t === "qam_people" ? window.__qa : t === "qam_sync_log" ? [{ status: "DONE", requested_at: "2026-12-17T12:00:00Z" }]
     : t === "lead_batches" ? [{ id: "b1", created_at: "2026-12-17T05:30:00Z", file_name: "TSM-ลีดจำลอง.xlsx", sheet: "ลีดทีม C (ทดลอง)", team: "C", total: 62, imported: 57, skipped: 5, created_by: "u1", summary: { counts: { new: { import: 53 }, open_same: { skip: 5 }, waiting: { wait: 4 } }, unknown_holders: [] } }]
     : t === "allocation_runs" ? [{ id: "r0", created_at: "2026-12-16T02:00:00Z", mode: "cap", total: 735, params: {} }] : []),
   rpc: async (fn, a = {}) => { window.__calls.push([fn, fn === "lead_import_commit" ? { batch: a.p_batch, n: a.p_rows.length, actions: a.p_actions, first: a.p_rows[0] } : a.p_orders?.length]);
     if (fn === "lead_import_preview") return { data: a.p_orders.map((o, i) => ({ order_no: o, lead_case: i % 7 === 0 ? "open_same" : i % 11 === 0 ? "waiting" : "new", available_from: "2027-01-20" })), error: null };
+    if (fn === "qam_collect") return { data: 0, error: null };
+    if (fn === "qam_status") return { data: window.__qamStatus, error: null };
+    if (fn === "qam_connect") { window.__qamArgs = a; window.__qamStatus = { connected: true, host: a.p_url.split("//")[1].split(".")[0], updated_at: "2026-12-17T08:00:00Z", net: true, cron: true }; return { data: "เชื่อมแล้ว: ดึงคะแนน QA ทุกวัน 19:00", error: null }; }
+    if (fn === "my_qa") return { data: { month: "2026-12-01", staff_view: window.__qa[0].staff_view, fetched_at: "2026-12-17T12:05:00Z" }, error: null };
     if (fn === "lead_track") return { data: "ดา แอน โบว์ พี่อั๋น ปิงปอง".split(" ").map((nk, i) => ({ employee_id: "e" + i, emp_code: "CTLS_000" + (i + 2), nickname: nk, hold: 147 - i * 9, untouched: 60 - i * 7, stale: i === 3 ? 12 : 0, cb_due: i % 2 ? 3 : 0,
       touched_today: 40 + i * 5, closed_today: 20 + i, sold_today: 4 + (i % 3), sales_today: (4 + (i % 3)) * 690 })), error: null };
     if (fn === "lead_list") { const all = window.__leads.map((r, i) => ({ lead_id: "l" + i, round_id: r.round_id, order_no: r.order_no, team: "C", round_no: 2, status: r.closed ? "closed" : "assigned", emp_code: "CTLS_0002", nickname: "ดา", outcome: r.vals.last || null, vals: r.vals }));
@@ -59,9 +65,16 @@ const supabase = {
     return { data: null, error: null }; },
 };
 window.confirm = () => true;
+window.__qamStatus = { connected: false, net: true, cron: false };
+const SV = (q, s, ev, lvl) => ({ qa_score: s, target: 0.85, passed: s >= 0.85, quality: q, behaviour_level: lvl, evaluations: ev,
+  to_improve: s < 0.85 ? [{ code: "C6", title: "FABE", avg: 3.2 }, { code: "C9", title: "ปิดการขาย", avg: 3.5 }] : [], improved: [{ code: "C3", title: "Response & Engagement", change: 0.4 }],
+  risky_behaviours: lvl === "Risk Case" ? [{ code: "R04", name_th: "ให้ข้อมูลสินค้าไม่ครบ", level: "Risk Case", count: 2 }] : [], excellent: [] });
+window.__qa = [["e1", "CTLS_0002", SV("GOOD", 0.91, 6, "Normal"), 0], ["e2", "CTLS_0005", SV("IMPROVE", 0.78, 5, "Risk Case"), 6], ["e3", "CTLS_0007", SV("CRITICAL", 0.62, 4, "Critical Error"), 15]]
+  .map(([employee_id, emp_code, staff_view, risk]) => ({ employee_id, emp_code, month: "2026-12-01", staff_view, fetched_at: "2026-12-17T12:05:00Z",
+    supervisor_view: { risk_score: risk, counts: { critical_error: risk > 10 ? 1 : 0, risk_case: risk ? 2 : 0 }, open_cases: risk ? [{ risk_level: "Risk Case", risk_code: "R04", risk_name: "ให้ข้อมูลไม่ครบ", status: "OPEN", evaluated_on: "2026-12-10" }] : [], criteria: [{ code: "C1", title: "ตรวจสอบลูกค้า", avg: 4.6, change: 0.2 }] } }));
 window.__leads = Array.from({ length: 40 }, (_, i) => ({ round_id: "r" + i, order_no: String(4306727 + i * 13), round_no: 2, status: "assigned", closed: false,
   vals: { p: ["ยาหม่องสมุนไพร", "เตาแก๊ส 2 หัว", "ประแจแหวน YETI", "กระทะเหล็ก"][i % 4], pr: [99, 490, 999, 350][i % 4], abprod: i % 3 ? "กรรไกรตัดกิ่ง" : undefined, hist: i % 3 ? "AB ขายได้" : "ไม่เคยโทร",
     od: `2026-${i % 2 ? "10" : "11"}-${String(1 + (i % 27)).padStart(2, "0")}`, age: 30 + i, ...(i % 6 === 0 ? { last: "ไม่รับสาย" } : {}), ...(i % 10 === 1 ? { last: "นัดติดต่อกลับ", cb: i < 20 ? "2026-12-10" : "2027-01-05" } : {}) } }));
-const app = { supabase, profiles: [{ id: "u1", display_name: "ซุปเอ" }], setTab: (t) => console.log('tab', t), perms: { manageLeads: true, manageUsers: true }, profile: {}, m: { roles: [{ code: "ADMIN", name: "ผู้ดูแลระบบ" }, { code: "SUP", name: "ซุป" }, { code: "MGR", name: "ผู้บริหาร" }, { code: "STAFF", name: "พนักงาน" }], teams: [{ code: "A", name: "ทีม A" }, { code: "B", name: "ทีม B" }, { code: "C", name: "ทีม C" }] },
+const app = { supabase, profiles: [{ id: "u1", display_name: "ซุปเอ" }], setTab: (t) => console.log('tab', t), perms: { manageLeads: true, manageUsers: true, manageSales: true }, profile: {}, m: { employees: [{ id: "e1", emp_code: "CTLS_0002", nickname: "ดา", team: "C" }, { id: "e2", emp_code: "CTLS_0005", nickname: "แอน", team: "C" }, { id: "e3", emp_code: "CTLS_0007", nickname: "โบว์", team: "C" }], roles: [{ code: "ADMIN", name: "ผู้ดูแลระบบ" }, { code: "SUP", name: "ซุป" }, { code: "MGR", name: "ผู้บริหาร" }, { code: "STAFF", name: "พนักงาน" }], teams: [{ code: "A", name: "ทีม A" }, { code: "B", name: "ทีม B" }, { code: "C", name: "ทีม C" }] },
   flash: (m) => { window.__flash = m; console.log("flash", m); }, fail: (...x) => { window.__fail = String(x[0]); console.error("fail", ...x); } };
-ReactDOM.createRoot(document.getElementById("root")).render(<div className="ts-root"><main className="content" style={{ padding: 24 }}>{{ alloc: <LeadAllocate app={app} />, staff: <StaffLeads supabase={supabase} />, fields: <LeadFields app={app} />, rules: <LeadRules app={app} />, track: <LeadTrack app={app} />, list: <LeadList app={app} /> }[new URLSearchParams(location.search).get("m")] || <LeadImport app={app} />}</main></div>);
+ReactDOM.createRoot(document.getElementById("root")).render(<div className="ts-root"><main className="content" style={{ padding: 24 }}>{{ alloc: <LeadAllocate app={app} />, staff: <StaffLeads supabase={supabase} />, fields: <LeadFields app={app} />, rules: <LeadRules app={app} />, track: <LeadTrack app={app} />, list: <LeadList app={app} />, qa: <QaScores app={app} />, myqa: <MyQa supabase={supabase} /> }[new URLSearchParams(location.search).get("m")] || <LeadImport app={app} />}</main></div>);

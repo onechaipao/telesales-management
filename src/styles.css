@@ -1337,3 +1337,16 @@ th.num .th-sort { justify-content:flex-end; }
 .deep-pop-nav { display:flex; align-items:center; gap:6px; }
 .deep-pop-nav select { max-width:240px; }
 .modal-panel.xl .grid-2 .card { box-shadow:none; }
+
+/* คะแนน QA (จาก QAM) */
+.qa-tiles { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:14px; margin-bottom:16px; }
+.qa-tile { background:var(--card, #fff); border:1px solid var(--border); border-top:3px solid var(--ink); border-radius:12px; padding:14px 16px; }
+.qa-tile-l { font-size:12px; color:var(--slate); }
+.qa-tile-v { font-size:22px; font-weight:700; margin:6px 0 4px; font-variant-numeric:tabular-nums; }
+.qa-tile-s { font-size:11.5px; color:var(--slate); }
+.qa-list { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
+.qa-list li { display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:13px; line-height:1.4; }
+.qa-list li > span:not(.pill) { margin-left:auto; font-variant-numeric:tabular-nums; }
+.qa-list li small { flex-basis:100%; color:var(--slate); }
+.qa-list .up { color:var(--jade); }
+@media (max-width: 900px) { .qa-tiles { grid-template-columns:repeat(2, minmax(0,1fr)); } }
