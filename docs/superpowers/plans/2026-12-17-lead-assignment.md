@@ -44,8 +44,8 @@
 ### Task 3 (เฟส 3): แบ่งลีด
 **Files:** Create `src/lib/allocate.js`, `test/allocate.test.mjs`, `src/screens/LeadAllocate.jsx` · migration (+`lead_pool_summary`, `lead_allocate_commit`)
 **Produces:** `allocate({total, people:[{id, hold, score, cap}], mode, min, max, locks}) → [{id, base, perf, total, why}]` (อัลกอริทึมจากต้นแบบ L1: clamp + เกลี่ยตามน้ำหนัก ≤8 รอบ + ปัดเศษใส่คนมากสุด)
-- [ ] test: ผลรวม = total ทุกโหมด, ล็อกคงค่า, ทุกคนชนเพดาน → เหลือ > 0
-- [ ] commit + push
+- [x] test: ผลรวม = total ทุกโหมด, ล็อกคงค่า, ทุกคนชนเพดาน → เหลือ > 0
+- [x] commit + push (v1.16.0)
 
 ### Task 4 (เฟส 4): ลีดของฉัน
 **Files:** Create `src/screens/StaffLeads.jsx` · migration (+`my_leads()`, `my_lead_fields()`)

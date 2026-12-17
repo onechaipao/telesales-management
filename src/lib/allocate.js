@@ -43,7 +43,7 @@ export function allocate({ total, people, mode = "mix", min = 0, max = Infinity,
     if (!x) return { id: p.id, base: 0, perf: 0, total: 0, locked: false, why: "ไม่มีลีดเหลือให้แบ่ง" };
     const lead = mode === "equal" ? `ส่วนแบ่งเท่ากัน ${f0(x.base)}` : mode === "cap" ? `ตามกำลังโทร ${p.cap || 0}/วัน → ${f0(x.base)}` : `พื้นฐาน ${f0(x.base)} + ผลงาน ${f0(x.perf)}`;
     const adj = x.v - Math.round(x.raw);
-    const tail = x.v === max && x.raw > max ? " · ตัดที่เพดาน" : x.v === min && x.raw < min ? " · ปัดขึ้นเป็นขั้นต่ำ" : adj ? ` · ${adj > 0 ? "+" : ""}${adj} จากส่วนที่เกลี่ยให้ผลรวมครบ` : "";
+    const tail = x.v === max && x.raw > max ? " · ตัดที่เพดาน" : x.v === min && x.raw < min ? " · ปัดขึ้นเป็นขั้นต่ำ" : adj ? ` · ${adj > 0 ? "+" : ""}${adj} จากส่วนที่เกลี่ยให้ผลรวมครบ${x.v === max ? " (ถึงเพดาน)" : ""}` : "";
     return { id: p.id, base: Math.round(x.base), perf: Math.round(x.perf), total: x.v, locked: false, why: lead + (hold(p) ? ` − ค้าง ${hold(p)}` : "") + tail };
   });
   const sum = rows.reduce((s, r) => s + r.total, 0);

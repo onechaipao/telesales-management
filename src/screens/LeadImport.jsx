@@ -12,7 +12,7 @@ const n = (v) => thb(v);
 const UNK = "\u0000";
 
 export default function LeadImport({ app }) {
-  const { supabase, flash, fail } = app;
+  const { supabase, flash, fail, setTab } = app;
   const [cfg, setCfg] = useState(null); // {fields, optionsBy, templates}
   const [file, setFile] = useState(null); // {name, wb}
   const [sheet, setSheet] = useState("");
@@ -203,6 +203,7 @@ export default function LeadImport({ app }) {
         {result && <section className="card banner-ok" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <div><b>นำเข้าแล้ว {n(result.imported)} ลีด</b> · ข้าม {n(result.skipped)}
             {result.unknown.length > 0 && <div className="small"><AlertTriangle size={13} /> รหัสพนักงานที่ไม่มีในระบบ ลีดของคนนี้เข้าคลังรอแบ่งแทน: {result.unknown.join(", ")}</div>}</div>
+          {!(direct && hasHolder) && <button className="btn-primary" onClick={() => setTab("leadalloc")}>ไปแบ่งลีดต่อ</button>}
         </section>}
       </>}
     </div>
