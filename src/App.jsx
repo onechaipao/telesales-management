@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react"
 import {
   LayoutDashboard, Users, CalendarDays, LayoutGrid, Upload, Store, Settings2, UserCog,
   LogOut, KeyRound, Eye, EyeOff, Save, AlertCircle, GitCompareArrows, Scale, TrendingUp, Microscope, Inbox, Megaphone, Coins, BookOpen, ShieldCheck,
+  FileSpreadsheet,
 } from "lucide-react";
 import { supabase, isSupabaseConfigured } from "./supabaseClient";
 import { Modal, Field, NavItem } from "./ui";
@@ -24,6 +25,7 @@ const News = lazy(() => import("./screens/News"));
 const Commission = lazy(() => import("./screens/Commission"));
 const Deep = lazy(() => import("./screens/TsmDeep"));
 const QaScores = lazy(() => import("./screens/QaScores"));
+const LeadImport = lazy(() => import("./screens/LeadImport"));
 
 const APP_TITLE = "TSM · Telesales Management";
 const APP_SUB = "ระบบบริหารทีม Telesale";
@@ -283,7 +285,7 @@ export default function App() {
     ["งานประจำวัน", [
       { key: "imports", icon: Upload, label: "นำเข้าข้อมูล" },
       { key: "roster", icon: CalendarDays, label: "ตารางวันหยุด" },
-      // TSM: จัดลีด เก็บไว้ก่อน (ร่างอยู่ใน branch leads-draft) รอวางแผนร่วมกัน
+      ...(perms.manageLeads ? [{ key: "leadimport", icon: FileSpreadsheet, label: "นำเข้าลีด" }] : []),
       { key: "requests", icon: Inbox, label: "คำขอพนักงาน", badge: pendingReq },
     ]],
     ...(perms.manageCommission ? [["ยอดและค่าตอบแทน", [{ key: "targets", icon: TrendingUp, label: "เป้าหมาย" }, { key: "commission", icon: Coins, label: "ค่าคอม" }]]] : []),
@@ -340,6 +342,7 @@ export default function App() {
         {tab === "commission" && perms.manageCommission && <Commission app={app} />}
         {tab === "targets" && perms.manageCommission && <Targets app={app} />}
         {tab === "imports" && <Imports app={app} />}
+        {tab === "leadimport" && perms.manageLeads && <LeadImport app={app} />}
         {tab === "employees" && <Employees app={app} />}
         {tab === "master" && <MasterData app={app} />}
         {tab === "admin" && perms.manageUsers && <AdminPanel app={app} profiles={profiles} onChanged={async () => { await loadProfiles(); await reload("roles"); await refreshOwnProfile(); }} />}

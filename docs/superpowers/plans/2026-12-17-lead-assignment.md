@@ -38,8 +38,8 @@
 ### Task 2 (เฟส 2): นำเข้าลีด
 **Files:** Create `src/lib/leadImport.js`, `test/leadImport.test.mjs`, `src/screens/LeadImport.jsx` · Modify migration (+`lead_import_commit`)
 **Produces:** `mapHeaders(headers, sampleRows, fields) → [{col, header, key|null, by:'alias'|'value'|null}]`, `normalizeOrderNo(v) → string`, `classifyRows(rows, mapping, fields) → {rows, unknown:[{key,value,n}], dupInFile}`, RPC `lead_import_preview(p_orders text[], p_team text) → [{order_no, case, round_id, holder}]`, `lead_import_commit(p_batch jsonb, p_rows jsonb, p_actions jsonb) → jsonb`
-- [ ] test ด้วย assign.xlsx จริง: 735 ลีด, K จับคู่เป็น od จากค่า, "Lead Team A&B ไม่ได้โทร"→"ไม่เคยโทร", นำเข้าซ้ำไม่สร้างใหม่
-- [ ] commit + push
+- [x] test ด้วย assign.xlsx จริง: 735 ลีด, K จับคู่เป็น od จากค่า, "Lead Team A&B ไม่ได้โทร"→"ไม่เคยโทร", นำเข้าซ้ำไม่สร้างใหม่
+- [x] commit + push (v1.15.0)
 
 ### Task 3 (เฟส 3): แบ่งลีด
 **Files:** Create `src/lib/allocate.js`, `test/allocate.test.mjs`, `src/screens/LeadAllocate.jsx` · migration (+`lead_pool_summary`, `lead_allocate_commit`)
