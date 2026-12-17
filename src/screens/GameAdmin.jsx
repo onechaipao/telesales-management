@@ -23,7 +23,7 @@ export default function GameAdmin({ app }) {
   const [tab, setTab] = useState("rules");
   return (
     <div>
-      <PageHead title="เกมและแชท" sub="กติกาเลเวลอาชีพ / ยศการขาย / EXP · สิ่งที่พนักงานเห็นในคุณภาพการขาย · แชท · ข้อมูลตีกลับ" />
+      <PageHead title="เลเวลอาชีพและแชท" sub="กติกาเลเวลอาชีพ / ยศการขาย / EXP · สิ่งที่พนักงานเห็นในคุณภาพการขาย · แชท · ข้อมูลตีกลับ" />
       <div style={{ marginBottom: 14 }}><Seg value={tab} onChange={setTab} options={[{ value: "rules", label: "กติกา EXP" }, { value: "people", label: "เลเวลพนักงาน" }, { value: "qa", label: "คุณภาพการขาย" },
         { value: "chat", label: "แชท" }, { value: "reported", label: "ข้อความที่ถูกรายงาน" }, { value: "returns", label: "นำเข้าตีกลับ" }]} /></div>
       {tab === "rules" && <Rules supabase={supabase} flash={flash} fail={fail} />}

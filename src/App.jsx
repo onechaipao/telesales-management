@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react"
 import {
   LayoutDashboard, Users, CalendarDays, LayoutGrid, Upload, Store, Settings2, UserCog,
   LogOut, KeyRound, Eye, EyeOff, Save, AlertCircle, GitCompareArrows, Scale, TrendingUp, Microscope, Inbox, Megaphone, Coins, BookOpen, ShieldCheck,
-  FileSpreadsheet, Split, SlidersHorizontal, Columns3, Activity, ListChecks, MessageCircle, Gamepad2,
+  FileSpreadsheet, Split, SlidersHorizontal, Columns3, Activity, ListChecks, MessageCircle, Award,
 } from "lucide-react";
 import { supabase, isSupabaseConfigured, setViewAs } from "./supabaseClient";
 import { Modal, Field, NavItem } from "./ui";
@@ -311,7 +311,7 @@ export default function App() {
       { key: "news", icon: Megaphone, label: "ประกาศข่าวสาร" },
       { key: "kb", icon: BookOpen, label: "คลังความรู้" },
       ...(perms.chatSup ? [{ key: "chat", icon: MessageCircle, label: "แชทพนักงาน" }] : []),
-      ...(perms.manageUsers ? [{ key: "game", icon: Gamepad2, label: "เกมและแชท" }] : []),
+      ...(perms.manageUsers ? [{ key: "game", icon: Award, label: "เลเวลอาชีพและแชท" }] : []),
     ]],
     ["จัดการ", [
       { key: "employees", icon: Users, label: "พนักงาน" },
