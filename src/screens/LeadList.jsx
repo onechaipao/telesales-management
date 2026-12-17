@@ -63,7 +63,7 @@ export default function LeadList({ app }) {
     { key: "p", label: "สินค้า", value: (r) => r.vals.p, render: (r) => <span title={r.vals.p}>{String(r.vals.p || "").slice(0, 32)}</span> },
     { key: "team", label: "ทีม", value: (r) => r.team }, { key: "round_no", label: "รอบ", num: true, value: (r) => r.round_no },
     { key: "status", label: "สถานะ", value: (r) => r.status, render: (r) => STATUS[r.status] || r.status },
-    { key: "nickname", label: "ผู้ถือ", value: (r) => r.nickname || "" },
+    { key: "nickname", label: "ผู้ถือ", value: (r) => r.emp_code || "", render: (r) => r.nickname || r.emp_code ? <><b>{r.nickname}</b> <span className="muted small">{r.emp_code}</span></> : "" },
     { key: "outcome", label: "ผลการโทร", value: (r) => r.outcome || "", render: (r) => dot("last", r.outcome) || <span className="muted small">ยังไม่โทร</span> },
     { key: "hist", label: "ประวัติลีด", value: (r) => r.vals.hist || "", render: (r) => dot("hist", r.vals.hist) },
     { key: "amt", label: "ยอดขาย", num: true, value: (r) => (r.vals.amt == null ? null : +r.vals.amt), render: (r) => (r.vals.amt == null ? "" : "฿" + thb(r.vals.amt)) },
@@ -110,7 +110,7 @@ function LeadDetail({ supabase, row, F, fields, onClose }) {
     <Modal title={`ลีด ${row.order_no}`} onClose={onClose} wide="xl">
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1.3fr)", gap: 18 }}>
         <div>
-          <div className="small" style={{ fontWeight: 600, marginBottom: 6 }}>ตอนนี้: ทีม {row.team} รอบ {row.round_no} · {STATUS[row.status]}{row.nickname ? ` · ${row.nickname}` : ""}</div>
+          <div className="small" style={{ fontWeight: 600, marginBottom: 6 }}>ตอนนี้: ทีม {row.team} รอบ {row.round_no} · {STATUS[row.status]}{row.nickname || row.emp_code ? ` · ${row.nickname || ""} (${row.emp_code || "—"})` : ""}</div>
           <dl style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 10px", margin: 0, fontSize: 13 }}>
             {fields.filter((x) => x.key !== "o" && x.key !== "emp" && row.vals[x.key] != null && row.vals[x.key] !== "").map((x) => <Fragment key={x.key}><dt className="muted">{x.label}</dt><dd style={{ margin: 0 }}>{fmtVal(x, row.vals[x.key])}</dd></Fragment>)}
           </dl>

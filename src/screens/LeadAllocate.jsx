@@ -87,7 +87,7 @@ export default function LeadAllocate({ app }) {
     const p = await supabase.rpc("lead_allocation_people", { p_team: team }); if (!p.error) setPeople(p.data);
   };
 
-  const name = (id) => people.find((p) => p.employee_id === id)?.nickname || "?";
+  const name = (id) => { const p = people.find((x) => x.employee_id === id); return p ? `${p.nickname} (${p.emp_code})` : "?"; };
   return (
     <div>
       <PageHead title="แบ่งลีด" sub="เลือกลีดจากคลังรอแบ่ง → ระบบเสนอการแบ่ง → ซุปปรับและล็อก → ยืนยันครั้งเดียว ทุกคนได้รับพร้อมกัน · ย้อนกลับได้ เก็บประวัติทุกรอบ">
