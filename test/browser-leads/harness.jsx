@@ -4,6 +4,7 @@ import ReactDOM from "react-dom/client";
 import "../../src/styles.css";
 import LeadImport from "../../src/screens/LeadImport";
 import LeadAllocate from "../../src/screens/LeadAllocate";
+import StaffLeads from "../../src/screens/StaffLeads";
 const P = (ab, c) => ({ ADMIN: "edit", SUP: "edit", "team:A": ab, "team:B": ab, "team:C": c });
 const fields = [["o", "เลขออเดอร์", "order", ["หมายเลขคำสั่งซื้อภายใน", "หมายเลขออเดอร์"], P("view", "view")], ["emp", "ผู้ถือ (รหัสพนักงาน)", "text", ["รหัสพนักงาน"], {}],
   ["code", "รหัสสินค้า", "text", ["รหัสสินค้า"], P("view", "view")], ["p", "ชื่อสินค้า", "text", ["ชื่อสินค้า"], P("view", "view")], ["pr", "ราคา", "money", ["ราคา"], P("view", "view")],
@@ -21,8 +22,17 @@ window.__calls = [];
 const supabase = {
   from: (t) => q(t === "lead_fields" ? fields : t === "lead_field_options" ? options : t === "lead_import_templates" ? templates
     : t === "allocation_runs" ? [{ id: "r0", created_at: "2026-12-16T02:00:00Z", mode: "cap", total: 735, params: {} }] : []),
-  rpc: async (fn, a) => { window.__calls.push([fn, fn === "lead_import_commit" ? { batch: a.p_batch, n: a.p_rows.length, actions: a.p_actions, first: a.p_rows[0] } : a.p_orders?.length]);
+  rpc: async (fn, a = {}) => { window.__calls.push([fn, fn === "lead_import_commit" ? { batch: a.p_batch, n: a.p_rows.length, actions: a.p_actions, first: a.p_rows[0] } : a.p_orders?.length]);
     if (fn === "lead_import_preview") return { data: a.p_orders.map((o, i) => ({ order_no: o, lead_case: i % 7 === 0 ? "open_same" : i % 11 === 0 ? "waiting" : "new", available_from: "2027-01-20" })), error: null };
+    if (fn === "my_lead_fields") return { data: [["o", "เลขออเดอร์", "order", "view"], ["p", "ชื่อสินค้า", "text", "view"], ["pr", "ราคา", "money", "view"], ["last", "เหตุผลการโทร", "list", "edit"], ["cb", "วันนัดโทรกลับ", "date", "edit"],
+      ["abprod", "สินค้าที่ทีม AB ขายได้", "text", "view"], ["note", "ข้อความปิดการขาย/หมายเหตุ", "text", "edit"], ["amt", "ยอดขาย", "money", "edit"], ["newo", "New Order", "order", "edit"], ["hist", "ประวัติลีด", "list", "view"], ["od", "วันที่ออเดอร์เดิม", "date", "view"], ["age", "อายุลีด (วัน)", "number", "view"]]
+      .map(([key, label, kind, access], i) => ({ key, label, kind, access, sort_order: i, options: key === "last" ? [["ขายได้-COD", "#0E8A6A", { close: true, needs_order: true }], ["ขายได้-นัดจัดส่ง", "#2F6F5E", { close: true, needs_order: true }], ["นัดติดต่อกลับ", "#3E7CB1", { callback: true }], ["อัฟไม่สำเร็จ", "#B8791F", { close: true }], ["ไม่รับสาย", "#98A2B3", {}], ["ไม่มีสัญญาณ", "#C7CDD4", {}], ["ปฏิเสธก่อนนำเสนอ/ตัดสาย", "#C1443B", { close: true }]].map(([label, color, flags]) => ({ label, color, flags }))
+        : key === "hist" ? [{ label: "AB ขายได้", color: "#0E8A6A", flags: {} }, { label: "ไม่เคยโทร", color: "#98A2B3", flags: {} }] : [] })), error: null };
+    if (fn === "my_leads") return { data: window.__leads.filter((r) => a.p_view === "done" ? r.closed : !r.closed), error: null };
+    if (fn === "my_lead_history") return { data: [{ at: "2026-12-17T03:10:00+00:00", kind: "assign", round_no: 2, team: "C", outcome: null, who: "ซุป" }, { at: "2026-11-02T05:00:00+00:00", kind: "update", round_no: 1, team: "A", outcome: "ขายได้-COD", who: "เอื้อง" }], error: null };
+    if (fn === "lead_update_round") { const r = window.__leads.find((x) => x.round_id === a.p_round), m = { ...r.vals, ...a.p_values };
+      if (["ขายได้-COD", "ขายได้-นัดจัดส่ง"].includes(m.last) && (!m.newo || !m.amt)) return { data: null, error: { message: `"${m.last}" ต้องใส่ New Order และยอดขาย` } };
+      r.vals = m; if (["ขายได้-COD", "ขายได้-นัดจัดส่ง", "อัฟไม่สำเร็จ", "ปฏิเสธก่อนนำเสนอ/ตัดสาย"].includes(m.last)) r.closed = true; return { data: {}, error: null }; }
     if (fn === "lead_pool_summary") return { data: { ready: a.p_filter.hist ? 2400 : 9602, pool_all: 9690, waiting: 88, waiting_next: "2026-12-20", by_hist: { "": 7202, "AB ขายได้": 2400 },
       batches: [{ id: "b1", file_name: "ลีด 16-12-69.xlsx", n: 9602 }], od_min: "2026-09-12", od_max: "2026-12-16" }, error: null };
     if (fn === "lead_allocation_people") return { data: "ส้ม เชน ซีน เมย์ พู่กัน น้อยหน่า กบ แอ๊ด นุช ฝ้าย รุทธ์ ออย เฟย แนท โอ๋ ปุ๊กลุ๊ก เอ๋ ดา วุ้นเส้น".split(" ").map((nk, i) => ({
@@ -33,6 +43,9 @@ const supabase = {
     return { data: null, error: null }; },
 };
 window.confirm = () => true;
+window.__leads = Array.from({ length: 40 }, (_, i) => ({ round_id: "r" + i, order_no: String(4306727 + i * 13), round_no: 2, status: "assigned", closed: false,
+  vals: { p: ["ยาหม่องสมุนไพร", "เตาแก๊ส 2 หัว", "ประแจแหวน YETI", "กระทะเหล็ก"][i % 4], pr: [99, 490, 999, 350][i % 4], abprod: i % 3 ? "กรรไกรตัดกิ่ง" : undefined, hist: i % 3 ? "AB ขายได้" : "ไม่เคยโทร",
+    od: `2026-${i % 2 ? "10" : "11"}-${String(1 + (i % 27)).padStart(2, "0")}`, age: 30 + i, ...(i % 6 === 0 ? { last: "ไม่รับสาย" } : {}), ...(i % 10 === 1 ? { last: "นัดติดต่อกลับ", cb: i < 20 ? "2026-12-10" : "2027-01-05" } : {}) } }));
 const app = { supabase, setTab: (t) => console.log('tab', t), perms: { manageLeads: true }, profile: {}, m: { teams: [{ code: "A", name: "ทีม A" }, { code: "B", name: "ทีม B" }, { code: "C", name: "ทีม C" }] },
   flash: (m) => console.log("flash", m), fail: (...x) => console.error("fail", ...x) };
-ReactDOM.createRoot(document.getElementById("root")).render(<div className="ts-root"><main className="content" style={{ padding: 24 }}>{new URLSearchParams(location.search).get("m") === "alloc" ? <LeadAllocate app={app} /> : <LeadImport app={app} />}</main></div>);
+ReactDOM.createRoot(document.getElementById("root")).render(<div className="ts-root"><main className="content" style={{ padding: 24 }}>{{ alloc: <LeadAllocate app={app} />, staff: <StaffLeads supabase={supabase} /> }[new URLSearchParams(location.search).get("m")] || <LeadImport app={app} />}</main></div>);

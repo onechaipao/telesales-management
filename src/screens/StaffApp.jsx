@@ -1,7 +1,7 @@
 import { VERSION_TEXT } from "../version";
 import TsmLogo from "../components/TsmLogo";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { Settings, Copy, Check, LogOut, TrendingUp, CalendarDays, LayoutGrid, Inbox, KeyRound, ChevronLeft, ChevronRight, ShieldAlert, Send, X, Megaphone, Pin, AlertTriangle, Home as HomeIcon, Menu, BookOpen } from "lucide-react";
+import { Settings, Copy, Check, LogOut, TrendingUp, CalendarDays, LayoutGrid, Inbox, KeyRound, ChevronLeft, ChevronRight, ShieldAlert, Send, X, Megaphone, Pin, AlertTriangle, Home as HomeIcon, Menu, BookOpen, PhoneCall } from "lucide-react";
 import {
   ComposedChart, LineChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ReferenceArea,
 } from "recharts";
@@ -11,6 +11,7 @@ import { Tiles, Chart, ConversionChart, Donut, topN, roll7, money, pctS, k } fro
 import { RichView, textOf } from "../lib/richText";
 import ErrorBoundary from "../components/ErrorBoundary";
 import { MyPerformance } from "./StaffTsm";
+import StaffLeads from "./StaffLeads";
 import { TsmHome, TsmRoster, TsmDayDetail } from "./StaffTsmParts";
 import { CommissionCard, NewsRail, Knowledge, newsWhen, CopyPages } from "./StaffParts";
 
@@ -357,11 +358,11 @@ function NewsList({ news, onRead }) {
 
 /* ---------------- shell ---------------- */
 const SECTIONS = {
-  home: [HomeIcon, "หน้าแรก"], perf: [TrendingUp, "ผลงานของฉัน"], roster: [CalendarDays, "วันหยุดของฉัน"],
+  home: [HomeIcon, "หน้าแรก"], leads: [PhoneCall, "ลีดของฉัน"], perf: [TrendingUp, "ผลงานของฉัน"], roster: [CalendarDays, "วันหยุดของฉัน"],
   req: [Inbox, "ขอลา / สลับวันหยุด"], kb: [BookOpen, "คลังความรู้"], news: [Megaphone, "ข่าวสาร"], acc: [Settings, "โปรไฟล์ / ตั้งค่า"],
 };
 const SUBTITLE = {
-  home: "ภาพรวมวันนี้และเดือนนี้", perf: "ยอดขาย คะแนน และจุดที่ควรพัฒนา เทียบกับทั้งทีม", roster: "ตารางวันหยุดรายเดือน · คลิกวันที่เพื่อดูผลงานวันนั้น",
+  home: "ภาพรวมวันนี้และเดือนนี้", leads: "ลีดในมือ วางแผนโทรเอง กดแถวเพื่อบันทึกผล", perf: "ยอดขาย คะแนน และจุดที่ควรพัฒนา เทียบกับทั้งทีม", roster: "ตารางวันหยุดรายเดือน · คลิกวันที่เพื่อดูผลงานวันนั้น",
   pages: "เพจที่ได้รับมอบหมายในแต่ละวัน", req: "ยื่นและติดตามคำขอลา / สลับวันหยุด", kb: "สคริปต์ ข้อมูลสินค้า และวิธีทำงาน", news: "ประกาศจากหัวหน้าและผู้ดูแล", acc: "ข้อมูลของฉัน และการเปลี่ยนรหัสผ่าน",
 };
 export default function StaffApp({ supabase, onLogout }) {
@@ -437,6 +438,7 @@ export default function StaffApp({ supabase, onLogout }) {
             {forced ? <Account supabase={supabase} forced onDone={loadInfo} /> : <>
               {tab === "home" && <TsmHome supabase={supabase} info={info} go={setTab} openDay={setDay} unread={unread.length} />}
               {tab === "news" && <NewsList news={news} onRead={readNews} />}
+              {tab === "leads" && <StaffLeads supabase={supabase} />}
               {tab === "perf" && <MyPerformance supabase={supabase} />}
               {tab === "roster" && <TsmRoster supabase={supabase} openDay={setDay} />}
               {tab === "req" && <MyRequests supabase={supabase} incoming={incoming} reloadIncoming={loadIncoming} />}

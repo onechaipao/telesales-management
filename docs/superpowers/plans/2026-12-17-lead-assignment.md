@@ -49,7 +49,7 @@
 
 ### Task 4 (เฟส 4): ลีดของฉัน
 **Files:** Create `src/screens/StaffLeads.jsx` · migration (+`my_leads()`, `my_lead_fields()`)
-- [ ] คอลัมน์ตามสิทธิ์ ซ่อน/ดู/แก้ · ป๊อปอัปบันทึกผล ก่อน/ถัดไป · commit + push
+- [x] คอลัมน์ตามสิทธิ์ ซ่อน/ดู/แก้ · ป๊อปอัปบันทึกผล ก่อน/ถัดไป · commit + push (v1.17.0)
 
 ### Task 5 (เฟส 5): ตั้งค่า
 **Files:** Create `src/screens/LeadFields.jsx`, `src/screens/LeadRules.jsx`
