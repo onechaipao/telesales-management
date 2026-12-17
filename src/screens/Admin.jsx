@@ -174,7 +174,7 @@ function UserModal({ user, isSelf, roles, employees, onClose, onSave, onReset, o
   );
 }
 
-const TEAM_SCOPE = { viewAsStaff: "viewAsTeams", chatSup: "chatTeams" };
+const TEAM_SCOPE = { viewAsStaff: "viewAsTeams", chatSup: "chatTeams", assignMissions: "missionTeams" };
 function RoleModal({ role, teams = [], onClose, onSave }) {
   const [v, setV] = useState(role || { code: "", name: "", description: "", permissions: {}, sort_order: 100 });
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
@@ -182,7 +182,7 @@ function RoleModal({ role, teams = [], onClose, onSave }) {
     if (!v.code.trim() || !v.name.trim()) { setErr("กรุณากรอกรหัสและชื่อบทบาท"); return; }
     setBusy(true);
     const e = await onSave({ code: v.code.trim().toUpperCase(), name: v.name.trim(), description: v.description || null, sort_order: Number(v.sort_order) || 100,
-      permissions: { ...Object.fromEntries(PERMISSION_FIELDS.map((p) => [p.key, !!v.permissions?.[p.key]])), viewAsTeams: v.permissions?.viewAsStaff ? (v.permissions?.viewAsTeams || []) : [], chatTeams: v.permissions?.chatSup ? (v.permissions?.chatTeams || []) : [] } });
+      permissions: { ...Object.fromEntries(PERMISSION_FIELDS.map((p) => [p.key, !!v.permissions?.[p.key]])), viewAsTeams: v.permissions?.viewAsStaff ? (v.permissions?.viewAsTeams || []) : [], chatTeams: v.permissions?.chatSup ? (v.permissions?.chatTeams || []) : [], missionTeams: v.permissions?.assignMissions ? (v.permissions?.missionTeams || []) : [] } });
     setBusy(false); if (e) setErr(e); else onClose();
   };
   return (

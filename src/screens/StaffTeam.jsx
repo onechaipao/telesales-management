@@ -13,6 +13,7 @@ const ago = (iso) => {
 function feedText(f) {
     if (f.kind === "level_up") return <><b>{f.nickname}</b> ขึ้น <b>Lv.{f.body.level}</b> แล้ว</>;
     if (f.kind === "rank_up") return <><b>{f.nickname}</b> เลื่อนยศเป็น <b style={{ color: (RANK_STYLE[f.body.rank] || [])[0] }}>{f.body.rank}</b> (Lv.{f.body.level}) 🎉</>;
+    if (f.kind === "mission_team") return <>ทีมเราทำภารกิจ <b>“{f.body.title}”</b> สำเร็จ! 🎯</>;
     if (f.kind === "team_target") return <>ทีมเราถึงเป้ารวมของวันแล้ว <b>{f.body.pct}%</b> ทุกคนเก่งมาก</>;
     if (f.kind === "kudos") return <><b>{f.nickname}</b> ส่งกำลังใจให้ <b>{f.body.to_nickname}</b>{f.body.note ? <> · “{f.body.note}”</> : null}</>;
     return f.kind;

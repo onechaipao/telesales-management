@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react"
 import {
   LayoutDashboard, Users, CalendarDays, LayoutGrid, Upload, Store, Settings2, UserCog,
   LogOut, KeyRound, Eye, EyeOff, Save, AlertCircle, GitCompareArrows, Scale, TrendingUp, Microscope, Inbox, Megaphone, Coins, BookOpen, ShieldCheck,
-  FileSpreadsheet, Split, SlidersHorizontal, Columns3, Activity, ListChecks, MessageCircle, Award,
+  FileSpreadsheet, Split, SlidersHorizontal, Columns3, Activity, ListChecks, MessageCircle, Award, Target,
 } from "lucide-react";
 import { supabase, isSupabaseConfigured, setViewAs } from "./supabaseClient";
 import { Modal, Field, NavItem } from "./ui";
@@ -33,6 +33,7 @@ const LeadList = lazy(() => import("./screens/LeadList"));
 const LeadFields = lazy(() => import("./screens/LeadFields"));
 const LevelAdmin = lazy(() => import("./screens/LevelAdmin"));
 const ChatAdmin = lazy(() => import("./screens/ChatAdmin"));
+const MissionAdmin = lazy(() => import("./screens/MissionAdmin"));
 
 const APP_TITLE = "TSM · Telesales Management";
 const APP_SUB = "ระบบบริหารทีม Telesale";
@@ -311,6 +312,7 @@ export default function App() {
       { key: "news", icon: Megaphone, label: "ประกาศข่าวสาร" },
       { key: "kb", icon: BookOpen, label: "คลังความรู้" },
       ...(perms.chatSup || perms.manageUsers ? [{ key: "chat", icon: MessageCircle, label: "แชทพนักงาน" }] : []),
+      ...(perms.assignMissions || perms.manageUsers ? [{ key: "missions", icon: Target, label: "ภารกิจ" }] : []),
     ]],
     ["จัดการ", [
       { key: "employees", icon: Users, label: "พนักงาน" },
@@ -369,6 +371,7 @@ export default function App() {
         {tab === "leadlist" && perms.manageLeads && <LeadList app={app} />}
         {tab === "leadfields" && perms.manageUsers && <LeadFields app={app} />}
         {tab === "chat" && (perms.chatSup || perms.manageUsers) && <ChatAdmin app={app} />}
+        {tab === "missions" && (perms.assignMissions || perms.manageUsers) && <MissionAdmin app={app} />}
         {tab === "level" && perms.manageUsers && <LevelAdmin app={app} />}
         {tab === "employees" && <Employees app={app} />}
         {tab === "master" && <MasterData app={app} />}

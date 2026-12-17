@@ -396,6 +396,8 @@ export default function StaffApp({ supabase, onLogout, viewAs = null }) {
     f(); const t = setInterval(f, 30000); return () => clearInterval(t);
   }, [info, viewAs, tab]);
   const [lvMsg, closeLv] = useLevelChange(supabase, !viewAs);
+  const [newMissions, setNewMissions] = useState(0);
+  useEffect(() => { if (!info) return undefined; const f = () => supabase.rpc("my_missions").then(({ data }) => setNewMissions((data || []).filter((m) => m.new && m.status !== "ended").length)); f(); const t = setInterval(f, 300000); return () => clearInterval(t); }, [info, tab]);
   const askSup = viewAs ? null : (msg) => { setChatDraft(msg); setTab("chat"); };
   const [news, setNews] = useState(null);
   const loadNews = useCallback(() => supabase.rpc("my_news").then(({ data }) => setNews(data || [])), [supabase]);
@@ -415,7 +417,7 @@ export default function StaffApp({ supabase, onLogout, viewAs = null }) {
   const popup = !shield && !info.must_change_password ? unread.find((a) => a.important) : null;
   const bar = (news || []).find((a) => !a.is_read) || (news || []).find((a) => a.pinned);
   const toAnswer = (incoming || []).filter((r) => r.status === "pending" && r.partner_status === "pending").length;
-  const badge = { news: unread.length, req: toAnswer, chat: chatUnread };
+  const badge = { news: unread.length, req: toAnswer, chat: chatUnread, perf: newMissions };
   const [Icon, title] = SECTIONS[tab];
   const initial = (info.nickname || info.emp_code || "?").slice(0, 1);
   const forced = info.must_change_password;

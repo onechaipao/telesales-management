@@ -3,7 +3,7 @@
 # ใช้ตัวแปร PSQL ได้ (ค่าเริ่มต้น: psql ของ postgres ในเครื่อง)
 set -euo pipefail
 cd "$(dirname "$0")"
-PSQL=${PSQL:-"sudo -u postgres psql"}
+PSQL=${PSQL:-"sudo -u postgres env PGTZ=Asia/Bangkok psql"}  # วันที่ในเทสต์ = วันที่ไทย เหมือนระบบจริง
 P="$PSQL -q -v ON_ERROR_STOP=1"
 $P -c "drop database if exists tsm_test" -c "create database tsm_test" >/dev/null 2>&1
 DB="$P -d tsm_test"
@@ -26,4 +26,6 @@ echo "$out" | grep -E "OK|skip"
 out=$($DB -f view_as.sql 2>&1) || { echo "$out" | grep -E "FAIL|ERROR"; exit 1; }
 echo "$out" | grep -E "OK"
 out=$($DB -f game.sql 2>&1) || { echo "$out" | grep -E "FAIL|ERROR"; exit 1; }
+echo "$out" | grep -E "OK"
+out=$($DB -f missions.sql 2>&1) || { echo "$out" | grep -E "FAIL|ERROR"; exit 1; }
 echo "$out" | grep -E "OK"

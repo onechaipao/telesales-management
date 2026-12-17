@@ -1510,4 +1510,29 @@ th.num .th-sort { justify-content:flex-end; }
 .pulse-t { flex:1; min-width:0; }
 .pulse-btn { width:100%; justify-content:center; margin-top:6px; }
 @media (max-width: 860px) { .perf-top, .perf-two { grid-template-columns:1fr; } .level-hero { gap:14px; padding:18px; } }
-@media (prefers-reduced-motion: reduce) { .level-banner, .level-bar i { animation:none; transition:none; } }
+@media (prefers-reduced-motion: reduce) { .level-banner, .level-bar i { animation:none; transition:none; } }/* v1.25 ภารกิจ */
+.ms-list { display:grid; gap:12px; }
+.ms-card { display:grid; gap:10px; }
+.ms-head { display:flex; justify-content:space-between; gap:10px; align-items:flex-start; } .ms-head > div { display:grid; gap:2px; min-width:0; } .ms-head b { font-size:15px; }
+.ms-status { flex-shrink:0; font-size:12px; font-weight:700; padding:3px 10px; border-radius:99px; background:#EEF2F6; color:var(--slate); }
+.ms-status.s-active { background:#E0F2FE; color:#0369A1; } .ms-status.s-ended { background:#ECFDF5; color:#047857; } .ms-status.s-cancelled { background:#FEF2F2; color:#B42318; }
+.ms-note { margin:0; font-size:13px; color:var(--slate); }
+.ms-team { font-size:13.5px; display:grid; gap:6px; } .ms-team svg { vertical-align:-2px; }
+.ms-tbl td { padding:5px 6px; }
+.ms-foot { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+.ms-days { display:flex; flex-wrap:wrap; gap:4px; }
+.ms-day { width:26px; height:26px; border-radius:6px; display:grid; place-items:center; font-size:11.5px; font-weight:700; background:#EEF2F6; color:var(--slate); }
+.ms-day.ok { background:#0F766E; color:#fff; } .ms-day.no { background:#FECACA; color:#991B1B; } .ms-day.cur { outline:2px solid #2563EB; outline-offset:1px; }
+.ms-form { display:grid; gap:12px; }
+.ms-row { display:flex; gap:12px; flex-wrap:wrap; } .ms-row > * { flex:1 1 150px; }
+.ms-people { display:grid; gap:10px; max-height:260px; overflow:auto; padding:2px; }
+.ms-team-h { display:flex; gap:10px; align-items:baseline; margin-bottom:4px; }
+.ms-chips, .ms-presets { display:flex; flex-wrap:wrap; gap:6px; }
+.ms-chip { display:inline-flex; align-items:center; gap:4px; border:1px solid #D0D5DD; background:#fff; border-radius:99px; padding:4px 10px; font:inherit; font-size:12.5px; cursor:pointer; }
+.ms-chip small { color:var(--slate); } .ms-chip.on { background:#0F766E; border-color:#0F766E; color:#fff; } .ms-chip.on small { color:#CCFBF1; }
+.ms-sug { display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:10px 12px; border-radius:10px; background:#F5F3FF; font-size:13px; color:#4C1D95; }
+.ms-repeat { display:flex; gap:8px; align-items:flex-start; margin-top:8px; padding:10px 12px; border-radius:10px; background:#FFFBEB; font-size:13px; cursor:pointer; }
+.link-btn { border:0; background:none; color:#0F766E; font:inherit; font-size:12.5px; cursor:pointer; text-decoration:underline; padding:0; }
+.mission-tile { border-left:4px solid #D97706; } .mission-tile.done { border-left-color:#0F766E; } .mission-tile.missed { opacity:.7; border-left-color:#98A2B3; }
+.mission-msg { font-style:italic; }
+.new-dot { margin-left:6px; font-size:10.5px; font-weight:800; color:#fff; background:#DC2626; padding:1px 6px; border-radius:99px; vertical-align:2px; }

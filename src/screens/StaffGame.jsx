@@ -6,6 +6,7 @@ import { thb, todayIso, addDays } from "../lib/helpers";
 import { monthScores } from "../lib/scores";
 import { Leaderboard } from "./StaffDeep";
 import { TeamPulse } from "./StaffTeam";
+import { metricName, fmtMetric, pctOf, dShort, isLead } from "../lib/missions";
 
 const money = (v) => `฿${thb(v || 0)}`;
 const monthEnd = (m) => { const [y, mm] = m.split("-").map(Number); return new Date(Date.UTC(y, mm, 0)).toISOString().slice(0, 10); };
@@ -19,7 +20,7 @@ const rs = (r) => RANK_STYLE[r] || RANK_STYLE.Bronze;
 const KIND = {
   perf: "ยอดเทียบเป้า", conv: "Conversion", streak: "ถึงเป้าติดกัน", leads_done: "บันทึกลีดครบ", cb_done: "โทรกลับตามนัด", callback_late: "นัดเลยกำหนด",
   month_target: "เป้าทั้งเดือน", sales_low: "ยอดต่ำ", qa_quality: "คุณภาพการขาย", qa_excellent: "เคส Excellent", qa_improved: "QA ดีขึ้น", qa_low: "QA ต่ำ",
-  qa_risk: "เคส Risk", qa_critical: "เคส Critical", returns: "ตีกลับ",
+  qa_risk: "เคส Risk", qa_critical: "เคส Critical", returns: "ตีกลับ", mission: "ภารกิจ",
 };
 
 // ตรายศ: ทรงข้าวหลามตัด ไล่สีตามยศ เรืองแสงเบาๆ
@@ -120,6 +121,7 @@ export function MyPerformance({ supabase, viewing = false, go }) {
   const [future, setFuture] = useState(0);
   const [cb, setCb] = useState([]);
   const [rankPos, setRankPos] = useState(null);
+  const [missions, setMissions] = useState([]);
   const [err, setErr] = useState("");
   useEffect(() => {
     Promise.all([
@@ -129,7 +131,10 @@ export function MyPerformance({ supabase, viewing = false, go }) {
       supabase.rpc("my_roster", { p_from: addDays(t, 1), p_to: to }),
       supabase.rpc("my_callbacks", { p_from: t, p_to: t }),
       supabase.rpc("my_leaderboard", { p_period: "month" }),
-    ]).then(([a, b, c, d, e, f]) => {
+      supabase.rpc("my_missions"),
+    ]).then(([a, b, c, d, e, f, mi]) => {
+      setMissions(mi.data || []);
+      if (!viewing && (mi.data || []).some((m) => m.new)) supabase.rpc("my_missions_seen");
       if (a.error) setErr(a.error.message); else setG(a.data);
       setRows((b.data || []).map((r) => ({ ...r, employee_id: r.who }))); setTg(c.data || []);
       setFuture((d.data || []).filter((r) => r.shift_code && !r.leave_code).length);
@@ -184,6 +189,10 @@ export function MyPerformance({ supabase, viewing = false, go }) {
         <div className="sx-tile"><span>สถิติสูงสุดวันเดียว</span><b>{money(best)}</b><small>เดือนนี้</small></div>
       </div>
 
+      {missions.length > 0 && <>
+        <div className="sec-head"><h3>ภารกิจจากหัวหน้า</h3><span>ทำสำเร็จรับ EXP เพิ่ม · ไม่สำเร็จไม่หัก</span></div>
+        <div className="challenge-grid">{missions.map((m) => <MissionTile key={m.id} m={m} />)}</div>
+      </>}
       {challenges.length > 0 && <>
         <div className="sec-head"><h3>ความท้าทาย</h3>{lastLabel && <span>จากข้อมูลล่าสุด {lastLabel}{perShift ? ` · เหลือ ${future} กะ ต้องทำวันละ ${money(perShift)}` : ""}</span>}</div>
         <div className="challenge-grid">{challenges.map((c) => (
@@ -217,6 +226,26 @@ export function MyPerformance({ supabase, viewing = false, go }) {
             <span className="exp-kind">{KIND[l.kind] || l.kind}</span><span className="exp-note">{l.note}</span><span className="muted small">{l.day.slice(8)}/{l.day.slice(5, 7)}</span></li>
         ))}</ul> : <p className="muted small">ยังไม่มีรายการ EXP · ระบบคำนวณทุกคืน</p>}
         <p className="muted small" style={{ marginTop: 8 }}>EXP ได้จากยอดเทียบเป้า Conversion วินัยลีด คุณภาพการขาย และอัตราตีกลับ · ระบบคำนวณใหม่ทุกคืน</p>
+      </div>
+    </div>
+  );
+}
+
+// ภารกิจที่หัวหน้ามอบหมาย: วงแหวนความคืบหน้า · ภารกิจทีมรวม = ยอดรวมทีม
+function MissionTile({ m }) {
+  const team = m.mode === "team_sum", v = team ? m.team_value : m.me?.value;
+  const p = pctOf(v, m.target, m.compare), done = m.me?.done, ended = m.status === "ended";
+  const daily = !!m.group_id, today = todayIso();
+  const when = m.status === "upcoming" ? `เริ่ม ${dShort(m.d_from)}` : daily ? (m.d_from === today ? "ภารกิจวันนี้" : `ภารกิจวันที่ ${dShort(m.d_from)}`) : `${dShort(m.d_from)}–${dShort(m.d_to)}`;
+  return (
+    <div className={"challenge mission-tile" + (done ? " done" : "") + (ended && !done ? " missed" : "")}>
+      <Ring pct={p} color={done ? "#0F766E" : team ? "#7C3AED" : "#D97706"} label={done ? "✓" : `${Math.round(p)}%`} />
+      <div>
+        <b>{m.title}{m.new && <span className="new-dot">ใหม่</span>}</b>
+        <span>{team ? `ทีม${m.team ? " " + m.team : ""} รวมกัน · ` : ""}{metricName(m.metric)}{isLead(m.metric) && m.params?.product ? ` (${m.params.product})` : ""} {fmtMetric(m.metric, v)} / {fmtMetric(m.metric, m.target)}</span>
+        <span>{when} · จาก {m.by || "หัวหน้า"}</span>
+        {m.note && <span className="mission-msg">“{m.note}”</span>}
+        <em>{done ? `สำเร็จแล้ว ได้ +${m.exp} EXP` : ended ? "ไม่สำเร็จ ครั้งหน้าเอาใหม่" : p >= 100 ? `ถึงเป้าแล้ว! รับ +${m.exp} EXP ตอนระบบคำนวณคืนนี้` : `สำเร็จ รับ +${m.exp} EXP`}</em>
       </div>
     </div>
   );
