@@ -258,3 +258,25 @@ begin
   perform pg_temp.fails($q$select * from public.my_leads()$q$, 'เฉพาะพนักงาน');
   raise notice 'OK my leads: visible columns only, open/done views, callback needs a date, history only for own lead';
 end $$;
+
+-- ===== เฟส 5: ตั้งค่า =====
+do $$ declare t text;
+begin
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000001');  -- ผู้ดูแล
+  select string_agg(value || ':' || n, ',') into t from public.lead_field_values('p') where value in ('เตาแก๊ส 2 หัว', 'สินค้า 1');
+  if t is null or t not like '%สินค้า 1:1%' then raise exception 'FAIL field values %', t; end if;
+  if not exists (select 1 from public.lead_field_values('hist') where value = 'ไม่ใช่ตัวเลือก') then raise exception 'FAIL raw values included'; end if;
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000002');  -- ซุป
+  perform pg_temp.fails($q$select * from public.lead_field_values('p')$q$, 'เฉพาะผู้ดูแลระบบ');
+  perform public.lead_set_cooldown('A', 'B', 'ไม่รับสาย', 2);
+  if public.lead_cooldown_days('A', 'B', 'ไม่รับสาย') <> 2 then raise exception 'FAIL set route'; end if;
+  perform public.lead_clear_cooldown('A', 'B', 'ไม่รับสาย');
+  if public.lead_cooldown_days('A', 'B', 'ไม่รับสาย') <> 0 then raise exception 'FAIL clear route'; end if;
+  perform public.lead_set_alloc_rules('{"C":{"mode":"equal","min":100,"max":400,"deductHold":false,"returnDays":5}}');
+  if (select value -> 'C' ->> 'mode' from public.app_settings where key = 'lead_alloc_rules') <> 'equal' then raise exception 'FAIL rules'; end if;
+  perform pg_temp.fails($q$select public.lead_set_alloc_rules('{"C":{"mode":"equal","min":500,"max":400}}')$q$, 'ไม่น้อยกว่าขั้นต่ำ');
+  perform pg_temp.fails($q$select public.lead_set_alloc_rules('{"Z":{"mode":"equal"}}')$q$, 'ไม่พบทีม');
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000005');  -- ผู้บริหาร
+  perform pg_temp.fails($q$select public.lead_set_alloc_rules('{}')$q$, 'ไม่มีสิทธิ์');
+  raise notice 'OK settings: existing values for list conversion (admin), wait-day add/clear and allocation rules (sup), guards';
+end $$;
