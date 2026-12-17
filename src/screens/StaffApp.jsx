@@ -10,7 +10,7 @@ import { thb, todayIso, monthStart, fmtShort, fmtDate, fmtDateDow, addDays, TH_D
 import { Tiles, Chart, ConversionChart, Donut, topN, roll7, money, pctS, k } from "./DeepDive";
 import { RichView, textOf } from "../lib/richText";
 import ErrorBoundary from "../components/ErrorBoundary";
-import { MyPerformance } from "./StaffGame";
+import { MyPerformance, useLevelChange, LevelBanner } from "./StaffGame";
 import { MyCalendar } from "./StaffCalendar";
 import { SalesQuality } from "./StaffQuality";
 import { MyDeep } from "./StaffDeep";
@@ -367,7 +367,7 @@ const SECTIONS = {
   roster: [CalendarDays, "ปฏิทินของฉัน"], team: [UsersIcon, "ทีมของฉัน"], chat: [MessageCircle, "แชท"], req: [Inbox, "ขอลา / สลับวันหยุด"], kb: [BookOpen, "คลังความรู้"], news: [Megaphone, "ข่าวสาร"], acc: [Settings, "โปรไฟล์ / ตั้งค่า"],
 };
 const SUBTITLE = {
-  home: "ภาพรวมวันนี้และเดือนนี้", leads: "ลีดในมือ วางแผนโทรเอง กดแถวเพื่อบันทึกผล", qa: "ส่วนที่ดี ส่วนที่ต้องปรับปรุง และคำแนะนำ · จากระบบ QAM ทุกวัน 19:00", perf: "เลเวลอาชีพ ยศการขาย ภารกิจ และโค้ชแนะนำ", roster: "วันทำงาน วันหยุด ยอดรายวัน และนัดโทรกลับ",
+  home: "ภาพรวมวันนี้และเดือนนี้", leads: "ลีดในมือ วางแผนโทรเอง กดแถวเพื่อบันทึกผล", qa: "ส่วนที่ดี ส่วนที่ต้องปรับปรุง และคำแนะนำ · จากระบบ QAM ทุกวัน 19:00", perf: "เลเวลอาชีพ ความท้าทาย ไต่อันดับ และคำแนะนำจากผลงาน", roster: "วันทำงาน วันหยุด ยอดรายวัน และนัดโทรกลับ",
   deep: "จุดแข็ง จุดอ่อน แนวโน้ม และอันดับในทีม", team: "ความเคลื่อนไหวในทีม ปรบมือ และส่งกำลังใจ", chat: "คุยกับทีม ปรึกษาซุป และแชทส่วนตัว",
   pages: "เพจที่ได้รับมอบหมายในแต่ละวัน", req: "ยื่นและติดตามคำขอลา / สลับวันหยุด", kb: "สคริปต์ ข้อมูลสินค้า และวิธีทำงาน", news: "ประกาศจากหัวหน้าและผู้ดูแล", acc: "ข้อมูลของฉัน และการเปลี่ยนรหัสผ่าน",
 };
@@ -395,6 +395,7 @@ export default function StaffApp({ supabase, onLogout, viewAs = null }) {
     const f = () => supabase.rpc("chat_unread_total").then(({ data }) => setChatUnread(data || 0));
     f(); const t = setInterval(f, 30000); return () => clearInterval(t);
   }, [info, viewAs, tab]);
+  const [lvMsg, closeLv] = useLevelChange(supabase, !viewAs);
   const askSup = viewAs ? null : (msg) => { setChatDraft(msg); setTab("chat"); };
   const [news, setNews] = useState(null);
   const loadNews = useCallback(() => supabase.rpc("my_news").then(({ data }) => setNews(data || [])), [supabase]);
@@ -448,13 +449,13 @@ export default function StaffApp({ supabase, onLogout, viewAs = null }) {
           {!forced && toAnswer > 0 && tab !== "req" && (
             <button className="sx-askbar" onClick={() => setTab("req")}><AlertTriangle size={15} /><b>เพื่อนขอสลับวันหยุดกับคุณ {toAnswer} รายการ</b><span>กดเพื่อตกลงหรือปฏิเสธ</span><i>ตอบ →</i></button>
           )}
-          <main className="sx-content"><ErrorBoundary resetKey={tab}>
+          <main className="sx-content">{lvMsg && <LevelBanner msg={lvMsg} onClose={closeLv} onOpen={() => { closeLv(); setTab("perf"); }} />}<ErrorBoundary resetKey={tab}>
             {forced ? <Account supabase={supabase} forced onDone={loadInfo} /> : <>
               {tab === "home" && <TsmHome supabase={supabase} info={info} go={setTab} openDay={setDay} unread={unread.length} />}
               {tab === "news" && <NewsList news={news} onRead={readNews} />}
               {tab === "leads" && <StaffLeads supabase={supabase} />}
               {tab === "qa" && <SalesQuality supabase={supabase} askSup={askSup} />}
-              {tab === "perf" && <MyPerformance supabase={supabase} viewing={!!viewAs} />}
+              {tab === "perf" && <MyPerformance supabase={supabase} viewing={!!viewAs} go={setTab} />}
               {tab === "deep" && <MyDeep supabase={supabase} />}
               {tab === "roster" && <MyCalendar supabase={supabase} openDay={setDay} goLeads={() => setTab("leads")} />}
               {tab === "team" && <TeamFeed supabase={supabase} viewing={!!viewAs} />}

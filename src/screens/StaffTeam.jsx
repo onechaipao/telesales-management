@@ -10,6 +10,15 @@ const ago = (iso) => {
   if (h < 24) return `${h} ชม.ที่แล้ว`; return `${Math.round(h / 24)} วันที่แล้ว`;
 };
 
+function feedText(f) {
+    if (f.kind === "level_up") return <><b>{f.nickname}</b> ขึ้น <b>Lv.{f.body.level}</b> แล้ว</>;
+    if (f.kind === "rank_up") return <><b>{f.nickname}</b> เลื่อนยศเป็น <b style={{ color: (RANK_STYLE[f.body.rank] || [])[0] }}>{f.body.rank}</b> (Lv.{f.body.level}) 🎉</>;
+    if (f.kind === "team_target") return <>ทีมเราถึงเป้ารวมของวันแล้ว <b>{f.body.pct}%</b> ทุกคนเก่งมาก</>;
+    if (f.kind === "kudos") return <><b>{f.nickname}</b> ส่งกำลังใจให้ <b>{f.body.to_nickname}</b>{f.body.note ? <> · “{f.body.note}”</> : null}</>;
+    return f.kind;
+}
+function feedIcon(k) { return (k === "rank_up" ? <Trophy size={18} /> : k === "level_up" ? <PartyPopper size={18} /> : k === "team_target" ? <Users size={18} /> : <HandHeart size={18} />); }
+
 export function TeamFeed({ supabase, viewing = false }) {
   const [feed, setFeed] = useState(null);
   const [mates, setMates] = useState([]);
@@ -22,14 +31,6 @@ export function TeamFeed({ supabase, viewing = false }) {
     const { error } = await supabase.rpc("feed_clap", { p_id: id });
     if (error) setErr(error.message); else load();
   };
-  const text = (f) => {
-    if (f.kind === "level_up") return <><b>{f.nickname}</b> ขึ้น <b>Lv.{f.body.level}</b> แล้ว</>;
-    if (f.kind === "rank_up") return <><b>{f.nickname}</b> เลื่อนยศเป็น <b style={{ color: (RANK_STYLE[f.body.rank] || [])[0] }}>{f.body.rank}</b> (Lv.{f.body.level}) 🎉</>;
-    if (f.kind === "team_target") return <>ทีมเราถึงเป้ารวมของวันแล้ว <b>{f.body.pct}%</b> ทุกคนเก่งมาก</>;
-    if (f.kind === "kudos") return <><b>{f.nickname}</b> ส่งกำลังใจให้ <b>{f.body.to_nickname}</b>{f.body.note ? <> · “{f.body.note}”</> : null}</>;
-    return f.kind;
-  };
-  const icon = (k) => (k === "rank_up" ? <Trophy size={18} /> : k === "level_up" ? <PartyPopper size={18} /> : k === "team_target" ? <Users size={18} /> : <HandHeart size={18} />);
   return (
     <div className="sx-stack">
       <div className="card team-kudos">
@@ -41,14 +42,31 @@ export function TeamFeed({ supabase, viewing = false }) {
         {!feed ? <p className="muted">กำลังโหลด…</p> : !feed.length ? <p className="muted small">ยังไม่มีความเคลื่อนไหว · ส่งกำลังใจให้เพื่อนเป็นคนแรกได้เลย</p> : (
           <ul className="feed-list">{feed.map((f) => (
             <li key={f.id} className={"feed-item k-" + f.kind}>
-              <span className="feed-ico">{icon(f.kind)}</span>
-              <div className="feed-body"><div>{text(f)}</div><small className="muted">{ago(f.at)}</small></div>
+              <span className="feed-ico">{feedIcon(f.kind)}</span>
+              <div className="feed-body"><div>{feedText(f)}</div><small className="muted">{ago(f.at)}</small></div>
               <button className={"clap" + (f.clapped ? " on" : "")} disabled={viewing} onClick={() => clap(f.id)} aria-label="ปรบมือ" aria-pressed={f.clapped}>
                 <Heart size={14} fill={f.clapped ? "currentColor" : "none"} /> {f.claps || ""}</button>
             </li>))}</ul>
         )}
       </div>
       {send && <KudosModal supabase={supabase} to={send} onClose={() => setSend(null)} onDone={() => { setSend(null); load(); }} />}
+    </div>
+  );
+}
+
+// การ์ดย่อในหน้าผลงาน: ความเคลื่อนไหวล่าสุด 3 รายการ + ปุ่มส่งกำลังใจ
+export function TeamPulse({ supabase, viewing = false, go }) {
+  const [feed, setFeed] = useState(null);
+  const load = useCallback(() => supabase.rpc("my_feed").then(({ data }) => setFeed((data || []).slice(0, 3))), [supabase]);
+  useEffect(() => { load(); }, [load]);
+  const clap = async (id) => { if (viewing) return; await supabase.rpc("feed_clap", { p_id: id }); load(); };
+  return (
+    <div className="card pulse"><h4>ความเคลื่อนไหวในทีม</h4>
+      {!feed ? <p className="muted small">กำลังโหลด…</p> : !feed.length ? <p className="muted small">ยังไม่มีความเคลื่อนไหว</p> : feed.map((f) => (
+        <div key={f.id} className={"pulse-row k-" + f.kind}><span className="feed-ico">{feedIcon(f.kind)}</span><span className="pulse-t">{feedText(f)}</span>
+          {f.kind !== "kudos" && <button className={"clap" + (f.clapped ? " on" : "")} disabled={viewing} onClick={() => clap(f.id)} aria-label="ปรบมือ" aria-pressed={f.clapped}><Heart size={13} fill={f.clapped ? "currentColor" : "none"} /> {f.claps || ""}</button>}
+        </div>))}
+      {go && <button className="btn-primary pulse-btn" disabled={viewing} onClick={() => go("team")}><HandHeart size={15} /> ส่งกำลังใจให้เพื่อน</button>}
     </div>
   );
 }

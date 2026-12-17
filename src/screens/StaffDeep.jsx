@@ -1,7 +1,7 @@
 // แอปพนักงาน: วิเคราะห์เชิงลึกของฉัน + กระดานอันดับในทีม (ไม่มียอดขายของคนอื่น และไม่มีเลเวล/ยศ)
 import { useState, useEffect, useMemo } from "react";
 import { ResponsiveContainer, ComposedChart, BarChart, Bar, Line, XAxis, YAxis, Tooltip, CartesianGrid, Cell, ReferenceLine } from "recharts";
-import { Medal, Crown } from "lucide-react";
+import { TrendingUp as Climb } from "lucide-react";
 import { thb, todayIso, addDays } from "../lib/helpers";
 
 const METRICS = {
@@ -93,7 +93,7 @@ const BOARD = [
   ["return_rate", "อัตราตีกลับ", (v) => (v == null ? "–" : `${(+v).toFixed(1)}%`), false],
 ];
 
-export function Leaderboard({ supabase }) {
+export function Leaderboard({ supabase, podium = false }) {
   const [period, setPeriod] = useState("month");
   const [key, setKey] = useState("orders");
   const [rows, setRows] = useState(null);
@@ -102,24 +102,31 @@ export function Leaderboard({ supabase }) {
   const def = BOARD.find((b) => b[0] === key), monthOnly = key === "qa_score" || key === "return_rate";
   const list = (rows || []).filter((r) => r[key] != null).sort((a, b) => (def[3] ? b[key] - a[key] : a[key] - b[key]));
   const noData = (rows || []).filter((r) => r[key] == null);
+  const meI = list.findIndex((r) => r.is_me), ahead = meI > 0 ? list[meI - 1] : null;
+  const gap = ahead ? Math.abs(ahead[key] - list[meI][key]) : null;
+  const chase = meI === 0 ? "คุณอยู่อันดับ 1 รักษาไว้!" : ahead ? `ไล่อันดับ ${meI} อีก ${def[2](gap)}${key === "orders" ? " ออเดอร์" : ""}` : "";
+  const top = podium ? list.slice(0, 3) : [], rest = podium ? list.slice(3) : list;
   return (
-    <div className="card leaderboard"><h4><Medal size={16} /> กระดานอันดับในทีม</h4>
+    <div className="card leaderboard"><div className="lb-head"><h4><Climb size={16} /> ไต่อันดับ</h4>{chase && <span className="lb-chase">{chase}</span>}</div>
       <div className="sx-row" style={{ gap: 8, flexWrap: "wrap" }}>
         <div className="seg">{[["day", "วันนี้"], ["month", "เดือนนี้ (สะสม)"]].map(([v, l]) => <button key={v} className={"seg-btn" + (period === v ? " on" : "")} onClick={() => setPeriod(v)}>{l}</button>)}</div>
         <div className="seg wrap">{BOARD.map(([k, l]) => <button key={k} className={"seg-btn" + (key === k ? " on" : "")} onClick={() => setKey(k)}>{l}</button>)}</div>
       </div>
       {err ? <div className="banner-error">{err}</div> : !rows ? <p className="muted">กำลังโหลด…</p> : period === "day" && monthOnly ? <p className="muted small">{def[1]} ดูได้เฉพาะรายเดือน</p> : (
-        <ol className="board-list">
-          {list.map((r, i) => (
+        <>{top.length > 0 && <div className="podium">{[1, 0, 2].filter((i) => top[i]).map((i) => (
+          <div key={top[i].emp_code} className={"pod p" + (i + 1) + (top[i].is_me ? " me" : "")}>
+            <b>{top[i].nickname}{top[i].is_me ? " (คุณ)" : ""}</b><span>{def[2](top[i][key])}</span><div className="pod-bar">{i + 1}</div>
+          </div>))}</div>}
+        <ol className="board-list" start={top.length + 1}>
+          {rest.map((r, j) => { const i = j + top.length; return (
             <li key={r.emp_code} className={(r.is_me ? "me " : "") + (i < 3 ? `top top${i + 1}` : "")}>
-              <span className="board-rank">{i === 0 ? <Crown size={16} /> : i + 1}</span>
+              <span className="board-rank">{i + 1}</span>
               <span className="board-name"><b>{r.nickname}</b> <small className="muted">{r.emp_code}</small>{r.is_me && <em> คุณ</em>}</span>
               <span className="board-val">{def[2](r[key])}</span>
-            </li>
-          ))}
+            </li>); })}
           {!list.length && <li className="muted small">ยังไม่มีข้อมูล</li>}
           {noData.length > 0 && list.length > 0 && <li className="muted small board-nodata">ยังไม่มีข้อมูล: {noData.map((r) => r.nickname).join(", ")}</li>}
-        </ol>
+        </ol></>
       )}
       <p className="muted small">กระดานนี้ไม่แสดงยอดขายของแต่ละคน{key === "return_rate" ? " · ตีกลับยิ่งต่ำยิ่งดี" : ""}</p>
     </div>

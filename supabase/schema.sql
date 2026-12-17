@@ -4970,6 +4970,8 @@ begin
     'ranks', rules -> 'ranks',
     'streak', streak,
     'month_gain', (select coalesce(sum(points), 0) from public.exp_ledger where employee_id = me and day >= date_trunc('month', t)::date),
+    'week_gain', (select coalesce(sum(points), 0) from public.exp_ledger where employee_id = me and day > t - 7),
+    'prev_week_gain', (select coalesce(sum(points), 0) from public.exp_ledger where employee_id = me and day > t - 14 and day <= t - 7),
     'today_gain', (select coalesce(sum(points), 0) from public.exp_ledger where employee_id = me and day = t),
     'ledger', (select coalesce(jsonb_agg(jsonb_build_object('day', l.day, 'kind', l.kind, 'points', l.points, 'note', l.note) order by l.day desc, l.id desc), '[]'::jsonb)
                from (select * from public.exp_ledger where employee_id = me order by day desc, id desc limit 40) l));

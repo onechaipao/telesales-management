@@ -50,7 +50,7 @@ const supabase = {
     if (fn === "lead_history") return { data: [{ at: "2026-12-17T04:00:00+00:00", kind: "update", round_no: 2, team: "C", detail: { values: { last: "ไม่รับสาย" } }, who: "ดา" }, { at: "2026-12-17T02:00:00+00:00", kind: "assign", round_no: 2, team: "C", detail: {}, who: "ซุป" }, { at: "2026-12-16T09:00:00+00:00", kind: "import", round_no: 2, team: "C", detail: { action: "reopen", status: "pool" }, who: "ซุป" }], error: null };
     const T = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10), M = T.slice(0, 8);
     const days = Array.from({ length: Math.min(+T.slice(8), 14) }, (_, i) => M + String(i + 1).padStart(2, "0"));
-    if (fn === "my_game") return { data: { level: { level: 7, rank: "Silver", exp: 3050, floor: 2400, next: 3200, rank_start_level: 6 }, streak: 4, month_gain: 1820, today_gain: 120,
+    if (fn === "my_game") return { data: { level: { level: 7, rank: "Silver", exp: 3050, floor: 2400, next: 3200, rank_start_level: 6 }, streak: 4, month_gain: 1820, today_gain: 120, week_gain: 520, prev_week_gain: 440,
       ranks: [], ledger: [{ day: T, kind: "perf", points: 96, note: "ยอดขาย 96% ของเป้าวันนี้" }, { day: T, kind: "conv", points: 20, note: "Conversion 31.2% สูงกว่าค่าเฉลี่ยทีม 24.0%" }, { day: M + "01", kind: "qa_risk", points: -100, note: "เคส QA ระดับ Risk 1 เคส" }] }, error: null };
     if (fn === "my_tls_rows") return { data: days.flatMap((d, i) => [{ who: "me", work_date: d, sales: 4000 + (i % 5) * 900, orders: 8 + (i % 4), answered: 32, leads_called: 70, talk_hours: 2.5 },
       { who: "x1", work_date: d, sales: 5000, orders: 10, answered: 40, leads_called: 80, talk_hours: 3 }, { who: "x2", work_date: d, sales: 3000, orders: 6, answered: 30, leads_called: 60, talk_hours: 2 }]), error: null };

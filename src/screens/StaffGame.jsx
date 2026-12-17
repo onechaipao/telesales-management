@@ -1,74 +1,93 @@
-// แอปพนักงาน: ผลงานของฉัน แบบเกม (เลเวลอาชีพ / ยศการขาย / EXP) · ข้อมูลจาก my_game, my_tls_rows (เฉพาะของฉัน), my_daily_targets, my_roster
+// แอปพนักงาน: ผลงานของฉัน (แบบมีพลัง) · เลเวลอาชีพ / ยศการขาย / EXP · Streak · ความท้าทาย · ไต่อันดับ · ความเคลื่อนไหวในทีม
 import { useState, useEffect, useMemo } from "react";
 import { ResponsiveContainer, ComposedChart, Bar, Line, XAxis, YAxis, Tooltip, CartesianGrid } from "recharts";
-import { Flame, Target, Sparkles, TrendingUp, TrendingDown, Trophy, Zap } from "lucide-react";
+import { Flame, TrendingUp, TrendingDown, Star, X, Lightbulb } from "lucide-react";
 import { thb, todayIso, addDays } from "../lib/helpers";
 import { monthScores } from "../lib/scores";
+import { Leaderboard } from "./StaffDeep";
+import { TeamPulse } from "./StaffTeam";
 
 const money = (v) => `฿${thb(v || 0)}`;
 const monthEnd = (m) => { const [y, mm] = m.split("-").map(Number); return new Date(Date.UTC(y, mm, 0)).toISOString().slice(0, 10); };
+// สีของแต่ละยศ: [สีหลัก, พื้นจาง, ไล่สีตรายศ]
 export const RANK_STYLE = {
-  Bronze: ["#A0623A", "#F6E7DC"], Silver: ["#6B7785", "#EEF1F4"], Gold: ["#B8860B", "#FBF3D9"], Platinum: ["#2C8C8C", "#E1F3F2"],
-  Diamond: ["#3B6FD8", "#E4ECFC"], Master: ["#8A3FC7", "#F1E6FA"], Grandmaster: ["#C0392B", "#FBE5E2"],
+  Bronze: ["#A0623A", "#F6E7DC", "#F3C9A6,#A0623A"], Silver: ["#64748B", "#EEF1F4", "#E2E8F0,#94A3B8"], Gold: ["#B8860B", "#FBF3D9", "#FDE68A,#D4A017"],
+  Platinum: ["#0E7C7B", "#E1F3F2", "#A7F3EC,#14B8A6"], Diamond: ["#2563EB", "#E4ECFC", "#BFDBFE,#3B82F6"], Master: ["#7C3AED", "#F1E6FA", "#E9D5FF,#8B5CF6"],
+  Grandmaster: ["#DC2626", "#FBE5E2", "#FECACA,#EF4444"],
 };
+const rs = (r) => RANK_STYLE[r] || RANK_STYLE.Bronze;
 const KIND = {
-  perf: "ยอดเทียบเป้า", conv: "Conversion", streak: "Streak", leads_done: "บันทึกลีดครบ", cb_done: "โทรกลับตามนัด", callback_late: "นัดเลยกำหนด",
-  month_target: "เป้าทั้งเดือน", sales_low: "ยอดต่ำ", qa_quality: "คุณภาพ QA", qa_excellent: "QA Excellent", qa_improved: "QA ดีขึ้น", qa_low: "QA ต่ำ",
-  qa_risk: "QA Risk", qa_critical: "QA Critical", returns: "ตีกลับ",
+  perf: "ยอดเทียบเป้า", conv: "Conversion", streak: "ถึงเป้าติดกัน", leads_done: "บันทึกลีดครบ", cb_done: "โทรกลับตามนัด", callback_late: "นัดเลยกำหนด",
+  month_target: "เป้าทั้งเดือน", sales_low: "ยอดต่ำ", qa_quality: "คุณภาพการขาย", qa_excellent: "เคส Excellent", qa_improved: "QA ดีขึ้น", qa_low: "QA ต่ำ",
+  qa_risk: "เคส Risk", qa_critical: "เคส Critical", returns: "ตีกลับ",
 };
 
-export function RankBadge({ rank, level, size = 44 }) {
-  const [fg, bg] = RANK_STYLE[rank] || RANK_STYLE.Bronze;
+// ตรายศ: ทรงข้าวหลามตัด ไล่สีตามยศ เรืองแสงเบาๆ
+export function RankBadge({ rank, level, size = 44, glow = false }) {
+  const [fg, , g] = rs(rank);
   return (
-    <span className="rank-badge" style={{ width: size, height: size, background: bg, color: fg, borderColor: fg }} title={`${rank} · Lv.${level}`}>
-      <b style={{ fontSize: size * 0.36 }}>{level}</b>
+    <span className={"rank-emblem" + (glow ? " glow" : "")} style={{ width: size, height: size, background: `linear-gradient(135deg, ${g})`, "--rank": fg }} title={`${rank} · Lv.${level}`}>
+      <b style={{ fontSize: size * 0.36 }}>{level}</b>{size >= 80 && <small>LEVEL</small>}
     </span>
   );
 }
 
-export function LevelCard({ g, compact = false }) {
-  const lv = g.level, [fg] = RANK_STYLE[lv.rank] || RANK_STYLE.Bronze;
+// การ์ดเลเวลหลัก (พื้นเข้ม) · compact = ใช้ในหน้าแรก
+export function LevelCard({ g, rankPos, compact = false }) {
+  const lv = g.level, [fg, , grad] = rs(lv.rank), light = grad.split(",")[0];
   const span = (lv.next || lv.floor + 1) - lv.floor, inLevel = lv.exp - lv.floor, pct = Math.max(0, Math.min(100, (inLevel / span) * 100));
+  const wk = g.week_gain ?? null, pw = g.prev_week_gain ?? null, trend = wk != null && pw > 0 ? ((wk - pw) / Math.abs(pw)) * 100 : null;
   return (
-    <div className={"card level-card" + (compact ? " compact" : "")} style={{ "--rank": fg }}>
-      <RankBadge rank={lv.rank} level={lv.level} size={compact ? 46 : 64} />
+    <div className={"level-hero" + (compact ? " compact" : "")}>
+      <RankBadge rank={lv.rank} level={lv.level} size={compact ? 64 : 104} glow />
       <div className="level-main">
-        <div className="level-title"><b>{lv.rank}</b><span>Lv.{lv.level}</span><em>เลเวลอาชีพ</em></div>
-        <div className="level-bar" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${pct}%` }} /></div>
-        <div className="level-sub"><span>{thb(inLevel)} / {thb(span)} EXP</span><span>อีก {thb(Math.max(0, (lv.next || 0) - lv.exp))} EXP ขึ้น Lv.{lv.level + 1}</span></div>
+        <div className="level-title"><b style={{ color: light }}>{lv.rank.toUpperCase()}</b>
+          <span>เลเวลอาชีพ {lv.level}{rankPos ? ` · อันดับ ${rankPos} ในทีม` : ""}</span></div>
+        <div className="level-bar" role="progressbar" aria-label="ความคืบหน้าเลเวล" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
+          <i style={{ width: `${pct}%`, background: `linear-gradient(90deg, #5EEAD4, ${light})` }} /></div>
+        <div className="level-sub"><span>{thb(inLevel)} / {thb(span)} EXP</span><span>อีก {thb(Math.max(0, (lv.next || 0) - lv.exp))} EXP ถึง Lv.{lv.level + 1}</span></div>
+        {!compact && <div className="level-chips">
+          {g.today_gain !== 0 && <span className="chip teal">{g.today_gain > 0 ? "+" : ""}{thb(g.today_gain)} EXP วันนี้</span>}
+          {trend != null && <span className={"chip " + (trend >= 0 ? "gold" : "red")}>{trend >= 0 ? "▲" : "▼"} {Math.abs(trend).toFixed(0)}% จากสัปดาห์ก่อน</span>}
+          <span className="chip dim">{g.month_gain >= 0 ? "+" : ""}{thb(g.month_gain)} EXP เดือนนี้</span>
+        </div>}
       </div>
-      {!compact && <div className="level-side">
-        <div><Flame size={16} /> <b>{g.streak}</b><span>วันถึงเป้าติดกัน</span></div>
-        <div><Zap size={16} /> <b>{g.month_gain >= 0 ? "+" : ""}{thb(g.month_gain)}</b><span>EXP เดือนนี้</span></div>
-      </div>}
+      <span className="level-hero-glow" style={{ background: fg }} aria-hidden="true" />
     </div>
   );
 }
 
-// ฉลองตอนขึ้นเลเวลหรือยศ (จำเลเวลที่เห็นล่าสุดไว้ในเครื่อง)
-function useLevelUp(g, viewing) {
-  const [up, setUp] = useState(null);
+// แถบแจ้งขึ้น/ลงเลเวลด้านบน (ไม่บังงาน ปิดเองใน 8 วินาที) · จำเลเวลที่เห็นล่าสุดไว้ในเครื่อง
+export function useLevelChange(supabase, enabled) {
+  const [msg, setMsg] = useState(null);
   useEffect(() => {
-    if (!g || viewing) return;
-    let seen = null; try { seen = JSON.parse(localStorage.getItem("tsm.level.seen") || "null"); } catch { /* ignore */ }
-    const now = { level: g.level.level, rank: g.level.rank };
-    if (seen && now.level > seen.level) setUp({ ...now, rankUp: now.rank !== seen.rank });
-    try { localStorage.setItem("tsm.level.seen", JSON.stringify(now)); } catch { /* ignore */ }
-  }, [g, viewing]);
-  return [up, () => setUp(null)];
+    if (!enabled) return undefined;
+    let t;
+    supabase.rpc("my_game").then(({ data: g }) => {
+      if (!g) return;
+      let seen = null; try { seen = JSON.parse(localStorage.getItem("tsm.level.seen") || "null"); } catch { /* ignore */ }
+      const now = { level: g.level.level, rank: g.level.rank };
+      if (seen && now.level !== seen.level) {
+        setMsg({ ...now, up: now.level > seen.level, rankChanged: now.rank !== seen.rank });
+        t = setTimeout(() => setMsg(null), 8000);
+      }
+      try { localStorage.setItem("tsm.level.seen", JSON.stringify(now)); } catch { /* ignore */ }
+    });
+    return () => clearTimeout(t);
+  }, [enabled]);
+  return [msg, () => setMsg(null)];
 }
 
-function Celebrate({ up, onClose }) {
-  const [fg, bg] = RANK_STYLE[up.rank] || RANK_STYLE.Bronze;
+export function LevelBanner({ msg, onClose, onOpen }) {
+  const text = msg.up
+    ? (msg.rankChanged ? <><b>เลื่อนยศเป็น {msg.rank}!</b> ตอนนี้คุณอยู่เลเวลอาชีพ {msg.level}</> : <><b>ขึ้นเลเวลอาชีพ {msg.level}!</b> ยศ {msg.rank} · ไปต่ออีกนิด</>)
+    : <><b>เลเวลลดเป็น {msg.level}</b> ({msg.rank}) · ดูว่าเสีย EXP จากอะไร แล้วเก็บคืนได้</>;
   return (
-    <div className="celebrate" role="dialog" aria-label="ขึ้นเลเวล" onClick={onClose}>
-      <div className="celebrate-card" style={{ borderColor: fg, background: bg }}>
-        <div className="confetti" aria-hidden="true">{Array.from({ length: 18 }, (_, i) => <i key={i} style={{ "--i": i }} />)}</div>
-        <Trophy size={40} color={fg} />
-        <h2 style={{ color: fg }}>{up.rankUp ? `เลื่อนยศเป็น ${up.rank}!` : `ขึ้น Lv.${up.level}!`}</h2>
-        <p>{up.rankUp ? `ยินดีด้วย ตอนนี้คุณอยู่ Lv.${up.level}` : `ยศ ${up.rank} · ไปต่อเลย`}</p>
-        <button className="btn-primary" onClick={onClose}>ลุยต่อ</button>
-      </div>
+    <div className={"level-banner " + (msg.up ? "up" : "down")} role="status">
+      <Star size={20} aria-hidden="true" />
+      <span>{text}</span>
+      <button className="lb-link" onClick={onOpen}>ดูรายละเอียด</button>
+      <button className="lb-close" aria-label="ปิด" onClick={onClose}><X size={16} /></button>
     </div>
   );
 }
@@ -78,18 +97,29 @@ function tips(me, med, pctTarget, perShift) {
   const t = [];
   if (pctTarget != null && pctTarget < 100 && perShift) t.push(["target", `ต้องการอีกวันละ ${money(perShift)} ในกะที่เหลือ ถึงจะทันเป้าเดือนนี้`]);
   if (me && med.conversion && me.conversion < med.conversion) t.push(["conv", `Conversion ${(me.conversion * 100).toFixed(1)}% ต่ำกว่าค่ากลางทีม ${(med.conversion * 100).toFixed(1)}% · ฝึกถามความต้องการและการปิดการขาย`]);
-  if (me && med.basket && me.basket < med.basket) t.push(["basket", `ยอดต่อออเดอร์ต่ำกว่าค่ากลางทีม · ลองเสนอสินค้าคู่ (Upsell / Cross-sell) ทุกสาย`]);
-  if (me && med.perHour && me.perHour < med.perHour) t.push(["hour", `ยอดต่อชั่วโมงสนทนายังต่ำ · จัดลำดับลีดที่มีโอกาสสูงก่อน และกระชับบทพูดช่วงเปิดสาย`]);
-  if (!t.length) t.push(["good", "ผลงานเดือนนี้อยู่ระดับดีทุกด้าน รักษาจังหวะนี้ไว้ และลองท้าทายสถิติตัวเอง"]);
+  if (me && med.basket && me.basket < med.basket) t.push(["basket", "ยอดต่อออเดอร์ต่ำกว่าค่ากลางทีม · เสนอสินค้าคู่ (Upsell / Cross-sell) ทุกสาย"]);
+  if (me && med.perHour && me.perHour < med.perHour) t.push(["hour", "ยอดต่อชั่วโมงสนทนายังต่ำ · โทรลีดที่มีโอกาสสูงก่อน และกระชับบทพูดช่วงเปิดสาย"]);
+  if (!t.length) t.push(["good", "ผลงานเดือนนี้อยู่ระดับดีทุกด้าน รักษาจังหวะนี้ไว้ แล้วลองทำลายสถิติตัวเอง"]);
   return t;
 }
 
-export function MyPerformance({ supabase, viewing = false }) {
+function Ring({ pct, color, label }) {
+  const p = Math.max(0, Math.min(100, pct));
+  return (
+    <span className="ring" style={{ background: `conic-gradient(${color} 0 ${p}%, #E4E7EC ${p}% 100%)` }}>
+      <b>{label}</b>
+    </span>
+  );
+}
+
+export function MyPerformance({ supabase, viewing = false, go }) {
   const ym = todayIso().slice(0, 7), from = ym + "-01", to = monthEnd(ym), t = todayIso();
   const [g, setG] = useState(null);
   const [rows, setRows] = useState(null);
   const [tg, setTg] = useState([]);
   const [future, setFuture] = useState(0);
+  const [cb, setCb] = useState([]);
+  const [rankPos, setRankPos] = useState(null);
   const [err, setErr] = useState("");
   useEffect(() => {
     Promise.all([
@@ -97,32 +127,55 @@ export function MyPerformance({ supabase, viewing = false }) {
       supabase.rpc("my_tls_rows", { p_from: from, p_to: to }),
       supabase.rpc("my_daily_targets", { p_from: from, p_to: to }),
       supabase.rpc("my_roster", { p_from: addDays(t, 1), p_to: to }),
-    ]).then(([a, b, c, d]) => {
+      supabase.rpc("my_callbacks", { p_from: t, p_to: t }),
+      supabase.rpc("my_leaderboard", { p_period: "month" }),
+    ]).then(([a, b, c, d, e, f]) => {
       if (a.error) setErr(a.error.message); else setG(a.data);
       setRows((b.data || []).map((r) => ({ ...r, employee_id: r.who }))); setTg(c.data || []);
       setFuture((d.data || []).filter((r) => r.shift_code && !r.leave_code).length);
+      setCb(e.data || []);
+      const lb = (f.data || []).filter((r) => r.orders != null).sort((x, y) => y.orders - x.orders), i = lb.findIndex((r) => r.is_me);
+      setRankPos(i >= 0 ? i + 1 : null);
     });
   }, []);
-  const [up, closeUp] = useLevelUp(g, viewing);
   const all = useMemo(() => (rows ? monthScores(rows, from) : []), [rows]);
   const me = all.find((p) => p.employee_id === "me");
   const med = useMemo(() => { const o = {}; for (const k of ["conversion", "basket", "perHour"]) { const v = all.map((p) => p[k]).filter((x) => x != null).sort((a, b) => a - b); o[k] = v.length ? v[v.length >> 1] : 0; } return o; }, [all]);
-  const mine = (rows || []).filter((r) => r.who === "me");
+  const mine = (rows || []).filter((r) => r.who === "me" && r.sales != null).sort((a, b) => (a.work_date < b.work_date ? -1 : 1));
+  const tgBy = new Map(tg.map((x) => [x.work_date, +x.target]));
   const sales = mine.reduce((s, r) => s + (+r.sales || 0), 0), orders = mine.reduce((s, r) => s + (+r.orders || 0), 0);
-  const tgAll = tg.reduce((s, x) => s + +x.target, 0), last = mine.reduce((m, r) => (r.work_date > m ? r.work_date : m), "");
+  const tgAll = tg.reduce((s, x) => s + +x.target, 0), last = mine.at(-1)?.work_date || "";
   const tgTo = tg.filter((x) => x.work_date <= (last || from)).reduce((s, x) => s + +x.target, 0);
   const pctTarget = tgAll ? (sales / (tgTo || tgAll)) * 100 : null;
   const left = Math.max(0, tgAll - sales), perShift = future ? left / future : null;
-  const tgBy = new Map(tg.map((x) => [x.work_date, +x.target]));
-  const daily = mine.filter((r) => r.sales != null).sort((a, b) => (a.work_date < b.work_date ? -1 : 1)).map((r) => ({ d: +r.work_date.slice(8), sales: +r.sales || 0, target: tgBy.get(r.work_date) }));
+  const daily = mine.map((r) => ({ d: +r.work_date.slice(8), sales: +r.sales || 0, target: tgBy.get(r.work_date) }));
   const best = daily.reduce((m, x) => Math.max(m, x.sales), 0);
-  const lastRow = mine.find((r) => r.work_date === last), lastTg = tgBy.get(last);
+  const lastSales = +mine.at(-1)?.sales || 0, lastTg = tgBy.get(last);
+  // วันทำงานล่าสุด 7 วัน: ถึงเป้าไหม (สำหรับแถบ Streak) และสถิติ Streak สูงสุดเดือนนี้
+  const hits = mine.filter((r) => tgBy.has(r.work_date)).map((r) => +r.sales >= tgBy.get(r.work_date));
+  let bestStreak = 0, run = 0; for (const h of hits) { run = h ? run + 1 : 0; bestStreak = Math.max(bestStreak, run); }
+  const last7 = hits.slice(-7);
   if (err) return <div className="card coral">{err}</div>;
   if (!g || !rows) return <p className="muted">กำลังโหลด…</p>;
+  const nextStreak = Math.ceil((g.streak + 1) / 5) * 5, cbDone = cb.filter((c) => c.done).length;
+  const lastLabel = last ? `${+last.slice(8)}/${+last.slice(5, 7)}` : "";
+  const challenges = [
+    lastTg ? { k: "day", pct: (lastSales / lastTg) * 100, color: "#0F766E", label: `${Math.min(999, Math.round((lastSales / lastTg) * 100))}%`, title: lastSales >= lastTg ? "ถึงเป้ารายวันแล้ว" : `ขาดอีก ${money(lastTg - lastSales)}`, sub: `เป้ารายวัน (${lastLabel})`, reward: "ได้สูงสุด +150 EXP" } : null,
+    best > 0 ? { k: "best", pct: (lastSales / best) * 100, color: "#2563EB", label: `${Math.round((lastSales / best) * 100)}%`, title: "ทำลายสถิติตัวเอง", sub: `${money(lastSales)} / ${money(best)}`, reward: "สถิติใหม่ = ภูมิใจเต็มๆ" } : null,
+    cb.length ? { k: "cb", pct: (cbDone / cb.length) * 100, color: "#7C3AED", label: `${cbDone}/${cb.length}`, title: "โทรกลับตามนัดให้ครบ", sub: `นัดวันนี้ ${cb.length} ราย`, reward: "ครบ รับ +10 EXP" }
+      : tgAll ? { k: "month", pct: (sales / tgAll) * 100, color: "#7C3AED", label: `${Math.round((sales / tgAll) * 100)}%`, title: "ถึงเป้าทั้งเดือน", sub: `${money(sales)} / ${money(tgAll)}`, reward: "ถึงเป้า รับ +500 EXP" } : null,
+  ].filter(Boolean);
   return (
     <div className="sx-stack">
-      {up && <Celebrate up={up} onClose={closeUp} />}
-      <LevelCard g={g} />
+      <div className="perf-top">
+        <LevelCard g={g} rankPos={rankPos} />
+        <div className="streak-card">
+          <div className="streak-head"><Flame size={42} aria-hidden="true" /><div><b>{g.streak} วัน</b><span>ถึงเป้าติดกัน</span></div></div>
+          <div className="streak-bars" aria-label="7 วันทำงานล่าสุด">{Array.from({ length: 7 }, (_, i) => { const h = last7[i - (7 - last7.length)]; return <i key={i} className={h === true ? "hit" : h === false ? "miss" : ""} />; })}</div>
+          <p>อีก {nextStreak - g.streak} วันถึง <b>{nextStreak} วันติด</b> รับ +50 EXP · สถิติสูงสุดเดือนนี้ {bestStreak} วัน</p>
+        </div>
+      </div>
+
       <div className="sx-tiles">
         <div className="sx-tile"><span>ยอดขายเดือนนี้</span><b>{money(sales)}</b><small>{orders} ออเดอร์</small></div>
         <div className="sx-tile"><span>เทียบเป้า</span><b style={{ color: pctTarget == null ? undefined : pctTarget >= 100 ? "#0F766E" : "#B2730D" }}>{pctTarget == null ? "–" : `${pctTarget.toFixed(0)}%`}</b>
@@ -131,14 +184,18 @@ export function MyPerformance({ supabase, viewing = false }) {
         <div className="sx-tile"><span>สถิติสูงสุดวันเดียว</span><b>{money(best)}</b><small>เดือนนี้</small></div>
       </div>
 
-      <div className="card mission-card">
-        <h4><Target size={16} /> ภารกิจ</h4>
-        <ul className="mission-list">
-          {lastTg ? <Mission label={`ทำยอดให้ถึงเป้ารายวัน (${last.slice(8)}/${last.slice(5, 7)})`} cur={+lastRow?.sales || 0} max={lastTg} unit="฿" reward="สูงสุด +150 EXP" /> : null}
-          {tgAll ? <Mission label="ถึงเป้าทั้งเดือน" cur={sales} max={tgAll} unit="฿" reward="+500 EXP" /> : null}
-          <Mission label={`ถึงเป้าติดกัน ${Math.ceil((g.streak + 1) / 5) * 5} วัน`} cur={g.streak} max={Math.ceil((g.streak + 1) / 5) * 5} reward="+50 EXP" />
-          {perShift ? <li className="mission-note">เหลืออีก {future} กะ · ต้องทำวันละ <b>{money(perShift)}</b> ถึงจะทันเป้าเดือนนี้</li> : null}
-        </ul>
+      {challenges.length > 0 && <>
+        <div className="sec-head"><h3>ความท้าทาย</h3>{lastLabel && <span>จากข้อมูลล่าสุด {lastLabel}{perShift ? ` · เหลือ ${future} กะ ต้องทำวันละ ${money(perShift)}` : ""}</span>}</div>
+        <div className="challenge-grid">{challenges.map((c) => (
+          <div key={c.k} className={"challenge" + (c.pct >= 100 ? " done" : "")}>
+            <Ring pct={c.pct} color={c.color} label={c.label} />
+            <div><b>{c.title}</b><span>{c.sub}</span><em>{c.reward}</em></div>
+          </div>))}</div>
+      </>}
+
+      <div className="perf-two">
+        <Leaderboard supabase={supabase} podium />
+        <TeamPulse supabase={supabase} viewing={viewing} go={go} />
       </div>
 
       <div className="card"><h4>ยอดขายรายวัน{tgAll ? " เทียบเป้า" : ""}</h4>
@@ -150,7 +207,7 @@ export function MyPerformance({ supabase, viewing = false }) {
         </ComposedChart></ResponsiveContainer> : <p className="muted small">ยังไม่มีข้อมูลเดือนนี้</p>}
       </div>
 
-      <div className="card"><h4><Sparkles size={16} /> โค้ชแนะนำ</h4>
+      <div className="card"><h4><Lightbulb size={16} /> คำแนะนำจากผลงาน</h4>
         <ul className="tip-list">{tips(me, med, pctTarget, perShift).map(([k, x]) => <li key={k}>{x}</li>)}</ul>
       </div>
 
@@ -162,16 +219,5 @@ export function MyPerformance({ supabase, viewing = false }) {
         <p className="muted small" style={{ marginTop: 8 }}>EXP ได้จากยอดเทียบเป้า Conversion วินัยลีด คุณภาพการขาย และอัตราตีกลับ · ระบบคำนวณใหม่ทุกคืน</p>
       </div>
     </div>
-  );
-}
-
-function Mission({ label, cur, max, unit, reward }) {
-  const pct = Math.max(0, Math.min(100, (cur / (max || 1)) * 100)), done = cur >= max;
-  return (
-    <li className={"mission" + (done ? " done" : "")}>
-      <div className="mission-top"><span>{done ? "✅ " : ""}{label}</span><em>{reward}</em></div>
-      <div className="level-bar small"><i style={{ width: `${pct}%` }} /></div>
-      <div className="muted small">{unit === "฿" ? `${money(cur)} / ${money(max)}` : `${cur} / ${max}`}</div>
-    </li>
   );
 }

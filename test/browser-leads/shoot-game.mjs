@@ -11,7 +11,9 @@ for (const [w, h, tag] of [[1280, 900, "d"], [390, 844, "m"]]) {
   const p = await b.newPage(); await p.setViewport({ width: w, height: h });
   p.on("pageerror", (e) => errs.push(tag + " pageerror " + e.message)); p.on("console", (m) => m.type() === "error" && errs.push(tag + " console " + m.text().slice(0, 160)));
   p.on("dialog", (d) => d.accept());
+  if (tag === "d") await p.evaluateOnNewDocument(() => localStorage.setItem("tsm.level.seen", JSON.stringify({ level: 5, rank: "Bronze" })));
   await p.goto("http://localhost:5599/index.html?m=staff"); await sleep(1200);
+  if (tag === "d") console.log("BANNER:", await p.evaluate(() => document.querySelector(".level-banner")?.innerText.replace(/\s+/g, " ")));
   const go = async (label) => { await p.evaluate((l) => { const btn = [...document.querySelectorAll(".sx-nav .staff-tab, .top-ico")].find((x) => x.textContent.trim().startsWith(l) || x.getAttribute("aria-label")?.startsWith(l)); if (!btn) throw new Error("no tab " + l); btn.click(); }, label); await sleep(900); };
   if (tag === "d") {
     await p.screenshot({ path: `/tmp/g-home.png` });
