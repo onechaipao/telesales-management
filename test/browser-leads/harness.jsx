@@ -5,6 +5,8 @@ import "../../src/styles.css";
 import LeadImport from "../../src/screens/LeadImport";
 import LeadAllocate from "../../src/screens/LeadAllocate";
 import StaffLeads from "../../src/screens/StaffLeads";
+import LeadFields from "../../src/screens/LeadFields";
+import LeadRules from "../../src/screens/LeadRules";
 const P = (ab, c) => ({ ADMIN: "edit", SUP: "edit", "team:A": ab, "team:B": ab, "team:C": c });
 const fields = [["o", "เลขออเดอร์", "order", ["หมายเลขคำสั่งซื้อภายใน", "หมายเลขออเดอร์"], P("view", "view")], ["emp", "ผู้ถือ (รหัสพนักงาน)", "text", ["รหัสพนักงาน"], {}],
   ["code", "รหัสสินค้า", "text", ["รหัสสินค้า"], P("view", "view")], ["p", "ชื่อสินค้า", "text", ["ชื่อสินค้า"], P("view", "view")], ["pr", "ราคา", "money", ["ราคา"], P("view", "view")],
@@ -12,7 +14,7 @@ const fields = [["o", "เลขออเดอร์", "order", ["หมาย�
   ["amt", "ยอดขาย", "money", ["ยอดขาย"], P("edit", "edit")], ["newo", "New Order", "order", ["เลขที่ออร์เดอร์ใหม่", "New Order"], P("edit", "edit")], ["ost", "สถานะออเดอร์", "list", ["สถานะออเดอร์"], P("edit", "hide")],
   ["fb", "Feedback", "text", ["Feedback"], P("hide", "edit")], ["hist", "ประวัติลีด (ประเภทลีด)", "list", ["ผลการโทร", "ประวัติลีด"], P("hide", "edit")], ["od", "วันที่ออเดอร์เดิม", "date", ["วันที่ขาย"], P("view", "view")],
   ["gnote", "หมายเหตุทั่วไป", "text", ["หมายเหต", "หมายเหตุ"], P("hide", "edit")], ["chk", "เช็คออร์เดอร์/สรุปการจัดส่ง", "list", ["เช็คออร์เดอร์", "เช็คออร์เดอร์ /สรุปการจัดส่ง"], {}]]
-  .map(([key, label, kind, aliases, perms], i) => ({ key, label, kind, aliases, perms, calc: false, sort_order: i }));
+  .map(([key, label, kind, aliases, perms], i) => ({ key, label, kind, aliases, perms, calc: false, core: ["o", "emp", "last"].includes(key), scope: "round", sort_order: i }));
 const options = [["last", "ขายได้-COD", ["ขายได้/COD"]], ["last", "ขายได้-นัดจัดส่ง", []], ["last", "ไม่รับสาย", []], ["hist", "AB ขายได้", []], ["hist", "ไม่เคยโทร", ["Lead Team A&B ไม่ได้โทร"]], ["chk", "นัดจัดส่ง OK", []]]
   .map(([field_key, label, synonyms]) => ({ field_key, label, synonyms }));
 const templates = [{ id: "t1", name: "ไฟล์ซุปเตรียมจาก JST (Sup Assign)", team: "C", mapping: { "หมายเหตุจากผู้ขาย": "abprod" } }, { id: "t2", name: "ลีดทีม A/B (สด)", team: "A", mapping: {} }];
@@ -21,9 +23,13 @@ const q = (data) => { let d = data; const o = { select: () => o, order: () => o,
 window.__calls = [];
 const supabase = {
   from: (t) => q(t === "lead_fields" ? fields : t === "lead_field_options" ? options : t === "lead_import_templates" ? templates
+    : t === "lead_cooldowns" ? [["*", "C", "ไม่รับสาย", 3], ["*", "C", "ขายได้-COD", 30], ["*", "C", null, 7], ["*", "C", "สั่งแล้วไม่รับ", null], ["C", "C", null, 14]].map(([from_team, to_team, outcome, days]) => ({ from_team, to_team, outcome, days }))
+    : t === "app_settings" ? [{ value: { C: { mode: "equal", min: 100, max: 400, deductHold: false, returnDays: 5 } } }]
     : t === "allocation_runs" ? [{ id: "r0", created_at: "2026-12-16T02:00:00Z", mode: "cap", total: 735, params: {} }] : []),
   rpc: async (fn, a = {}) => { window.__calls.push([fn, fn === "lead_import_commit" ? { batch: a.p_batch, n: a.p_rows.length, actions: a.p_actions, first: a.p_rows[0] } : a.p_orders?.length]);
     if (fn === "lead_import_preview") return { data: a.p_orders.map((o, i) => ({ order_no: o, lead_case: i % 7 === 0 ? "open_same" : i % 11 === 0 ? "waiting" : "new", available_from: "2027-01-20" })), error: null };
+    if (fn === "lead_field_values") return { data: [{ value: "พอใจสั่งซื้อเพิ่ม", n: 12 }, { value: "สอบถามการใช้สินค้า", n: 3 }, { value: "ไม่พอใจขนส่งช้า", n: 1 }], error: null };
+    if (["lead_set_field", "lead_set_cooldown", "lead_clear_cooldown", "lead_set_alloc_rules"].includes(fn)) { window.__saved = (window.__saved || []).concat([[fn, a]]); return { data: null, error: null }; }
     if (fn === "my_lead_fields") return { data: [["o", "เลขออเดอร์", "order", "view"], ["p", "ชื่อสินค้า", "text", "view"], ["pr", "ราคา", "money", "view"], ["last", "เหตุผลการโทร", "list", "edit"], ["cb", "วันนัดโทรกลับ", "date", "edit"],
       ["abprod", "สินค้าที่ทีม AB ขายได้", "text", "view"], ["note", "ข้อความปิดการขาย/หมายเหตุ", "text", "edit"], ["amt", "ยอดขาย", "money", "edit"], ["newo", "New Order", "order", "edit"], ["hist", "ประวัติลีด", "list", "view"], ["od", "วันที่ออเดอร์เดิม", "date", "view"], ["age", "อายุลีด (วัน)", "number", "view"]]
       .map(([key, label, kind, access], i) => ({ key, label, kind, access, sort_order: i, options: key === "last" ? [["ขายได้-COD", "#0E8A6A", { close: true, needs_order: true }], ["ขายได้-นัดจัดส่ง", "#2F6F5E", { close: true, needs_order: true }], ["นัดติดต่อกลับ", "#3E7CB1", { callback: true }], ["อัฟไม่สำเร็จ", "#B8791F", { close: true }], ["ไม่รับสาย", "#98A2B3", {}], ["ไม่มีสัญญาณ", "#C7CDD4", {}], ["ปฏิเสธก่อนนำเสนอ/ตัดสาย", "#C1443B", { close: true }]].map(([label, color, flags]) => ({ label, color, flags }))
@@ -46,6 +52,6 @@ window.confirm = () => true;
 window.__leads = Array.from({ length: 40 }, (_, i) => ({ round_id: "r" + i, order_no: String(4306727 + i * 13), round_no: 2, status: "assigned", closed: false,
   vals: { p: ["ยาหม่องสมุนไพร", "เตาแก๊ส 2 หัว", "ประแจแหวน YETI", "กระทะเหล็ก"][i % 4], pr: [99, 490, 999, 350][i % 4], abprod: i % 3 ? "กรรไกรตัดกิ่ง" : undefined, hist: i % 3 ? "AB ขายได้" : "ไม่เคยโทร",
     od: `2026-${i % 2 ? "10" : "11"}-${String(1 + (i % 27)).padStart(2, "0")}`, age: 30 + i, ...(i % 6 === 0 ? { last: "ไม่รับสาย" } : {}), ...(i % 10 === 1 ? { last: "นัดติดต่อกลับ", cb: i < 20 ? "2026-12-10" : "2027-01-05" } : {}) } }));
-const app = { supabase, setTab: (t) => console.log('tab', t), perms: { manageLeads: true }, profile: {}, m: { teams: [{ code: "A", name: "ทีม A" }, { code: "B", name: "ทีม B" }, { code: "C", name: "ทีม C" }] },
+const app = { supabase, setTab: (t) => console.log('tab', t), perms: { manageLeads: true, manageUsers: true }, profile: {}, m: { roles: [{ code: "ADMIN", name: "ผู้ดูแลระบบ" }, { code: "SUP", name: "ซุป" }, { code: "MGR", name: "ผู้บริหาร" }, { code: "STAFF", name: "พนักงาน" }], teams: [{ code: "A", name: "ทีม A" }, { code: "B", name: "ทีม B" }, { code: "C", name: "ทีม C" }] },
   flash: (m) => console.log("flash", m), fail: (...x) => console.error("fail", ...x) };
-ReactDOM.createRoot(document.getElementById("root")).render(<div className="ts-root"><main className="content" style={{ padding: 24 }}>{{ alloc: <LeadAllocate app={app} />, staff: <StaffLeads supabase={supabase} /> }[new URLSearchParams(location.search).get("m")] || <LeadImport app={app} />}</main></div>);
+ReactDOM.createRoot(document.getElementById("root")).render(<div className="ts-root"><main className="content" style={{ padding: 24 }}>{{ alloc: <LeadAllocate app={app} />, staff: <StaffLeads supabase={supabase} />, fields: <LeadFields app={app} />, rules: <LeadRules app={app} /> }[new URLSearchParams(location.search).get("m")] || <LeadImport app={app} />}</main></div>);

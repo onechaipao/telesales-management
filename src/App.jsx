@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react"
 import {
   LayoutDashboard, Users, CalendarDays, LayoutGrid, Upload, Store, Settings2, UserCog,
   LogOut, KeyRound, Eye, EyeOff, Save, AlertCircle, GitCompareArrows, Scale, TrendingUp, Microscope, Inbox, Megaphone, Coins, BookOpen, ShieldCheck,
-  FileSpreadsheet, Split,
+  FileSpreadsheet, Split, SlidersHorizontal, Columns3,
 } from "lucide-react";
 import { supabase, isSupabaseConfigured } from "./supabaseClient";
 import { Modal, Field, NavItem } from "./ui";
@@ -27,6 +27,8 @@ const Deep = lazy(() => import("./screens/TsmDeep"));
 const QaScores = lazy(() => import("./screens/QaScores"));
 const LeadImport = lazy(() => import("./screens/LeadImport"));
 const LeadAllocate = lazy(() => import("./screens/LeadAllocate"));
+const LeadRules = lazy(() => import("./screens/LeadRules"));
+const LeadFields = lazy(() => import("./screens/LeadFields"));
 
 const APP_TITLE = "TSM · Telesales Management";
 const APP_SUB = "ระบบบริหารทีม Telesale";
@@ -286,7 +288,8 @@ export default function App() {
     ["งานประจำวัน", [
       { key: "imports", icon: Upload, label: "นำเข้าข้อมูล" },
       { key: "roster", icon: CalendarDays, label: "ตารางวันหยุด" },
-      ...(perms.manageLeads ? [{ key: "leadimport", icon: FileSpreadsheet, label: "นำเข้าลีด" }, { key: "leadalloc", icon: Split, label: "แบ่งลีด" }] : []),
+      ...(perms.manageLeads ? [{ key: "leadimport", icon: FileSpreadsheet, label: "นำเข้าลีด" }, { key: "leadalloc", icon: Split, label: "แบ่งลีด" }, { key: "leadrules", icon: SlidersHorizontal, label: "ตั้งค่าการแบ่งลีด" }] : []),
+      ...(perms.manageUsers ? [{ key: "leadfields", icon: Columns3, label: "จัดการคอลัมน์ลีด" }] : []),
       { key: "requests", icon: Inbox, label: "คำขอพนักงาน", badge: pendingReq },
     ]],
     ...(perms.manageCommission ? [["ยอดและค่าตอบแทน", [{ key: "targets", icon: TrendingUp, label: "เป้าหมาย" }, { key: "commission", icon: Coins, label: "ค่าคอม" }]]] : []),
@@ -345,6 +348,8 @@ export default function App() {
         {tab === "imports" && <Imports app={app} />}
         {tab === "leadimport" && perms.manageLeads && <LeadImport app={app} />}
         {tab === "leadalloc" && perms.manageLeads && <LeadAllocate app={app} />}
+        {tab === "leadrules" && perms.manageLeads && <LeadRules app={app} />}
+        {tab === "leadfields" && perms.manageUsers && <LeadFields app={app} />}
         {tab === "employees" && <Employees app={app} />}
         {tab === "master" && <MasterData app={app} />}
         {tab === "admin" && perms.manageUsers && <AdminPanel app={app} profiles={profiles} onChanged={async () => { await loadProfiles(); await reload("roles"); await refreshOwnProfile(); }} />}

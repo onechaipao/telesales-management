@@ -6,8 +6,7 @@ import { thb, fmtDate } from "../lib/helpers";
 import { allocate } from "../lib/allocate";
 
 const n = (v) => thb(v);
-// กติกาเริ่มต้นต่อทีม (ตามต้นแบบ L4) · ตั้งค่าได้ในเฟสตั้งค่า
-const RULES = { A: { mode: "mix", min: 300, max: 620 }, B: { mode: "mix", min: 300, max: 620 }, C: { mode: "cap", min: 280, max: 520 } };
+import { DEFAULT_RULES } from "./LeadRules";
 const MODES = [{ value: "equal", label: "เท่ากัน" }, { value: "cap", label: "ตามกำลังโทร" }, { value: "mix", label: "ผสม: พื้นฐาน + ผลงาน" }];
 const MODE_NOTE = { equal: "ทุกคนที่เลือกได้เท่ากัน แล้วหักลีดที่ค้างในมือ", cap: "แบ่งตามจำนวนสายที่แต่ละคนโทรได้จริง เฉลี่ย 28 วันล่าสุด ไม่ให้ลีดค้างกับคนที่โทรไม่ทัน", mix: "70% แบ่งเท่ากันทุกคน + 30% ตามคะแนนผลงาน (ยอดขายต่อสายที่โทร เทียบในทีม 28 วัน)" };
 
@@ -19,7 +18,7 @@ export default function LeadAllocate({ app }) {
   const [sum, setSum] = useState(null);
   const [histOpts, setHistOpts] = useState([]);
   const [people, setPeople] = useState([]);
-  const [rule, setRule] = useState({ ...RULES.C, deductHold: true });
+  const [rule, setRule] = useState({ ...DEFAULT_RULES.C });
   const [inc, setInc] = useState({}); // {employee_id: true/false} คนที่ได้รับลีด
   const [locks, setLocks] = useState({});
   const [busy, setBusy] = useState("");
@@ -47,12 +46,14 @@ export default function LeadAllocate({ app }) {
   }, [supabase, team]);
 
   useEffect(() => { (async () => {
-    const [p, h] = await Promise.all([supabase.rpc("lead_allocation_people", { p_team: team }),
-      supabase.from("lead_field_options").select("label").eq("field_key", "hist").is("archived_at", null).order("sort_order")]);
+    const [p, h, st] = await Promise.all([supabase.rpc("lead_allocation_people", { p_team: team }),
+      supabase.from("lead_field_options").select("label").eq("field_key", "hist").is("archived_at", null).order("sort_order"),
+      supabase.from("app_settings").select("value").eq("key", "lead_alloc_rules")]);
     if (p.error) return fail("โหลดรายชื่อพนักงานไม่ได้: " + p.error.message);
     setPeople(p.data || []); setInc(Object.fromEntries((p.data || []).map((x) => [x.employee_id, x.working])));
     setHistOpts((h.data || []).map((x) => x.label)); setLocks({}); setResult(null);
-    setRule({ ...(RULES[team] || RULES.A), deductHold: true });
+    const saved = st.data?.[0]?.value?.[team] || DEFAULT_RULES[team] || DEFAULT_RULES.A;
+    setRule({ mode: saved.mode, min: saved.min, max: saved.max, deductHold: saved.deductHold !== false });
   })(); loadRuns(); }, [supabase, team, fail, loadRuns]);
   useEffect(() => { loadSummary(); }, [loadSummary]);
 
