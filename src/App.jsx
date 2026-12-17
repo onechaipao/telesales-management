@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react"
 import {
   LayoutDashboard, Users, CalendarDays, LayoutGrid, Upload, Store, Settings2, UserCog,
   LogOut, KeyRound, Eye, EyeOff, Save, AlertCircle, GitCompareArrows, Scale, TrendingUp, Microscope, Inbox, Megaphone, Coins, BookOpen, ShieldCheck,
-  FileSpreadsheet, Split, SlidersHorizontal, Columns3, Activity, ListChecks,
+  FileSpreadsheet, Split, SlidersHorizontal, Columns3, Activity, ListChecks, MessageCircle, Gamepad2,
 } from "lucide-react";
 import { supabase, isSupabaseConfigured, setViewAs } from "./supabaseClient";
 import { Modal, Field, NavItem } from "./ui";
@@ -31,6 +31,8 @@ const LeadRules = lazy(() => import("./screens/LeadRules"));
 const LeadTrack = lazy(() => import("./screens/LeadTrack"));
 const LeadList = lazy(() => import("./screens/LeadList"));
 const LeadFields = lazy(() => import("./screens/LeadFields"));
+const GameAdmin = lazy(() => import("./screens/GameAdmin"));
+const ChatScreen = lazy(() => import("./screens/Chat").then((m) => ({ default: m.Chat })));
 
 const APP_TITLE = "TSM · Telesales Management";
 const APP_SUB = "ระบบบริหารทีม Telesale";
@@ -308,6 +310,8 @@ export default function App() {
     ["สื่อสารกับทีม", [
       { key: "news", icon: Megaphone, label: "ประกาศข่าวสาร" },
       { key: "kb", icon: BookOpen, label: "คลังความรู้" },
+      ...(perms.chatSup ? [{ key: "chat", icon: MessageCircle, label: "แชทพนักงาน" }] : []),
+      ...(perms.manageUsers ? [{ key: "game", icon: Gamepad2, label: "เกมและแชท" }] : []),
     ]],
     ["จัดการ", [
       { key: "employees", icon: Users, label: "พนักงาน" },
@@ -364,6 +368,8 @@ export default function App() {
         {tab === "leadtrack" && perms.manageLeads && <LeadTrack app={app} />}
         {tab === "leadlist" && perms.manageLeads && <LeadList app={app} />}
         {tab === "leadfields" && perms.manageUsers && <LeadFields app={app} />}
+        {tab === "chat" && perms.chatSup && <ChatScreen supabase={supabase} staff={false} />}
+        {tab === "game" && perms.manageUsers && <GameAdmin app={app} />}
         {tab === "employees" && <Employees app={app} />}
         {tab === "master" && <MasterData app={app} />}
         {tab === "admin" && perms.manageUsers && <AdminPanel app={app} profiles={profiles} onChanged={async () => { await loadProfiles(); await reload("roles"); await refreshOwnProfile(); }} />}

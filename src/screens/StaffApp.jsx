@@ -1,7 +1,7 @@
 import { VERSION_TEXT } from "../version";
 import TsmLogo from "../components/TsmLogo";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { Eye, Settings, Copy, Check, LogOut, TrendingUp, CalendarDays, LayoutGrid, Inbox, KeyRound, ChevronLeft, ChevronRight, ShieldAlert, Send, X, Megaphone, Pin, AlertTriangle, Home as HomeIcon, Menu, BookOpen, PhoneCall, ShieldCheck } from "lucide-react";
+import { Bell, MessageCircle, BarChart3, Users as UsersIcon, Eye, Settings, Copy, Check, LogOut, TrendingUp, CalendarDays, LayoutGrid, Inbox, KeyRound, ChevronLeft, ChevronRight, ShieldAlert, Send, X, Megaphone, Pin, AlertTriangle, Home as HomeIcon, Menu, BookOpen, PhoneCall, ShieldCheck } from "lucide-react";
 import {
   ComposedChart, LineChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ReferenceArea,
 } from "recharts";
@@ -10,10 +10,14 @@ import { thb, todayIso, monthStart, fmtShort, fmtDate, fmtDateDow, addDays, TH_D
 import { Tiles, Chart, ConversionChart, Donut, topN, roll7, money, pctS, k } from "./DeepDive";
 import { RichView, textOf } from "../lib/richText";
 import ErrorBoundary from "../components/ErrorBoundary";
-import { MyPerformance } from "./StaffTsm";
+import { MyPerformance } from "./StaffGame";
+import { MyCalendar } from "./StaffCalendar";
+import { SalesQuality } from "./StaffQuality";
+import { MyDeep } from "./StaffDeep";
+import { TeamFeed } from "./StaffTeam";
+import { Chat } from "./Chat";
 import StaffLeads from "./StaffLeads";
-import { MyQa } from "./QaScores";
-import { TsmHome, TsmRoster, TsmDayDetail } from "./StaffTsmParts";
+import { TsmHome, TsmDayDetail } from "./StaffTsmParts";
 import { CommissionCard, NewsRail, Knowledge, newsWhen, CopyPages } from "./StaffParts";
 
 const n = (v) => Number(v) || 0;
@@ -359,11 +363,12 @@ function NewsList({ news, onRead }) {
 
 /* ---------------- shell ---------------- */
 const SECTIONS = {
-  home: [HomeIcon, "หน้าแรก"], leads: [PhoneCall, "ลีดของฉัน"], qa: [ShieldCheck, "QA ของฉัน"], perf: [TrendingUp, "ผลงานของฉัน"], roster: [CalendarDays, "วันหยุดของฉัน"],
-  req: [Inbox, "ขอลา / สลับวันหยุด"], kb: [BookOpen, "คลังความรู้"], news: [Megaphone, "ข่าวสาร"], acc: [Settings, "โปรไฟล์ / ตั้งค่า"],
+  home: [HomeIcon, "หน้าแรก"], leads: [PhoneCall, "ลีดของฉัน"], perf: [TrendingUp, "ผลงานของฉัน"], deep: [BarChart3, "วิเคราะห์เชิงลึก"], qa: [ShieldCheck, "คุณภาพการขาย"],
+  roster: [CalendarDays, "ปฏิทินของฉัน"], team: [UsersIcon, "ทีมของฉัน"], chat: [MessageCircle, "แชท"], req: [Inbox, "ขอลา / สลับวันหยุด"], kb: [BookOpen, "คลังความรู้"], news: [Megaphone, "ข่าวสาร"], acc: [Settings, "โปรไฟล์ / ตั้งค่า"],
 };
 const SUBTITLE = {
-  home: "ภาพรวมวันนี้และเดือนนี้", leads: "ลีดในมือ วางแผนโทรเอง กดแถวเพื่อบันทึกผล", qa: "ผลตรวจ QA จากระบบ QAM · อัปเดตทุกวัน 19:00", perf: "ยอดขาย คะแนน และจุดที่ควรพัฒนา เทียบกับทั้งทีม", roster: "ตารางวันหยุดรายเดือน · คลิกวันที่เพื่อดูผลงานวันนั้น",
+  home: "ภาพรวมวันนี้และเดือนนี้", leads: "ลีดในมือ วางแผนโทรเอง กดแถวเพื่อบันทึกผล", qa: "ส่วนที่ดี ส่วนที่ต้องปรับปรุง และคำแนะนำ · จากระบบ QAM ทุกวัน 19:00", perf: "เลเวลอาชีพ ยศการขาย ภารกิจ และโค้ชแนะนำ", roster: "วันทำงาน วันหยุด ยอดรายวัน และนัดโทรกลับ",
+  deep: "จุดแข็ง จุดอ่อน แนวโน้ม และอันดับในทีม", team: "ความเคลื่อนไหวในทีม ปรบมือ และส่งกำลังใจ", chat: "คุยกับทีม ปรึกษาซุป และแชทส่วนตัว",
   pages: "เพจที่ได้รับมอบหมายในแต่ละวัน", req: "ยื่นและติดตามคำขอลา / สลับวันหยุด", kb: "สคริปต์ ข้อมูลสินค้า และวิธีทำงาน", news: "ประกาศจากหัวหน้าและผู้ดูแล", acc: "ข้อมูลของฉัน และการเปลี่ยนรหัสผ่าน",
 };
 export default function StaffApp({ supabase, onLogout, viewAs = null }) {
@@ -383,6 +388,14 @@ export default function StaffApp({ supabase, onLogout, viewAs = null }) {
     return () => clearTimeout(w);
   }, [info, supabase]);
   const [shield, unshield, veil] = useScreenGuard(supabase, info);
+  const [chatUnread, setChatUnread] = useState(0);
+  const [chatDraft, setChatDraft] = useState(null);
+  useEffect(() => {
+    if (!info || viewAs) return undefined;
+    const f = () => supabase.rpc("chat_unread_total").then(({ data }) => setChatUnread(data || 0));
+    f(); const t = setInterval(f, 30000); return () => clearInterval(t);
+  }, [info, viewAs, tab]);
+  const askSup = viewAs ? null : (msg) => { setChatDraft(msg); setTab("chat"); };
   const [news, setNews] = useState(null);
   const loadNews = useCallback(() => supabase.rpc("my_news").then(({ data }) => setNews(data || [])), [supabase]);
   useEffect(() => { if (!info) return undefined; loadNews(); const t = setInterval(loadNews, 120000); return () => clearInterval(t); }, [info, loadNews]);
@@ -401,7 +414,7 @@ export default function StaffApp({ supabase, onLogout, viewAs = null }) {
   const popup = !shield && !info.must_change_password ? unread.find((a) => a.important) : null;
   const bar = (news || []).find((a) => !a.is_read) || (news || []).find((a) => a.pinned);
   const toAnswer = (incoming || []).filter((r) => r.status === "pending" && r.partner_status === "pending").length;
-  const badge = { news: unread.length, req: toAnswer };
+  const badge = { news: unread.length, req: toAnswer, chat: chatUnread };
   const [Icon, title] = SECTIONS[tab];
   const initial = (info.nickname || info.emp_code || "?").slice(0, 1);
   const forced = info.must_change_password;
@@ -427,12 +440,11 @@ export default function StaffApp({ supabase, onLogout, viewAs = null }) {
           <header className="sx-top">
             <button className="icon-btn sx-burger" aria-label="เมนู" onClick={() => setMenu(true)}><Menu size={20} /></button>
             <div className="sx-title"><Icon size={20} /><div><h1>{forced ? "ตั้งรหัสผ่านใหม่" : title}</h1>{!forced && <span>{SUBTITLE[tab]}</span>}</div></div>
+          {!forced && <div className="sx-top-icons">
+              <button className={"top-ico" + (tab === "chat" ? " on" : "")} aria-label={`แชท${chatUnread ? ` ยังไม่อ่าน ${chatUnread}` : ""}`} onClick={() => setTab("chat")}><MessageCircle size={19} />{chatUnread > 0 && <b className="nav-badge">{chatUnread}</b>}</button>
+              <button className={"top-ico" + (tab === "news" ? " on" : "")} aria-label={`ประกาศ${unread.length ? ` ยังไม่อ่าน ${unread.length}` : ""}`} onClick={() => setTab("news")}><Bell size={19} />{unread.length > 0 && <b className="nav-badge">{unread.length}</b>}</button>
+            </div>}
           </header>
-          {!forced && bar && tab !== "news" && (
-            <button className={"news-bar sx-newsbar" + (bar.is_read ? "" : " unread")} onClick={() => setTab("news")}>
-              <Megaphone size={15} /><b>{bar.title}</b><span>{textOf(bar.body).slice(0, 120)}</span><i>อ่าน →</i>
-            </button>
-          )}
           {!forced && toAnswer > 0 && tab !== "req" && (
             <button className="sx-askbar" onClick={() => setTab("req")}><AlertTriangle size={15} /><b>เพื่อนขอสลับวันหยุดกับคุณ {toAnswer} รายการ</b><span>กดเพื่อตกลงหรือปฏิเสธ</span><i>ตอบ →</i></button>
           )}
@@ -441,20 +453,22 @@ export default function StaffApp({ supabase, onLogout, viewAs = null }) {
               {tab === "home" && <TsmHome supabase={supabase} info={info} go={setTab} openDay={setDay} unread={unread.length} />}
               {tab === "news" && <NewsList news={news} onRead={readNews} />}
               {tab === "leads" && <StaffLeads supabase={supabase} />}
-              {tab === "qa" && <MyQa supabase={supabase} />}
-              {tab === "perf" && <MyPerformance supabase={supabase} />}
-              {tab === "roster" && <TsmRoster supabase={supabase} openDay={setDay} />}
+              {tab === "qa" && <SalesQuality supabase={supabase} askSup={askSup} />}
+              {tab === "perf" && <MyPerformance supabase={supabase} viewing={!!viewAs} />}
+              {tab === "deep" && <MyDeep supabase={supabase} />}
+              {tab === "roster" && <MyCalendar supabase={supabase} openDay={setDay} goLeads={() => setTab("leads")} />}
+              {tab === "team" && <TeamFeed supabase={supabase} viewing={!!viewAs} />}
+              {tab === "chat" && (viewAs ? <div className="card muted">แชทไม่แสดงในมุมมองพนักงาน เพื่อความเป็นส่วนตัวของพนักงาน</div> : <Chat supabase={supabase} draft={chatDraft} onDraftUsed={() => setChatDraft(null)} />)}
               {tab === "req" && <MyRequests supabase={supabase} incoming={incoming} reloadIncoming={loadIncoming} />}
               {tab === "kb" && <Knowledge supabase={supabase} info={info} />}
               {tab === "acc" && <Profile supabase={supabase} info={info} viewing={!!viewAs} />}
             </>}
           </ErrorBoundary></main>
         </div>
-        {!forced && <NewsRail news={news} onRead={readNews} go={setTab} />}
         {day && <TsmDayDetail supabase={supabase} day={day} onClose={() => setDay(null)} />}
       </div>
       {!forced && (
-        <nav className="sx-bottom">{["home", "perf", "roster", "req", "news"].map((key) => {
+        <nav className="sx-bottom">{["home", "leads", "perf", "chat", "roster"].map((key) => {
           const [I, label] = SECTIONS[key];
           return <button key={key} className={tab === key ? "on" : ""} onClick={() => setTab(key)}><I size={19} /><span>{label.replace("ของฉัน", "")}</span>{badge[key] > 0 && <b className="nav-badge">{badge[key]}</b>}</button>;
         })}</nav>

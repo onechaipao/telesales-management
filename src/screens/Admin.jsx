@@ -174,6 +174,7 @@ function UserModal({ user, isSelf, roles, employees, onClose, onSave, onReset, o
   );
 }
 
+const TEAM_SCOPE = { viewAsStaff: "viewAsTeams", chatSup: "chatTeams" };
 function RoleModal({ role, teams = [], onClose, onSave }) {
   const [v, setV] = useState(role || { code: "", name: "", description: "", permissions: {}, sort_order: 100 });
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
@@ -181,7 +182,7 @@ function RoleModal({ role, teams = [], onClose, onSave }) {
     if (!v.code.trim() || !v.name.trim()) { setErr("กรุณากรอกรหัสและชื่อบทบาท"); return; }
     setBusy(true);
     const e = await onSave({ code: v.code.trim().toUpperCase(), name: v.name.trim(), description: v.description || null, sort_order: Number(v.sort_order) || 100,
-      permissions: { ...Object.fromEntries(PERMISSION_FIELDS.map((p) => [p.key, !!v.permissions?.[p.key]])), viewAsTeams: v.permissions?.viewAsStaff ? (v.permissions?.viewAsTeams || []) : [] } });
+      permissions: { ...Object.fromEntries(PERMISSION_FIELDS.map((p) => [p.key, !!v.permissions?.[p.key]])), viewAsTeams: v.permissions?.viewAsStaff ? (v.permissions?.viewAsTeams || []) : [], chatTeams: v.permissions?.chatSup ? (v.permissions?.chatTeams || []) : [] } });
     setBusy(false); if (e) setErr(e); else onClose();
   };
   return (
@@ -197,12 +198,12 @@ function RoleModal({ role, teams = [], onClose, onSave }) {
           <label className="perm-row" key={p.key}>
             <input type="checkbox" checked={!!v.permissions?.[p.key]} onChange={(e) => setV({ ...v, permissions: { ...v.permissions, [p.key]: e.target.checked } })} />
             <div><div className="perm-label">{p.label}</div><div className="perm-hint">{p.hint}</div>
-              {p.key === "viewAsStaff" && v.permissions?.viewAsStaff && <div className="small" style={{ marginTop: 6, display: "flex", gap: 10, flexWrap: "wrap" }} onClick={(e) => e.preventDefault()}>
-                <span className="muted">ดูได้:</span>
-                {teams.map((t) => { const cur = v.permissions?.viewAsTeams || [], on = cur.includes(t.code);
-                  return <label key={t.code} style={{ display: "inline-flex", gap: 4, alignItems: "center" }} onClick={() => setV({ ...v, permissions: { ...v.permissions, viewAsTeams: on ? cur.filter((x) => x !== t.code) : [...cur, t.code] } })}>
+              {TEAM_SCOPE[p.key] && v.permissions?.[p.key] && <div className="small" style={{ marginTop: 6, display: "flex", gap: 10, flexWrap: "wrap" }} onClick={(e) => e.preventDefault()}>
+                <span className="muted">ทีม:</span>
+                {teams.map((t) => { const tk = TEAM_SCOPE[p.key], cur = v.permissions?.[tk] || [], on = cur.includes(t.code);
+                  return <label key={t.code} style={{ display: "inline-flex", gap: 4, alignItems: "center" }} onClick={() => setV({ ...v, permissions: { ...v.permissions, [tk]: on ? cur.filter((x) => x !== t.code) : [...cur, t.code] } })}>
                     <input type="checkbox" readOnly checked={on} /> {t.name}</label>; })}
-                <span className="muted">{(v.permissions?.viewAsTeams || []).length ? "" : "(ไม่ติ๊ก = ทุกทีม)"}</span></div>}
+                <span className="muted">{(v.permissions?.[TEAM_SCOPE[p.key]] || []).length ? "" : "(ไม่ติ๊ก = ทุกทีม)"}</span></div>}
             </div>
           </label>
         ))}

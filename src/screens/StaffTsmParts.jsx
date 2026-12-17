@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, CalendarDays, TrendingUp, Megaphone } from "
 import { Modal } from "../ui";
 import { thb, todayIso, fmtDateDow, fmtShort, addDays, monthStart } from "../lib/helpers";
 import { monthScores } from "../lib/scores";
+import { LevelCard } from "./StaffGame";
 
 const money = (v) => `฿${thb(v || 0)}`;
 const lastDay = (m) => { const [y, mm] = m.split("-").map(Number); return new Date(Date.UTC(y, mm, 0)).toISOString().slice(0, 10); };
@@ -20,7 +21,8 @@ export function TsmHome({ supabase, info, go, openDay, unread }) {
       supabase.rpc("my_roster", { p_from: t, p_to: addDays(t, 6) }),
       supabase.rpc("my_tls_rows", { p_from: m, p_to: lastDay(m) }),
       supabase.rpc("my_daily_targets", { p_from: m, p_to: lastDay(m) }),
-    ]).then(([a, b, c]) => setD({ week: a.data || [], rows: (b.data || []).map((r) => ({ ...r, employee_id: r.who })), tg: c.data || [] }));
+      supabase.rpc("my_game"),
+    ]).then(([a, b, c, g]) => setD({ week: a.data || [], rows: (b.data || []).map((r) => ({ ...r, employee_id: r.who })), tg: c.data || [], game: g.data || null }));
   }, []);
   if (!d) return <p className="muted">กำลังโหลด…</p>;
   const all = monthScores(d.rows, m), me = all.find((p) => p.employee_id === "me");
@@ -39,8 +41,9 @@ export function TsmHome({ supabase, info, go, openDay, unread }) {
           {unread > 0 && <button className="sx-btn-light" onClick={() => go("news")}><Megaphone size={14} /> ข่าวใหม่ {unread}</button>}
         </div>
       </div>
+      {d.game && <button type="button" className="level-link" onClick={() => go("perf")} aria-label="ดูผลงานของฉัน"><LevelCard g={d.game} compact /></button>}
       <div className="sx-tiles">
-        <div className="sx-tile"><span>ยอดขายเดือนนี้</span><b>{money(me?.sales)}</b><small>{me ? `อันดับ ${all.indexOf(me) + 1} จาก ${all.length} คน` : "ยังไม่มีข้อมูล"}</small></div>
+        <div className="sx-tile"><span>ยอดขายเดือนนี้</span><b>{money(me?.sales)}</b><small>{me ? `${mine.reduce((x, r) => x + (+r.orders || 0), 0)} ออเดอร์` : "ยังไม่มีข้อมูล"}</small></div>
         <div className="sx-tile"><span>เทียบเป้า</span><b>{tgAll ? `${(((me?.sales || 0) / (tgTo || tgAll)) * 100).toFixed(0)}%` : "–"}</b><small>{tgAll ? `เป้าทั้งเดือน ${money(tgAll)} · ยังขาด ${money(Math.max(0, tgAll - (me?.sales || 0)))}` : "หัวหน้ายังไม่ได้ตั้งเป้า"}</small></div>
         <div className="sx-tile"><span>Conversion</span><b>{me ? `${(me.conversion * 100).toFixed(1)}%` : "–"}</b><small>ออเดอร์ ÷ สายที่ลูกค้ารับ</small></div>
         <div className="sx-tile"><span>กลุ่ม</span><b style={{ fontSize: 17 }}>{me?.group || "–"}</b><small>{me ? `ควรพัฒนา: ${me.gap}` : ""}</small></div>
