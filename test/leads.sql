@@ -182,3 +182,56 @@ begin
   if (select count(*) from public.lead_import_templates) <> 3 then raise exception 'FAIL template'; end if;
   raise notice 'OK never re-call skipped by default, file template saved';
 end $$;
+
+-- ===== เฟส 3: แบ่งลีด =====
+do $$ declare res jsonb; run uuid; rid uuid; n int; t text; rows jsonb := '[]';
+begin
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000002');
+  -- ลีดเข้าคลังทีม C 10 ใบ: AB ขายได้ 5 (ต.ค.) · ไม่มีประวัติ 5 (พ.ย.)
+  for i in 1..10 loop
+    rows := rows || jsonb_build_object('order_no', (8000000 + i)::text, 'values', jsonb_build_object('p', 'สินค้า ' || i,
+      'od', case when i <= 5 then '2026-10-0' || i else '2026-11-0' || (i - 5) end) || case when i <= 5 then '{"hist":"AB ขายได้"}'::jsonb else '{}'::jsonb end);
+  end loop;
+  res := public.lead_import_commit('{"file_name":"pool.xlsx","team":"C"}', rows);
+  res := public.lead_pool_summary('C', '{}');
+  if (res ->> 'ready')::int <> 11 or res -> 'by_hist' ->> 'AB ขายได้' <> '5' then raise exception 'FAIL pool all %', res; end if;  -- 10 + 5000002
+  if (public.lead_pool_summary('C', '{"hist":["AB ขายได้"]}') ->> 'ready')::int <> 5
+     or (public.lead_pool_summary('C', '{"od_from":"2026-11-01","od_to":"2026-11-03"}') ->> 'ready')::int <> 3
+     or (public.lead_pool_summary('C', '{"hist":[""],"od_from":"2026-11-01"}') ->> 'ready')::int <> 5 then raise exception 'FAIL pool filters'; end if;
+  select string_agg(emp_code || ':' || working::text || ':' || hold, ',' order by emp_code) into t from public.lead_allocation_people('C');
+  if t <> 'CTLS_0002:true:0,CTLS_0005:true:1' then raise exception 'FAIL people %', t; end if;
+  perform pg_temp.fails($q$select public.lead_allocate_commit('C', '{}', '[{"employee_id":"e0000000-0000-0000-0000-000000000006","n":1}]')$q$, 'ไม่ได้อยู่ทีม C');
+  -- แบ่ง AB ขายได้: ดา 3 แอน 2
+  res := public.lead_allocate_commit('C', '{"hist":["AB ขายได้"]}', '[{"employee_id":"e0000000-0000-0000-0000-000000000003","n":3},{"employee_id":"e0000000-0000-0000-0000-000000000004","n":2}]', 'equal');
+  run := (res ->> 'run_id')::uuid;
+  if (res ->> 'assigned')::int <> 5 or (res ->> 'short')::int <> 0 then raise exception 'FAIL allocate %', res; end if;
+  select string_agg(e.emp_code || ':' || c, ',' order by e.emp_code) into t from (select employee_id, count(*) c from public.lead_rounds where allocation_run_id = run group by 1) x join public.employees e on e.id = x.employee_id;
+  if t <> 'CTLS_0002:3,CTLS_0005:2' then raise exception 'FAIL per person %', t; end if;
+  if exists (select 1 from public.lead_rounds q join public.leads l on l.id = q.lead_id where q.allocation_run_id = run and q.data ->> 'hist' <> 'AB ขายได้') then raise exception 'FAIL filter respected'; end if;
+  -- ขอเกินที่มี → แจ้งขาด
+  res := public.lead_allocate_commit('C', '{"hist":["AB ขายได้"]}', '[{"employee_id":"e0000000-0000-0000-0000-000000000003","n":4}]');
+  if (res ->> 'assigned')::int <> 0 or (res ->> 'short')::int <> 4 then raise exception 'FAIL short %', res; end if;
+  -- ดาบันทึกผล 1 ลีด แล้วซุปย้อนการแบ่ง → คืน 4 คงไว้ 1
+  select q.id into rid from public.lead_rounds q join public.employees e on e.id = q.employee_id where q.allocation_run_id = run and e.emp_code = 'CTLS_0002' limit 1;
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000003');
+  perform pg_temp.fails($q$select public.lead_pool_summary('C')$q$, 'ไม่มีสิทธิ์แบ่งลีด');
+  perform public.lead_update_round(rid, '{"note":"โทรแล้ว ให้โทรกลับพรุ่งนี้"}');
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000002');
+  res := public.lead_allocate_undo(run);
+  if (res ->> 'returned')::int <> 4 or (res ->> 'kept')::int <> 1 then raise exception 'FAIL undo %', res; end if;
+  if (public.lead_pool_summary('C', '{"hist":["AB ขายได้"]}') ->> 'ready')::int <> 4 then raise exception 'FAIL back to pool'; end if;
+  raise notice 'OK allocate: pool filters, people hold, per-person counts, short when not enough, undo keeps worked leads';
+end $$;
+
+reset role;
+update public.lead_rounds set status = 'waiting', available_from = current_date - 1
+where id = (select q.id from public.lead_rounds q join public.leads l on l.id = q.lead_id where l.order_no = '8000006');
+set role authenticated;
+do $$ declare res jsonb;
+begin
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000002');
+  res := public.lead_pool_summary('C', '{"hist":[""],"od_from":"2026-11-01"}');
+  if (res ->> 'ready')::int <> 5 or (res ->> 'waiting')::int <> 0 then raise exception 'FAIL release %', res; end if;
+  if not exists (select 1 from public.lead_events where kind = 'release') then raise exception 'FAIL release event'; end if;
+  raise notice 'OK waiting leads past their date return to the pool';
+end $$;
