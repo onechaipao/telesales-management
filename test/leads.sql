@@ -280,3 +280,46 @@ begin
   perform pg_temp.fails($q$select public.lead_set_alloc_rules('{}')$q$, 'ไม่มีสิทธิ์');
   raise notice 'OK settings: existing values for list conversion (admin), wait-day add/clear and allocation rules (sup), guards';
 end $$;
+
+-- ===== เฟส 6: ติดตาม รายการ คืนอัตโนมัติ ยกเลิกชุดนำเข้า =====
+reset role;
+-- ลีดที่มอบให้แอนเมื่อ 10 วันก่อนและยังไม่มีผล → ควรถูกคืน (ทีม C ตั้งคืน 5 วันในเฟส 5)
+update public.lead_rounds set status = 'assigned', employee_id = 'e0000000-0000-0000-0000-000000000004', assigned_at = now() - interval '10 days'
+where id = (select q.id from public.lead_rounds q join public.leads l on l.id = q.lead_id where l.order_no = '8000007');
+set role authenticated;
+do $$ declare res jsonb; t text; n int; b uuid; lid uuid;
+begin
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000003');
+  perform pg_temp.fails($q$select * from public.lead_track('C')$q$, 'ไม่มีสิทธิ์');
+  perform pg_temp.fails($q$select public.lead_list('{}')$q$, 'ไม่มีสิทธิ์');
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000005');  -- ผู้บริหารดูได้
+  select string_agg(emp_code || ':' || hold || ':' || stale || ':' || cb_due, ',' order by emp_code) into t from public.lead_track('C');
+  if t <> 'CTLS_0002:1:0:0,CTLS_0005:2:1:0' then raise exception 'FAIL track %', t; end if;
+  res := public.lead_list('{"team":"C","status":"pool"}');
+  if (res ->> 'total')::int <> (select count(*) from (select distinct on (lead_id) * from public.lead_rounds order by lead_id, round_no desc) x where team = 'C' and status = 'pool') then raise exception 'FAIL list pool %', res ->> 'total'; end if;
+  res := public.lead_list('{"q":"800000"}', 3, 0);
+  if (res ->> 'total')::int <> 9 or jsonb_array_length(res -> 'rows') <> 3 or res -> 'rows' -> 0 ->> 'order_no' <> '8000001' then raise exception 'FAIL list page %', res; end if;
+  lid := (res -> 'rows' -> 0 ->> 'lead_id')::uuid;
+  if (select count(*) from public.lead_history(lid)) < 1 then raise exception 'FAIL history'; end if;
+  perform pg_temp.fails($q$select public.lead_auto_return_now()$q$, 'ไม่มีสิทธิ์');
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000002');  -- ซุป
+  n := public.lead_auto_return_now();
+  if n <> 1 then raise exception 'FAIL auto return %', n; end if;
+  if (select status from public.lead_rounds q join public.leads l on l.id = q.lead_id where l.order_no = '8000007' and q.status <> 'closed') <> 'pool' then raise exception 'FAIL returned to pool'; end if;
+  -- ยกเลิกชุดนำเข้า: ชุดใหม่ที่ยังไม่มีใครแตะ → ได้ · ชุดที่ถูกแบ่ง/บันทึกแล้ว → ไม่ได้
+  res := public.lead_import_commit('{"file_name":"ผิดไฟล์.xlsx","team":"B"}', '[{"order_no":"9900001"},{"order_no":"9900002"},{"order_no":"8000001"}]', '{"open_other_team":"skip"}');
+  b := (res ->> 'batch_id')::uuid;
+  perform pg_temp.fails(format('select public.lead_batch_cancel(%L)', b), 'เฉพาะผู้ดูแลระบบ');
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000001');
+  res := public.lead_batch_cancel(b);
+  if (res ->> 'rounds')::int <> 2 or (res ->> 'leads')::int <> 2 then raise exception 'FAIL cancel %', res; end if;  -- 8000001 อยู่ทีม C เปิดอยู่ → ข้าม ไม่ได้สร้างรอบในชุดนี้
+  if exists (select 1 from public.leads where order_no in ('9900001', '9900002')) or not exists (select 1 from public.leads where order_no = '8000001') then raise exception 'FAIL cancel leads'; end if;
+  perform pg_temp.fails(format('select public.lead_batch_cancel(%L)', (select id from public.lead_batches where file_name = 'pool.xlsx')), 'ยกเลิกไม่ได้');
+  if (select count(*) from public.lead_config_log where kind = 'batch_cancel') <> 1 then raise exception 'FAIL cancel log'; end if;
+  raise notice 'OK track per person, lead list with filters/paging, history, auto return, batch cancel only when untouched';
+end $$;
+reset role;
+do $$ begin
+  perform pg_temp.fails('delete from public.lead_events', 'แก้หรือลบไม่ได้');
+  raise notice 'OK history still append-only after batch cancel';
+end $$;
