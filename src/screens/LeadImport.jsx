@@ -23,7 +23,7 @@ export default function LeadImport({ app }) {
   const [dupPick, setDupPick] = useState({});
   const [preview, setPreview] = useState(null); // {byOrder, counts}
   const [actions, setActions] = useState(defaultActions());
-  const [direct, setDirect] = useState(true);
+  const [direct, setDirect] = useState(false);
   const [busy, setBusy] = useState("");
   const [result, setResult] = useState(null);
   const [tplName, setTplName] = useState("");
@@ -51,6 +51,18 @@ export default function LeadImport({ app }) {
     return i < 0 ? 0 : i;
   }, [aoa, cfg]);
   const body = useMemo(() => aoa ? aoa.slice(headIx + 1) : [], [aoa, headIx]);
+  // เลือกรูปแบบไฟล์และทีมให้เองจากหัวคอลัมน์ของชีต (ไม่ใช่ชื่อไฟล์) ทุกครั้งที่เปลี่ยนไฟล์หรือชีต · ซุปเปลี่ยนเองได้
+  useEffect(() => {
+    if (!aoa || !cfg) return;
+    const hs = new Set((aoa[headIx] || []).map(normKey));
+    const fit = (t) => { const ks = Object.keys(t.mapping || {}); return ks.length >= 3 && ks.every((h) => hs.has(normKey(h))) ? ks.length : 0; };
+    const saved = [...cfg.templates].sort((a, b) => fit(b) - fit(a))[0];
+    // ไฟล์ทีม C (Sup Assign) มีคอลัมน์ "ผลการโทร" / "Feedback" · ไฟล์ทีม A/B มี "สถานะออเดอร์"
+    const isC = hs.has(normKey("ผลการโทร")) || hs.has(normKey("feedback"));
+    const t = saved && fit(saved) ? saved : cfg.templates.find((x) => (isC ? x.team === "C" : x.team !== "C"));
+    setOver({});
+    if (t) { setTplId(t.id); setTeam(t.team || (isC ? "C" : "A")); setTplName(t.name); } else { setTplId(""); setTeam(isC ? "C" : "A"); }
+  }, [aoa, cfg, headIx]);
   const mapping = useMemo(() => {
     if (!aoa || !cfg) return [];
     const m = mapHeaders(aoa[headIx] || [], body, cfg.fields, tpl?.mapping || {});
@@ -64,9 +76,7 @@ export default function LeadImport({ app }) {
     try {
       const wb = XLSX.read(await f.arrayBuffer(), { type: "array" });
       // ชีตแรกที่มีข้อมูลมากที่สุดในชีตต้นๆ (ไฟล์ Sup Assign มีชีตตัวอย่างและคำอธิบายต่อท้าย)
-      setFile({ name: f.name, wb }); setSheet(wb.SheetNames[0]); setOver({}); setChoices({}); setDupPick({});
-      const t = cfg?.templates.find((x) => /assign/i.test(f.name) ? /Sup Assign/.test(x.name) : x.team !== "C");
-      if (t) { setTplId(t.id); setTeam(t.team || "C"); setTplName(t.name); }
+      setFile({ name: f.name, wb }); setSheet(wb.SheetNames[0]); setOver({}); setChoices({}); setDupPick({}); setResult(null);
     } catch (e) { fail("เปิดไฟล์ไม่ได้: " + e.message); }
   };
 
@@ -84,8 +94,9 @@ export default function LeadImport({ app }) {
     setBusy("");
   };
 
-  const commit = async () => {
-    setBusy("commit");
+  // direct: มอบงานตามผู้ถือในไฟล์ทันที · ไม่ใช่ = เข้าคลังรอแบ่ง (ซุปเลือกเองที่ปุ่มท้ายหน้า)
+  const commit = async (direct) => {
+    setDirect(direct); setBusy("commit");
     try {
       let id = null, total = { imported: 0, skipped: 0, unknown: new Set() };
       for (const part of chunk(items, 1000)) {
@@ -113,7 +124,7 @@ export default function LeadImport({ app }) {
   const F = Object.fromEntries(cfg.fields.map((f) => [f.key, f]));
   const hasHolder = (built?.holders.length || 0) > 0;
   const willImport = preview ? items.filter((x) => IMPORTING[actions[preview.byOrder[x.order_no]?.lead_case]]).length : 0;
-  const steps = [["อัปโหลดไฟล์", !!file], ["จับคู่คอลัมน์", !!built], ["ตรวจค่าและลีดซ้ำ", !!preview], [direct && hasHolder ? "มอบงานตามไฟล์" : "เข้าคลังรอแบ่ง", !!result]];
+  const steps = [["อัปโหลดไฟล์", !!file], ["จับคู่คอลัมน์", !!built], ["ตรวจค่าและลีดซ้ำ", !!preview], [result ? (direct ? "มอบงานตามไฟล์" : "เข้าคลังรอแบ่ง") : hasHolder ? "เข้าคลัง หรือมอบงานตามไฟล์" : "เข้าคลังรอแบ่ง", !!result]];
 
   return (
     <div>
@@ -190,14 +201,14 @@ export default function LeadImport({ app }) {
               <td className="muted small">{k === "waiting" ? `เร็วสุด ${fmtDate(Object.values(preview.byOrder).filter((x) => x.lead_case === "waiting").map((x) => x.available_from).sort()[0])} · ` : ""}{c.note || ""}</td></tr>)}</tbody></table>}
         </section>}
 
-        {hasHolder && <section className="card" style={{ marginBottom: 14, background: "#EEF2FA" }}>
-          <h3 style={{ margin: 0 }}>ไฟล์นี้ระบุผู้ถือแล้ว ({built.holders.length} คน)</h3>
-          <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8 }}><input type="checkbox" checked={direct} onChange={(e) => setDirect(e.target.checked)} /> มอบงานตามไฟล์ทันที ไม่ต้องผ่านขั้นแบ่ง (ไม่ติ๊ก = เข้าคลังแล้วแบ่งใหม่)</label>
-        </section>}
 
         {preview && !result && <section className="card" style={{ position: "sticky", bottom: 0, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-          <div>จะนำเข้า/ปรับ <b>{n(willImport)}</b> ลีด → <b>{direct && hasHolder ? "มอบงานตามไฟล์" : "คลังรอแบ่ง"}</b> · ข้าม {n(items.length - willImport)} · ไม่นำเข้า {n(built.bad.length)}</div>
-          <button className="btn-primary" onClick={commit} disabled={!!busy || !willImport}><CheckCircle2 size={15} /> {busy === "commit" ? "กำลังนำเข้า…" : direct && hasHolder ? "นำเข้าและมอบงานตามไฟล์" : "นำเข้าเข้าคลัง"}</button>
+          <div>จะนำเข้า/ปรับ <b>{n(willImport)}</b> ลีด · ข้าม {n(items.length - willImport)} · ไม่นำเข้า {n(built.bad.length)}
+            {hasHolder && <div className="small muted">ไฟล์นี้ระบุผู้ถือในคอลัมน์ "รหัสพนักงาน" ไว้ {built.holders.length} คน · เลือกได้ว่าจะมอบตามไฟล์เลย หรือเข้าคลังแล้วแบ่งเองที่หน้าแบ่งลีด</div>}</div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button className={hasHolder ? "btn-secondary" : "btn-primary"} onClick={() => commit(false)} disabled={!!busy || !willImport}><CheckCircle2 size={15} /> {busy === "commit" && !direct ? "กำลังนำเข้า…" : "นำเข้าเข้าคลังรอแบ่ง"}</button>
+            {hasHolder && <button className="btn-primary" onClick={() => commit(true)} disabled={!!busy || !willImport}><CheckCircle2 size={15} /> {busy === "commit" && direct ? "กำลังนำเข้า…" : "นำเข้าและมอบงานตามไฟล์"}</button>}
+          </div>
         </section>}
 
         {result && <section className="card banner-ok" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
