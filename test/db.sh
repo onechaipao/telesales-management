@@ -21,3 +21,5 @@ out=$($DB -f leads.sql 2>&1) || { echo "$out" | grep -E "FAIL|ERROR"; exit 1; }
 echo "$out" | grep -E "OK"
 out=$($DB -f qam.sql 2>&1) || { echo "$out" | grep -E "FAIL|ERROR"; exit 1; }
 echo "$out" | grep -E "OK"
+out=$($DB -f staff_accounts.sql 2>&1) || { echo "$out" | grep -E "FAIL|ERROR"; exit 1; }
+echo "$out" | grep -E "OK|skip"

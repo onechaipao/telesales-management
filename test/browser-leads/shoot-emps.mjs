@@ -1,0 +1,28 @@
+import puppeteer from "puppeteer-core";
+import http from "http"; import fs from "fs"; import path from "path";
+const root = "/tmp/bl";
+const srv = http.createServer((req, res) => { let p = path.join(root, decodeURIComponent(req.url.split("?")[0])); if (p.endsWith("/")) p += "index.html";
+  if (!fs.existsSync(p)) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { "content-type": p.endsWith(".js") ? "text/javascript" : p.endsWith(".css") ? "text/css" : "text/html" }); fs.createReadStream(p).pipe(res); }).listen(5597);
+const b = await puppeteer.launch({ executablePath: "/usr/bin/google-chrome", args: ["--no-sandbox"] });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const p = await b.newPage(); await p.setViewport({ width: 1400, height: 800 });
+const logs = []; p.on("pageerror", (e) => logs.push("pageerror " + e.message));
+p.on("dialog", (d) => d.accept());
+await p.goto("http://localhost:5597/index.html?m=emps"); await sleep(1000);
+const rows = () => p.evaluate(() => [...document.querySelectorAll("tbody tr")].map((r) => r.innerText.replace(/\s+/g, " ").trim()).join("\n"));
+console.log("ROWS\n" + await rows());
+await p.screenshot({ path: "/tmp/emps-1.png" });
+const click = (t, i = 0) => p.evaluate((t, i) => [...document.querySelectorAll("button")].filter((x) => x.textContent.trim() === t)[i].click(), t, i);
+await click("สร้างบัญชี"); await sleep(400);
+console.log("CREATE", JSON.stringify(await p.evaluate(() => window.__acc)), "| modal:", await p.evaluate(() => document.querySelector(".modal-panel")?.innerText.replace(/\s+/g, " ").slice(0, 200)));
+await click("เก็บแล้ว ปิด"); await sleep(200);
+await click("รีเซ็ตรหัส"); await sleep(400);
+console.log("RESET", JSON.stringify(await p.evaluate(() => window.__acc)), "| modal title:", await p.evaluate(() => document.querySelector(".modal-panel h3")?.textContent));
+await click("เก็บแล้ว ปิด"); await sleep(200);
+await click("เปิดใช้"); await sleep(300);
+console.log("ENABLE", JSON.stringify(await p.evaluate(() => window.__acc)), "| flash:", await p.evaluate(() => window.__flash));
+await click("สร้างบัญชีหลายคน"); await sleep(400);
+console.log("BULK", await p.evaluate(() => document.querySelector(".modal-panel")?.innerText.replace(/\s+/g, " ").slice(0, 220)));
+console.log("ERR", JSON.stringify(logs));
+await b.close(); srv.close(); process.exit(0);

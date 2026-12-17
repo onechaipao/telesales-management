@@ -278,7 +278,7 @@ export default function App() {
   if (profile.role === "STAFF") return <div className="ts-root"><StaffApp supabase={supabase} onLogout={logout} /></div>;
   if (loading) return <div className="ts-root"><div className="loading-screen">กำลังโหลดข้อมูล…</div></div>;
 
-  const app = { supabase, perms, profile, profiles, m: master, reload, flash, fail, setTab };
+  const app = { supabase, perms, profile, profiles, reloadProfiles: loadProfiles, m: master, reload, flash, fail, setTab };
   const canEditAny = PERMISSION_FIELDS.some((p) => p.key !== "manageUsers" && perms[p.key]);
   // เมนูจัดกลุ่มตามงาน (ตาม UX/UI ที่ออกแบบ): ภาพรวม · งานประจำวัน · ยอดและค่าตอบแทน · สื่อสารกับทีม · จัดการ
   const NAV = [

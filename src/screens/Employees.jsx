@@ -1,5 +1,6 @@
 import { useState, useMemo } from "react";
-import { Plus, Pencil, Trash2, Save, Download, Upload, Users } from "lucide-react";
+import { Plus, Pencil, Trash2, Save, Download, Upload, Users, KeyRound, UserPlus } from "lucide-react";
+import { CredentialsModal, StaffAccountsModal, genPassword } from "./Admin";
 import { Modal, Field, PageHead, CodeChip, StatusBadge, EmptyState, FileButton, BulkBar, BulkEditModal, ImportPreviewModal, NewItemsModal, SortTable } from "../ui";
 import { byKey, errText, fmtDate } from "../lib/helpers";
 import { readWorkbook, downloadXlsx } from "../lib/io";
@@ -52,6 +53,38 @@ function EmployeeModal({ app, row, onClose }) {
 export default function Employees({ app }) {
   const { employees, teams, statuses, shifts } = app.m;
   const can = app.perms.manageEmployees;
+  const canAcc = app.perms.manageUsers; // บัญชีเข้าระบบ: สร้าง / รีเซ็ตรหัส / เปิดใช้ (ตรวจสิทธิ์ซ้ำในฐานข้อมูล)
+  const accBy = useMemo(() => Object.fromEntries((app.profiles || []).filter((p) => p.employee_id).map((p) => [p.employee_id, p])), [app.profiles]);
+  const [creds, setCreds] = useState(null);
+  const [bulkAcc, setBulkAcc] = useState(false);
+  const [accBusy, setAccBusy] = useState("");
+  const accDone = async (title, rows) => { await app.reloadProfiles?.(); setCreds({ title, rows }); };
+  const createAcc = async (e) => {
+    const password = genPassword(); setAccBusy(e.id);
+    const { error } = await app.supabase.rpc("admin_create_staff", { p_emp: e.id, p_password: password }); setAccBusy("");
+    if (error) return app.fail("สร้างบัญชีไม่สำเร็จ: " + errText(error));
+    accDone(`สร้างบัญชี ${e.emp_code} แล้ว`, [{ code: e.emp_code, nickname: e.nickname || "", password }]);
+  };
+  const resetAcc = async (e, u) => {
+    if (!window.confirm(`ตั้งรหัสผ่านชั่วคราวใหม่ให้ ${e.emp_code} ${e.nickname || ""}? รหัสเดิมจะใช้ไม่ได้ทันที`)) return;
+    const password = genPassword(); setAccBusy(e.id);
+    const { error } = await app.supabase.rpc("admin_set_password", { p_user: u.id, p_password: password }); setAccBusy("");
+    if (error) return app.fail("รีเซ็ตรหัสไม่สำเร็จ: " + errText(error));
+    accDone(`รหัสผ่านชั่วคราวใหม่ของ ${e.emp_code}`, [{ code: e.emp_code, nickname: e.nickname || "", password }]);
+  };
+  const enableAcc = async (e, u) => {
+    setAccBusy(e.id);
+    const { error } = await app.supabase.rpc("admin_set_user", { target_id: u.id, new_role: u.role, new_active: true, new_name: u.display_name }); setAccBusy("");
+    if (error) return app.fail("เปิดบัญชีไม่สำเร็จ: " + errText(error));
+    await app.reloadProfiles?.(); app.flash(`เปิดบัญชี ${e.emp_code} แล้ว`);
+  };
+  const accCell = (e) => {
+    const u = accBy[e.id], busy = accBusy === e.id, active = statusBy[e.status]?.is_active;
+    if (!u) return <span className="small"><span className="muted">ยังไม่มี</span>{canAcc && active && e.emp_code && <> <button className="btn-ghost" disabled={busy} onClick={() => createAcc(e)}><UserPlus size={13} /> สร้างบัญชี</button></>}</span>;
+    if (!u.active) return <span className="small"><span className="pill" style={{ background: "#EEF0F3", color: "#5B6472" }}>ปิดอยู่</span>{canAcc && active && <> <button className="btn-ghost" disabled={busy} onClick={() => enableAcc(e, u)}>เปิดใช้</button></>}</span>;
+    return <span className="small">{u.must_change_password ? <span className="pill" style={{ background: "#FEF3E2", color: "#B54708" }}>รอเปลี่ยนรหัส</span> : <span className="pill" style={{ background: "#E7F4EF", color: "#1F6B54" }}>ใช้งานอยู่</span>}
+      {canAcc && <> <button className="btn-ghost" disabled={busy} onClick={() => resetAcc(e, u)}><KeyRound size={13} /> รีเซ็ตรหัส</button></>}</span>;
+  };
   const [q, setQ] = useState(""); const [team, setTeam] = useState(""); const [st, setSt] = useState("__active");
   const [edit, setEdit] = useState(null);
   const [importResult, setImportResult] = useState(null);
@@ -151,6 +184,7 @@ export default function Employees({ app }) {
     <section>
       <PageHead title="พนักงาน Telesale" sub="รหัสพนักงานต้องตรงกับรหัสในชีต Runrat และไฟล์ BC export เพื่อให้ยอดขายผูกกับคนได้อัตโนมัติ">
         <button className="btn-secondary" onClick={exportXlsx}><Download size={15} /> ส่งออก Excel</button>
+        {canAcc && <button className="btn-secondary" onClick={() => setBulkAcc(true)}><Users size={15} /> สร้างบัญชีหลายคน</button>}
         {can && <><button className="btn-ghost" onClick={template}>เทมเพลต</button><FileButton label="นำเข้า Excel" icon={Upload} accept=".xlsx,.xls,.csv" onFile={importFile} />
           <button className="btn-primary" onClick={() => setEdit("new")}><Plus size={15} /> เพิ่มพนักงาน</button></>}
       </PageHead>
@@ -170,7 +204,7 @@ export default function Employees({ app }) {
         {list.length ? (
           <div className="preview-scroll">
             <SortTable className="tbl">
-              <thead><tr>{can && <th className="check-col"><input type="checkbox" aria-label="เลือกทั้งหมด" checked={allSel} onChange={() => setSel(allSel ? new Set() : new Set(list.map((e) => e.id)))} /></th>}<th>รหัส</th><th>ชื่อเล่น</th><th>ชื่อ-นามสกุล</th><th>ทีม</th><th>สถานะ</th><th>วันทำงาน</th><th>เริ่มงาน</th><th></th></tr></thead>
+              <thead><tr>{can && <th className="check-col"><input type="checkbox" aria-label="เลือกทั้งหมด" checked={allSel} onChange={() => setSel(allSel ? new Set() : new Set(list.map((e) => e.id)))} /></th>}<th>รหัส</th><th>ชื่อเล่น</th><th>ชื่อ-นามสกุล</th><th>ทีม</th><th>สถานะ</th><th>วันทำงาน</th><th>เริ่มงาน</th><th>บัญชีเข้าระบบ</th><th></th></tr></thead>
               <tbody>
                 {list.map((e) => (
                   <tr key={e.id} className={sel.has(e.id) ? "selected" : ""}>
@@ -182,6 +216,7 @@ export default function Employees({ app }) {
                     <td><StatusBadge name={e.status} color={statusBy[e.status]?.color} /></td>
                     <td>{e.default_shift && <CodeChip code={e.default_shift} color={shiftBy[e.default_shift]?.color} />}</td>
                     <td>{e.start_date ? fmtDate(e.start_date) : ""}</td>
+                    <td style={{ whiteSpace: "nowrap" }}>{accCell(e)}</td>
                     <td className="row-actions">{can && <>
                       <button className="icon-btn" aria-label="แก้ไข" onClick={() => setEdit(e)}><Pencil size={14} /></button>
                       <button className="icon-btn danger" aria-label="ลบ" onClick={() => del(e)}><Trash2 size={14} /></button></>}</td>
@@ -200,6 +235,8 @@ export default function Employees({ app }) {
       {preview && <ImportPreviewModal p={preview} onClose={() => setPreview(null)} />}
       {ask && <NewItemsModal {...ask} suggestFn={suggest} onClose={() => setAsk(null)} />}
       {edit && <EmployeeModal app={app} row={edit === "new" ? null : edit} onClose={() => setEdit(null)} />}
+      {bulkAcc && <StaffAccountsModal app={app} profiles={app.profiles || []} onClose={() => setBulkAcc(false)} onDone={async (rows) => { setBulkAcc(false); await accDone(`สร้างบัญชีพนักงานแล้ว ${rows.length} คน`, rows); }} />}
+      {creds && <CredentialsModal title={creds.title} rows={creds.rows} onClose={() => setCreds(null)} />}
     </section>
   );
 }

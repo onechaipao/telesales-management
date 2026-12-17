@@ -9,6 +9,7 @@ import LeadFields from "../../src/screens/LeadFields";
 import LeadRules from "../../src/screens/LeadRules";
 import LeadTrack from "../../src/screens/LeadTrack";
 import LeadList from "../../src/screens/LeadList";
+import Employees from "../../src/screens/Employees";
 import QaScores, { MyQa } from "../../src/screens/QaScores";
 const P = (ab, c) => ({ ADMIN: "edit", SUP: "edit", "team:A": ab, "team:B": ab, "team:C": c });
 const fields = [["o", "เลขออเดอร์", "order", ["หมายเลขคำสั่งซื้อภายใน", "หมายเลขออเดอร์"], P("view", "view")], ["emp", "ผู้ถือ (รหัสพนักงาน)", "text", ["รหัสพนักงาน"], {}],
@@ -42,6 +43,7 @@ const supabase = {
     if (fn === "lead_list") { const all = window.__leads.map((r, i) => ({ lead_id: "l" + i, round_id: r.round_id, order_no: r.order_no, team: "C", round_no: 2, status: r.closed ? "closed" : "assigned", emp_code: "CTLS_0002", nickname: "ดา", outcome: r.vals.last || null, vals: r.vals }));
       const rows = a.p_filter.status ? all.filter((x) => x.status === a.p_filter.status) : all; return { data: { total: rows.length, rows: rows.slice(a.p_offset, a.p_offset + a.p_limit) }, error: null }; }
     if (fn === "lead_history") return { data: [{ at: "2026-12-17T04:00:00+00:00", kind: "update", round_no: 2, team: "C", detail: { values: { last: "ไม่รับสาย" } }, who: "ดา" }, { at: "2026-12-17T02:00:00+00:00", kind: "assign", round_no: 2, team: "C", detail: {}, who: "ซุป" }, { at: "2026-12-16T09:00:00+00:00", kind: "import", round_no: 2, team: "C", detail: { action: "reopen", status: "pool" }, who: "ซุป" }], error: null };
+    if (["admin_create_staff", "admin_set_password", "admin_set_user"].includes(fn)) { window.__acc = [fn, a]; return { data: null, error: null }; }
     if (fn === "lead_auto_return_now") return { data: 12, error: null };
     if (fn === "lead_batch_cancel") return { data: null, error: { message: "ยกเลิกไม่ได้: ลีดในชุดนี้ถูกแบ่ง บันทึกผล หรือย้ายไปแล้ว 57 รายการ" } };
     if (fn === "lead_field_values") return { data: [{ value: "พอใจสั่งซื้อเพิ่ม", n: 12 }, { value: "สอบถามการใช้สินค้า", n: 3 }, { value: "ไม่พอใจขนส่งช้า", n: 1 }], error: null };
@@ -77,4 +79,8 @@ window.__leads = Array.from({ length: 40 }, (_, i) => ({ round_id: "r" + i, orde
     od: `2026-${i % 2 ? "10" : "11"}-${String(1 + (i % 27)).padStart(2, "0")}`, age: 30 + i, ...(i % 6 === 0 ? { last: "ไม่รับสาย" } : {}), ...(i % 10 === 1 ? { last: "นัดติดต่อกลับ", cb: i < 20 ? "2026-12-10" : "2027-01-05" } : {}) } }));
 const app = { supabase, profiles: [{ id: "u1", display_name: "ซุปเอ" }], setTab: (t) => console.log('tab', t), perms: { manageLeads: true, manageUsers: true, manageSales: true }, profile: {}, m: { employees: [{ id: "e1", emp_code: "CTLS_0002", nickname: "ดา", team: "C" }, { id: "e2", emp_code: "CTLS_0005", nickname: "แอน", team: "C" }, { id: "e3", emp_code: "CTLS_0007", nickname: "โบว์", team: "C" }], roles: [{ code: "ADMIN", name: "ผู้ดูแลระบบ" }, { code: "SUP", name: "ซุป" }, { code: "MGR", name: "ผู้บริหาร" }, { code: "STAFF", name: "พนักงาน" }], teams: [{ code: "A", name: "ทีม A" }, { code: "B", name: "ทีม B" }, { code: "C", name: "ทีม C" }] },
   flash: (m) => { window.__flash = m; console.log("flash", m); }, fail: (...x) => { window.__fail = String(x[0]); console.error("fail", ...x); } };
-ReactDOM.createRoot(document.getElementById("root")).render(<div className="ts-root"><main className="content" style={{ padding: 24 }}>{{ alloc: <LeadAllocate app={app} />, staff: <StaffLeads supabase={supabase} />, fields: <LeadFields app={app} />, rules: <LeadRules app={app} />, track: <LeadTrack app={app} />, list: <LeadList app={app} />, qa: <QaScores app={app} />, myqa: <MyQa supabase={supabase} /> }[new URLSearchParams(location.search).get("m")] || <LeadImport app={app} />}</main></div>);
+const appE = { ...app, perms: { manageEmployees: true, manageUsers: true }, reload: async () => {}, reloadProfiles: async () => { window.__reloadedProfiles = true; },
+  profiles: [{ id: "p1", employee_id: "e1", role: "STAFF", active: true, must_change_password: true, display_name: "ดา" }, { id: "p2", employee_id: "e2", role: "STAFF", active: true, must_change_password: false }, { id: "p3", employee_id: "e4", role: "STAFF", active: false }],
+  m: { ...app.m, shifts: [], statuses: [{ name: "ทำงานอยู่", is_active: true }, { name: "ลาออก", is_active: false }],
+    employees: [["e1", "CTLS_0002", "ดา"], ["e2", "CTLS_0005", "แอน"], ["e3", "CTLS_0007", "โบว์"], ["e4", "CTLS_0009", "เอ"], ["e5", "CTLS_0011", "ออกแล้ว", "ลาออก"]].map(([id, emp_code, nickname, status]) => ({ id, emp_code, nickname, team: "C", status: status || "ทำงานอยู่" })) } };
+ReactDOM.createRoot(document.getElementById("root")).render(<div className="ts-root"><main className="content" style={{ padding: 24 }}>{{ alloc: <LeadAllocate app={app} />, staff: <StaffLeads supabase={supabase} />, fields: <LeadFields app={app} />, rules: <LeadRules app={app} />, track: <LeadTrack app={app} />, list: <LeadList app={app} />, qa: <QaScores app={app} />, myqa: <MyQa supabase={supabase} />, emps: <Employees app={appE} /> }[new URLSearchParams(location.search).get("m")] || <LeadImport app={app} />}</main></div>);

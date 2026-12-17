@@ -66,7 +66,7 @@ function AddUserModal({ roles, onClose, onDone }) {
 }
 
 
-function CredentialsModal({ title, rows, onClose }) {
+export function CredentialsModal({ title, rows, onClose }) {
   const download = () => {
     const ws = XLSX.utils.aoa_to_sheet([["รหัสพนักงาน (ชื่อผู้ใช้)", "ชื่อเล่น", "รหัสผ่าน"], ...rows.map((r) => [r.code, r.nickname, r.password])]);
     ws["!cols"] = [{ wch: 22 }, { wch: 16 }, { wch: 16 }];
@@ -81,7 +81,7 @@ function CredentialsModal({ title, rows, onClose }) {
         <table className="tbl"><thead><tr><th>ชื่อผู้ใช้ (รหัสพนักงาน)</th><th>ชื่อเล่น</th><th>รหัสผ่าน</th></tr></thead>
           <tbody>{rows.map((r) => <tr key={r.code}><td className="mono">{r.code}</td><td>{r.nickname}</td><td className="mono">{r.password}</td></tr>)}</tbody></table>
       </div>
-      <p className="muted small">ล็อกอินที่หน้าเว็บเดียวกัน: ช่องแรกใส่รหัสพนักงาน (เช่น {rows[0]?.code}) ช่องที่สองใส่รหัสผ่าน</p>
+      <p className="muted small">ล็อกอินที่หน้าเว็บเดียวกัน: ช่องแรกใส่รหัสพนักงาน (เช่น {rows[0]?.code}) ช่องที่สองใส่รหัสผ่าน · เข้าครั้งแรกระบบจะให้ตั้งรหัสผ่านใหม่ทันที</p>
       <div className="modal-foot">
         <button className="btn-ghost" onClick={copy}><Copy size={14} /> คัดลอก</button>
         <button className="btn-secondary" onClick={download}><Download size={14} /> ดาวน์โหลด Excel</button>
@@ -91,7 +91,7 @@ function CredentialsModal({ title, rows, onClose }) {
   );
 }
 
-function StaffAccountsModal({ app, profiles, onClose, onDone }) {
+export function StaffAccountsModal({ app, profiles, onClose, onDone }) {
   const active = new Set(app.m.statuses.filter((s) => s.is_active).map((s) => s.name));
   const linked = new Set(profiles.map((p) => p.employee_id).filter(Boolean));
   const [team, setTeam] = useState("");
@@ -299,12 +299,8 @@ export default function AdminPanel({ app, profiles, onChanged }) {
   const [editUser, setEditUser] = useState(null);
   const [editRole, setEditRole] = useState(null);
   const [invites, setInvites] = useState([]);
-  const [staffOpen, setStaffOpen] = useState(false);
   const [creds, setCreds] = useState(null);
   const [who, setWho] = useState("all");
-  const [force, setForce] = useState(false);
-  useEffect(() => { supabase.from("app_settings").select("value").eq("key", "force_password_change").then(({ data }) => setForce(data?.[0]?.value === true)); }, []);
-  const saveForce = async (v) => { const { error } = await supabase.from("app_settings").upsert({ key: "force_password_change", value: v, updated_at: new Date().toISOString() }, { onConflict: "key" }); if (error) app.fail("บันทึกไม่สำเร็จ", error); else setForce(v); };
   const empBy = byKey(app.m.employees);
   const resetPw = async (u) => {
     if (!window.confirm(`รีเซ็ตรหัสผ่านของ ${u.display_name || u.email}? รหัสเดิมจะใช้ไม่ได้ทันที`)) return;
@@ -351,7 +347,6 @@ export default function AdminPanel({ app, profiles, onChanged }) {
   return (
     <section>
       <PageHead title="ผู้ดูแลระบบ" sub="เพิ่มผู้ใช้ กำหนดบทบาท (Supervisor / ผู้บริหาร / บทบาทใหม่) และดูประวัติการแก้ไข">
-        {view === "users" && <button className="btn-secondary" onClick={() => setStaffOpen(true)}><Users size={15} /> สร้างบัญชีพนักงาน</button>}
         {view === "users" && <button className="btn-primary" onClick={() => setAddUser(true)}><UserPlus size={15} /> เพิ่มผู้ใช้</button>}
         {view === "roles" && <button className="btn-primary" onClick={() => setEditRole("new")}><Plus size={15} /> เพิ่มบทบาท</button>}
       </PageHead>
@@ -366,7 +361,7 @@ export default function AdminPanel({ app, profiles, onChanged }) {
           <div className="aa-conds">
             <div className="seg">{[["all", `ทั้งหมด (${profiles.length})`], ["staff", `บัญชีพนักงาน (${profiles.filter((p) => p.role === "STAFF").length})`], ["other", "หัวหน้า / ผู้บริหาร"]].map(([v, l]) => (
               <button key={v} className={"seg-btn" + (who === v ? " active" : "")} onClick={() => setWho(v)}>{l}</button>))}</div>
-            <label className="inline-check" title="บัญชีที่สร้างหรือรีเซ็ตรหัสหลังจากนี้ ต้องตั้งรหัสใหม่ตอนเข้าใช้ครั้งแรก"><input type="checkbox" aria-label="force password change" checked={force} onChange={(e) => saveForce(e.target.checked)} /> บังคับพนักงานเปลี่ยนรหัสผ่านตอนล็อกอินครั้งแรก</label>
+            <span className="muted small">บัญชีพนักงานสร้าง รีเซ็ตรหัส และเปิด/ปิด ที่เมนู "พนักงาน"</span>
           </div>
           <div className="card no-pad">
             <div className="preview-scroll">
@@ -433,7 +428,6 @@ export default function AdminPanel({ app, profiles, onChanged }) {
       {view === "audit" && <AuditLogPanel />}
       {addUser && <AddUserModal roles={roles} onClose={() => setAddUser(false)} onDone={async (msg) => { await onChanged(); await loadInvites(); app.flash(msg, 9000); }} />}
       {editUser && <UserModal user={editUser} isSelf={editUser.id === app.profile.id} roles={roles} employees={app.m.employees} onClose={() => setEditUser(null)} onSave={saveUser} onReset={resetPw} onDelete={delUser} />}
-      {staffOpen && <StaffAccountsModal app={app} profiles={profiles} onClose={() => setStaffOpen(false)} onDone={async (rows) => { setStaffOpen(false); await onChanged(); setCreds({ title: `สร้างบัญชีพนักงานแล้ว ${rows.length} คน`, rows }); }} />}
       {creds && <CredentialsModal title={creds.title} rows={creds.rows} onClose={() => setCreds(null)} />}
       {editRole && <RoleModal role={editRole === "new" ? null : editRole} onClose={() => setEditRole(null)} onSave={saveRole} />}
     </section>
