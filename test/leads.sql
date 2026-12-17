@@ -235,3 +235,26 @@ begin
   if not exists (select 1 from public.lead_events where kind = 'release') then raise exception 'FAIL release event'; end if;
   raise notice 'OK waiting leads past their date return to the pool';
 end $$;
+
+-- ===== เฟส 4: ลีดของฉัน =====
+do $$ declare res jsonb; rid uuid; t text; n int; v jsonb;
+begin
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000003');  -- ดา ทีม C
+  select string_agg(key || ':' || access, ',' order by sort_order) into t from public.my_lead_fields() where key in ('o', 'pr', 'last', 'cb', 'hist', 'ost', 'emp', 'age');
+  if t <> 'o:view,pr:view,last:edit,cb:edit,hist:view,age:view' then raise exception 'FAIL my fields %', t; end if;
+  if (select jsonb_array_length(options) from public.my_lead_fields() where key = 'last') <> 7 then raise exception 'FAIL options'; end if;
+  select count(*), min(round_id::text)::uuid, min(vals::text)::jsonb into n, rid, v from public.my_leads('open');
+  if n <> 1 or v ->> 'hist' <> 'AB ขายได้' or v ->> 'note' is null or (v ->> 'age')::int < 30 or v ? 'ost' or v ? 'emp' then raise exception 'FAIL my open % %', n, v; end if;
+  if (select count(*) from public.my_leads('done')) <> 1 then raise exception 'FAIL my done'; end if;
+  perform pg_temp.fails(format($q$select public.lead_update_round(%L, '{"last":"นัดติดต่อกลับ"}')$q$, rid), 'ต้องใส่วันนัดโทรกลับ');
+  res := public.lead_update_round(rid, jsonb_build_object('last', 'นัดติดต่อกลับ', 'cb', current_date + 1));
+  if res -> 'round' ->> 'status' <> 'assigned' or (res -> 'round' -> 'data' ->> 'cb')::date <> current_date + 1 then raise exception 'FAIL callback %', res; end if;
+  if (select count(*) from public.my_lead_history(rid)) < 3 then raise exception 'FAIL history'; end if;
+  if (select outcome from public.my_lead_history(rid) limit 1) <> 'นัดติดต่อกลับ' then raise exception 'FAIL history outcome'; end if;
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000004');  -- แอน ดูของดาไม่ได้
+  perform pg_temp.fails(format($q$select * from public.my_lead_history(%L)$q$, rid), 'ไม่ได้อยู่ในมือคุณ');
+  if exists (select 1 from public.my_leads('open') where round_id = rid) then raise exception 'FAIL other staff sees lead'; end if;
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000005');  -- ผู้บริหาร
+  perform pg_temp.fails($q$select * from public.my_leads()$q$, 'เฉพาะพนักงาน');
+  raise notice 'OK my leads: visible columns only, open/done views, callback needs a date, history only for own lead';
+end $$;
