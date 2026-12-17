@@ -45,7 +45,8 @@ export function mapHeaders(headers, rows, fields, template = {}) {
   for (const m of out) {
     if (m.by || !m.header) continue;
     const k = byName.get(normKey(m.header));
-    if (k && !used.has(k)) { m.key = k; m.by = "alias"; used.add(k); }
+    // ผู้ถือ (รหัสพนักงาน): ปกติไฟล์นำเข้าไม่ระบุ ลีดเข้าคลังแล้วแบ่งในระบบ · ใช้เมื่อซุปเลือกเอง หรือรูปแบบไฟล์ที่จำไว้ระบุ
+    if (k && !used.has(k) && k !== "emp") { m.key = k; m.by = "alias"; used.add(k); }
   }
   // หัวคอลัมน์ว่างหรือเป็นตัวเลข (เช่น K = "0"): ดูจากค่า ถ้าเป็นวันที่เกือบทั้งหมด → คอลัมน์วันที่ที่ยังว่าง
   const dateField = fields.find((f) => f.kind === "date" && !used.has(f.key));

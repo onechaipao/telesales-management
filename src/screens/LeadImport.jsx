@@ -204,7 +204,8 @@ export default function LeadImport({ app }) {
 
         {preview && !result && <section className="card" style={{ position: "sticky", bottom: 0, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <div>จะนำเข้า/ปรับ <b>{n(willImport)}</b> ลีด · ข้าม {n(items.length - willImport)} · ไม่นำเข้า {n(built.bad.length)}
-            {hasHolder && <div className="small muted">ไฟล์นี้ระบุผู้ถือในคอลัมน์ "รหัสพนักงาน" ไว้ {built.holders.length} คน · เลือกได้ว่าจะมอบตามไฟล์เลย หรือเข้าคลังแล้วแบ่งเองที่หน้าแบ่งลีด</div>}</div>
+            {hasHolder ? <div className="small muted">เลือกใช้คอลัมน์ผู้ถือ ({built.holders.length} คน) · มอบตามไฟล์เลย หรือเข้าคลังแล้วแบ่งเองที่หน้าแบ่งลีด</div>
+              : <div className="small muted">ลีดเข้าคลังรอแบ่ง แล้วไปแบ่งที่หน้าแบ่งลีด</div>}</div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <button className={hasHolder ? "btn-secondary" : "btn-primary"} onClick={() => commit(false)} disabled={!!busy || !willImport}><CheckCircle2 size={15} /> {busy === "commit" && !direct ? "กำลังนำเข้า…" : "นำเข้าเข้าคลังรอแบ่ง"}</button>
             {hasHolder && <button className="btn-primary" onClick={() => commit(true)} disabled={!!busy || !willImport}><CheckCircle2 size={15} /> {busy === "commit" && direct ? "กำลังนำเข้า…" : "นำเข้าและมอบงานตามไฟล์"}</button>}

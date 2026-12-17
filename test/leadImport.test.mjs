@@ -43,12 +43,13 @@ const R = [
 ];
 const map = mapHeaders(H, R, FIELDS, { "หมายเหตุจากผู้ขาย": "abprod" });
 const k = Object.fromEntries(map.map((m) => [m.letter, m.key + ":" + m.by]));
-ok(k.A === "o:alias" && k.B === "emp:alias" && k.F === "abprod:template" && k.J === "hist:alias" && k.K === "od:value" && k.L === "gnote:alias" && k.M === "chk:alias" && k.N === "null:null",
+ok(k.A === "o:alias" && k.B === "null:null" && k.F === "abprod:template" && k.J === "hist:alias" && k.K === "od:value" && k.L === "gnote:alias" && k.M === "chk:alias" && k.N === "null:null",
   "จับคู่หัวคอลัมน์: ชื่อที่รู้จัก, รูปแบบที่จำไว้ (F→สินค้าที่ AB ขายได้), K หัวเป็นตัวเลขจับจากค่าวันที่ " + JSON.stringify(k));
 ok(mapHeaders(H, R, FIELDS).find((m) => m.letter === "F").key === "note", "ไม่มีรูปแบบที่จำไว้: F ใช้ชื่อหัวที่รู้จัก (หมายเหตุ)");
 ok(mapHeaders(H, R, FIELDS, { "ยอดขาย": "" }).find((m) => m.letter === "G").key === null, "รูปแบบที่จำไว้ตั้งว่าไม่ใช้ → ไม่จับคู่");
 
-const b = buildRows(R, map, FIELDS, OPTS);
+ok(mapHeaders(H, R, FIELDS, { "รหัสพนักงาน": "emp" }).find((m) => m.letter === "B").key === "emp", "ผู้ถือใช้ได้เมื่อเลือกเอง/รูปแบบที่จำไว้ระบุ");
+const b = buildRows(R, mapHeaders(H, R, FIELDS, { "หมายเหตุจากผู้ขาย": "abprod", "รหัสพนักงาน": "emp" }), FIELDS, OPTS);
 const two = b.items.find((x) => x.order_no === "4307148");
 ok(b.items.length === 3 && b.bad.length === 1 && b.bad[0].row === 5, "ข้ามแถวว่าง · แถวไม่มีเลขออเดอร์แจ้งเลขแถว Excel (5)");
 ok(two.holder === "CTLS_0005" && two.values.last === "ขายได้-COD" && two.values.amt === 1290 && two.values.newo === "4583808" && two.values.hist === "ไม่เคยโทร" && two.values.od === "2026-11-03",
@@ -67,7 +68,8 @@ const real = process.argv[2];
 if (real && fs.existsSync(real)) {
   const wb = XLSX.read(fs.readFileSync(real), { type: "buffer" });
   const aoa = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: "" });
-  const m = mapHeaders(aoa[0], aoa.slice(1), FIELDS, { "หมายเหตุจากผู้ขาย": "abprod" });
+  const m = mapHeaders(aoa[0], aoa.slice(1), FIELDS, { "หมายเหตุจากผู้ขาย": "abprod", "รหัสพนักงาน": "emp" });
+  ok(mapHeaders(aoa[0], aoa.slice(1), FIELDS, { "หมายเหตุจากผู้ขาย": "abprod" }).every((x) => x.key !== "emp"), "ไฟล์จริง: ค่าเริ่มต้นไม่ใช้คอลัมน์รหัสพนักงาน → เข้าคลังรอแบ่ง");
   const r = buildRows(aoa.slice(1), m, FIELDS, OPTS);
   const per = {}; r.items.forEach((x) => { per[x.holder] = (per[x.holder] || 0) + 1; });
   ok(r.items.length === 735 && r.dups.length === 0 && r.bad.length === 0 && Object.values(per).every((n) => n === 147) && Object.keys(per).length === 5, "ไฟล์จริง: 735 ลีด 5 คน คนละ 147 ไม่มีซ้ำ/เสีย");
