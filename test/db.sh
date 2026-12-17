@@ -19,3 +19,5 @@ $DB -f auth_stub.sql >/dev/null 2>&1
 $DB -f ../supabase/schema.sql >/dev/null 2>&1 && $DB -f ../supabase/schema.sql >/dev/null 2>&1 && echo "OK fresh install + rerun"
 out=$($DB -f leads.sql 2>&1) || { echo "$out" | grep -E "FAIL|ERROR"; exit 1; }
 echo "$out" | grep -E "OK"
+out=$($DB -f qam.sql 2>&1) || { echo "$out" | grep -E "FAIL|ERROR"; exit 1; }
+echo "$out" | grep -E "OK"
