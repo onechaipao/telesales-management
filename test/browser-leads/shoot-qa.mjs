@@ -17,7 +17,7 @@ await setv('[aria-label="รหัสเชื่อมต่อ QAM"]', "abc");
 console.log("BAD", await p.evaluate(() => window.__fail));
 await setv('[aria-label="รหัสเชื่อมต่อ QAM"]', code); await p.evaluate(() => [...document.querySelectorAll("button")].find((x) => x.textContent === "เชื่อม").click()); await sleep(800);
 console.log("ARGS", JSON.stringify(await p.evaluate(() => window.__qamArgs)), "| FLASH", await p.evaluate(() => window.__flash));
-console.log("STATUS", await p.evaluate(() => [...document.querySelectorAll("section")].find((s) => s.textContent.includes("เชื่อม QAM")).innerText.split("\n")[1]));
+console.log("STATUS", await p.evaluate(() => document.body.innerText.split("\n").find((l) => l.includes("เชื่อม QAM"))), "| host shown:", await p.evaluate(() => document.body.innerText.includes("qamproj")), "| input shown:", await p.evaluate(() => !!document.querySelector('[aria-label="รหัสเชื่อมต่อ QAM"]')));
 console.log("TILES", await p.evaluate(() => [...document.querySelectorAll(".qa-tile")].map((t) => t.innerText.replace(/\s+/g, " ")).join(" | ")));
 console.log("FIRST", await p.evaluate(() => document.querySelector("tbody tr").innerText.replace(/\s+/g, " ")));
 await p.evaluate(() => document.querySelector("tbody tr").click()); await sleep(400);

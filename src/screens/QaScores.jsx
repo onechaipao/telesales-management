@@ -63,21 +63,31 @@ function ConnectCard({ supabase, flash, fail, status, reload }) {
   const connect = async () => {
     let o; try { o = decodeQamCode(code); } catch (e) { return fail(e.message); }
     setBusy(true); const { data, error } = await supabase.rpc("qam_connect", { p_url: o.u, p_anon: o.a, p_key: o.k }); setBusy(false);
-    if (error) return fail(error.message);
-    setCode(""); flash(data); reload();
+    if (error) { fail(error.message); return; }
+    setCode(""); setEdit(false); flash(data); reload();
   };
   const disconnect = async () => { if (!window.confirm("หยุดดึงคะแนนจาก QAM? คะแนนที่ดึงมาแล้วยังอยู่")) return; const { error } = await supabase.rpc("qam_disconnect"); if (error) return fail(error.message); flash("หยุดการเชื่อมต่อแล้ว"); reload(); };
+  const [edit, setEdit] = useState(false);
+  const netWarn = status && status.net === false && <div className="banner-error" style={{ marginTop: 8 }}>ฐานข้อมูลยังไม่ได้เปิด pg_net (Supabase → Database → Extensions) จึงยังดึงคะแนนไม่ได้</div>;
+  // เชื่อมแล้ว: แสดงแค่บรรทัดเดียว ไม่โชว์ที่อยู่ระบบ QAM · ช่องวางรหัสเปิดเมื่อกด "เปลี่ยนรหัส"
+  if (status?.connected && !edit) return (
+    <div className="small" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 14 }}>
+      <span><Link2 size={14} /> เชื่อม QAM แล้ว{status.cron ? " · ดึงอัตโนมัติทุกวัน 19:00" : " · ใช้ปุ่มดึงตอนนี้"}</span>
+      <button className="btn-ghost" onClick={() => setEdit(true)}>เปลี่ยนรหัส</button>
+      <button className="btn-ghost" onClick={disconnect}><Unlink size={14} /> หยุด</button>
+      {netWarn}
+    </div>
+  );
   return (
     <section className="card" style={{ marginBottom: 14, background: status?.connected ? undefined : "#EEF2FA" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
         <h3 style={{ margin: 0 }}><Link2 size={16} /> เชื่อม QAM</h3>
-        {status?.connected ? <span className="small">เชื่อมอยู่กับ <b>{status.host}</b> · ตั้งค่าเมื่อ {asOf(status.updated_at)}{status.cron ? " · ดึงอัตโนมัติทุกวัน 19:00" : " · ยังไม่ได้เปิด Cron: ใช้ปุ่มดึงตอนนี้"}
-          <button className="btn-ghost" onClick={disconnect}><Unlink size={14} /> หยุด</button></span> : <span className="small muted">ยังไม่ได้เชื่อม</span>}
+        {status?.connected ? <button className="btn-ghost" onClick={() => { setEdit(false); setCode(""); }}>ยกเลิก</button> : <span className="small muted">ยังไม่ได้เชื่อม</span>}
       </div>
-      <p className="small muted" style={{ margin: "8px 0" }}>ที่ QAM: ตั้งค่า → เชื่อมระบบอื่น → ออกรหัสเชื่อมต่อให้ TSM → คัดลอกมาวางที่นี่ · รหัสเก็บในฐานข้อมูลเท่านั้น หน้านี้อ่านกลับไม่ได้{status?.connected ? " · วางรหัสใหม่เพื่อเปลี่ยน" : ""}</p>
-      <div style={{ display: "flex", gap: 8 }}><input value={code} onChange={(e) => setCode(e.target.value)} placeholder="QAM1.…" aria-label="รหัสเชื่อมต่อ QAM" style={{ flex: 1, fontFamily: "monospace" }} autoComplete="off" />
+      <p className="small muted" style={{ margin: "8px 0" }}>ที่ QAM: ตั้งค่า → เชื่อมระบบอื่น → ออกรหัสเชื่อมต่อให้ TSM → คัดลอกมาวางที่นี่ · รหัสเก็บในฐานข้อมูลเท่านั้น หน้านี้อ่านกลับไม่ได้</p>
+      <div style={{ display: "flex", gap: 8 }}><input type="password" value={code} onChange={(e) => setCode(e.target.value)} placeholder="QAM1.…" aria-label="รหัสเชื่อมต่อ QAM" style={{ flex: 1, fontFamily: "monospace" }} autoComplete="off" />
         <button className="btn-primary" onClick={connect} disabled={busy || !code.trim()}>{busy ? "กำลังเชื่อม…" : "เชื่อม"}</button></div>
-      {status && status.net === false && <div className="banner-error" style={{ marginTop: 8 }}>ฐานข้อมูลยังไม่ได้เปิด pg_net (Supabase → Database → Extensions) จึงยังดึงคะแนนไม่ได้</div>}
+      {netWarn}
     </section>
   );
 }
