@@ -1,0 +1,31 @@
+import puppeteer from "puppeteer-core";
+import http from "http"; import fs from "fs"; import path from "path";
+import * as XLSX from "xlsx";
+const root = "/tmp/bl", dl = "/tmp/bl-dl"; fs.rmSync(dl, { recursive: true, force: true }); fs.mkdirSync(dl);
+const srv = http.createServer((req, res) => { let p = path.join(root, decodeURIComponent(req.url.split("?")[0])); if (p.endsWith("/")) p += "index.html";
+  if (!fs.existsSync(p)) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { "content-type": p.endsWith(".js") ? "text/javascript" : p.endsWith(".css") ? "text/css" : "text/html" }); fs.createReadStream(p).pipe(res); }).listen(5594);
+const b = await puppeteer.launch({ executablePath: "/usr/bin/google-chrome", args: ["--no-sandbox"] });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const p = await b.newPage(); await p.setViewport({ width: 1366, height: 900 });
+const cdp = await p.createCDPSession(); await cdp.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
+const logs = []; p.on("pageerror", (e) => logs.push("pageerror " + e.message));
+const click = (text) => p.evaluate((text) => [...document.querySelectorAll("button")].find((x) => x.textContent.trim().startsWith(text)).click(), text);
+await p.goto("http://localhost:5594/index.html?m=track"); await sleep(1000);
+console.log("TRACK KPI", (await p.evaluate(() => [...document.querySelectorAll(".kpi")].map((k) => k.innerText.replace(/\s+/g, " ")).join(" | "))));
+console.log("TRACK first", await p.evaluate(() => document.querySelector("tbody tr").innerText.replace(/\s+/g, " ")));
+await click("คืนลีดค้างตอนนี้"); await sleep(400); console.log("RETURN", await p.evaluate(() => window.__flash));
+await click("ยกเลิกชุดนี้"); await sleep(400); console.log("CANCEL", await p.evaluate(() => window.__fail));
+await p.screenshot({ path: "/tmp/lt-1.png", fullPage: true });
+await p.goto("http://localhost:5594/index.html?m=list"); await sleep(1000);
+console.log("LIST rows", await p.evaluate(() => document.querySelectorAll("tbody tr").length), await p.evaluate(() => [...document.querySelectorAll("button")].find((x) => x.textContent.includes("ส่งออก")).textContent));
+await p.select("select", "C"); await sleep(300);
+await p.evaluate(() => document.querySelectorAll("tbody tr")[1].click()); await sleep(500);
+console.log("DETAIL", await p.evaluate(() => document.querySelector(".modal-panel").innerText.replace(/\s+/g, " ").slice(0, 330)));
+await p.screenshot({ path: "/tmp/ll-1.png" });
+await p.keyboard.press("Escape"); await p.evaluate(() => document.querySelector(".modal-panel button[aria-label]")?.click()); await sleep(200);
+await click("ส่งออก Excel"); await sleep(1500);
+const f = fs.readdirSync(dl)[0]; console.log("FILE", f);
+if (f) { const wb = XLSX.read(fs.readFileSync(path.join(dl, f))); const a = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 }); console.log("XLSX", a.length - 1, "rows ·", a[0].length, "cols ·", a[0].join("|")); console.log("ROW1", a[1].join("|")); }
+console.log("ERR", JSON.stringify(logs));
+await b.close(); srv.close(); process.exit(0);

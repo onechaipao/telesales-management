@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react"
 import {
   LayoutDashboard, Users, CalendarDays, LayoutGrid, Upload, Store, Settings2, UserCog,
   LogOut, KeyRound, Eye, EyeOff, Save, AlertCircle, GitCompareArrows, Scale, TrendingUp, Microscope, Inbox, Megaphone, Coins, BookOpen, ShieldCheck,
-  FileSpreadsheet, Split, SlidersHorizontal, Columns3,
+  FileSpreadsheet, Split, SlidersHorizontal, Columns3, Activity, ListChecks,
 } from "lucide-react";
 import { supabase, isSupabaseConfigured } from "./supabaseClient";
 import { Modal, Field, NavItem } from "./ui";
@@ -28,6 +28,8 @@ const QaScores = lazy(() => import("./screens/QaScores"));
 const LeadImport = lazy(() => import("./screens/LeadImport"));
 const LeadAllocate = lazy(() => import("./screens/LeadAllocate"));
 const LeadRules = lazy(() => import("./screens/LeadRules"));
+const LeadTrack = lazy(() => import("./screens/LeadTrack"));
+const LeadList = lazy(() => import("./screens/LeadList"));
 const LeadFields = lazy(() => import("./screens/LeadFields"));
 
 const APP_TITLE = "TSM · Telesales Management";
@@ -288,7 +290,7 @@ export default function App() {
     ["งานประจำวัน", [
       { key: "imports", icon: Upload, label: "นำเข้าข้อมูล" },
       { key: "roster", icon: CalendarDays, label: "ตารางวันหยุด" },
-      ...(perms.manageLeads ? [{ key: "leadimport", icon: FileSpreadsheet, label: "นำเข้าลีด" }, { key: "leadalloc", icon: Split, label: "แบ่งลีด" }, { key: "leadrules", icon: SlidersHorizontal, label: "ตั้งค่าการแบ่งลีด" }] : []),
+      ...(perms.manageLeads ? [{ key: "leadimport", icon: FileSpreadsheet, label: "นำเข้าลีด" }, { key: "leadalloc", icon: Split, label: "แบ่งลีด" }, { key: "leadtrack", icon: Activity, label: "ติดตามลีดวันนี้" }, { key: "leadlist", icon: ListChecks, label: "รายการลีด" }, { key: "leadrules", icon: SlidersHorizontal, label: "ตั้งค่าการแบ่งลีด" }] : []),
       ...(perms.manageUsers ? [{ key: "leadfields", icon: Columns3, label: "จัดการคอลัมน์ลีด" }] : []),
       { key: "requests", icon: Inbox, label: "คำขอพนักงาน", badge: pendingReq },
     ]],
@@ -349,6 +351,8 @@ export default function App() {
         {tab === "leadimport" && perms.manageLeads && <LeadImport app={app} />}
         {tab === "leadalloc" && perms.manageLeads && <LeadAllocate app={app} />}
         {tab === "leadrules" && perms.manageLeads && <LeadRules app={app} />}
+        {tab === "leadtrack" && perms.manageLeads && <LeadTrack app={app} />}
+        {tab === "leadlist" && perms.manageLeads && <LeadList app={app} />}
         {tab === "leadfields" && perms.manageUsers && <LeadFields app={app} />}
         {tab === "employees" && <Employees app={app} />}
         {tab === "master" && <MasterData app={app} />}
