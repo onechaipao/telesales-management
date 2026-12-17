@@ -9,6 +9,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const p = await b.newPage(); await p.setViewport({ width: 1366, height: 900 });
 const logs = []; p.on("pageerror", (e) => logs.push("pageerror " + e.message));
 await p.goto("http://localhost:5595/index.html?m=qa"); await sleep(1000);
+console.log("BEFORE input shown:", await p.evaluate(() => !!document.querySelector('[aria-label="รหัสเชื่อมต่อ QAM"]')));
+const openConn = () => p.evaluate(() => [...document.querySelectorAll("button")].find((x) => x.textContent.trim() === "เชื่อม QAM").click());
+await openConn(); await sleep(200);
 // รหัสแบบเดียวกับ QAM Connections.jsx (b64url ของ JSON ที่มีภาษาไทยได้)
 const code = await p.evaluate(() => { const b64url = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   return "QAM1." + b64url(JSON.stringify({ u: "https://qamproj.supabase.co", a: "eyJhbGciOi.anon", k: "qam_9f2c_ทดสอบ" })); });
