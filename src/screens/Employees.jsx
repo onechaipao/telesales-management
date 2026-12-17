@@ -1,5 +1,5 @@
 import { useState, useMemo } from "react";
-import { Plus, Pencil, Trash2, Save, Download, Upload, Users, KeyRound, UserPlus } from "lucide-react";
+import { Plus, Pencil, Trash2, Save, Download, Upload, Users, KeyRound, UserPlus, Eye } from "lucide-react";
 import { CredentialsModal, StaffAccountsModal, genPassword } from "./Admin";
 import { Modal, Field, PageHead, CodeChip, StatusBadge, EmptyState, FileButton, BulkBar, BulkEditModal, ImportPreviewModal, NewItemsModal, SortTable } from "../ui";
 import { byKey, errText, fmtDate } from "../lib/helpers";
@@ -217,7 +217,7 @@ export default function Employees({ app }) {
                     <td>{e.default_shift && <CodeChip code={e.default_shift} color={shiftBy[e.default_shift]?.color} />}</td>
                     <td>{e.start_date ? fmtDate(e.start_date) : ""}</td>
                     <td style={{ whiteSpace: "nowrap" }}>{accCell(e)}</td>
-                    <td className="row-actions">{can && <>
+                    <td className="row-actions">{app.canViewAs?.(e) && <button className="icon-btn" aria-label={`ดูมุมมองของ ${e.emp_code}`} title="ดูในมุมมองพนักงาน (ดูอย่างเดียว)" onClick={() => app.viewAsStaff(e)}><Eye size={14} /></button>}{can && <>
                       <button className="icon-btn" aria-label="แก้ไข" onClick={() => setEdit(e)}><Pencil size={14} /></button>
                       <button className="icon-btn danger" aria-label="ลบ" onClick={() => del(e)}><Trash2 size={14} /></button></>}</td>
                   </tr>

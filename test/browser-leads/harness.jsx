@@ -9,6 +9,7 @@ import LeadFields from "../../src/screens/LeadFields";
 import LeadRules from "../../src/screens/LeadRules";
 import LeadTrack from "../../src/screens/LeadTrack";
 import LeadList from "../../src/screens/LeadList";
+import StaffApp from "../../src/screens/StaffApp";
 import Employees from "../../src/screens/Employees";
 import QaScores, { MyQa } from "../../src/screens/QaScores";
 const P = (ab, c) => ({ ADMIN: "edit", SUP: "edit", "team:A": ab, "team:B": ab, "team:C": c });
@@ -43,6 +44,7 @@ const supabase = {
     if (fn === "lead_list") { const all = window.__leads.map((r, i) => ({ lead_id: "l" + i, round_id: r.round_id, order_no: r.order_no, team: "C", round_no: 2, status: r.closed ? "closed" : "assigned", emp_code: "CTLS_0002", nickname: "ดา", outcome: r.vals.last || null, vals: r.vals }));
       const rows = a.p_filter.status ? all.filter((x) => x.status === a.p_filter.status) : all; return { data: { total: rows.length, rows: rows.slice(a.p_offset, a.p_offset + a.p_limit) }, error: null }; }
     if (fn === "lead_history") return { data: [{ at: "2026-12-17T04:00:00+00:00", kind: "update", round_no: 2, team: "C", detail: { values: { last: "ไม่รับสาย" } }, who: "ดา" }, { at: "2026-12-17T02:00:00+00:00", kind: "assign", round_no: 2, team: "C", detail: {}, who: "ซุป" }, { at: "2026-12-16T09:00:00+00:00", kind: "import", round_no: 2, team: "C", detail: { action: "reopen", status: "pool" }, who: "ซุป" }], error: null };
+    if (fn === "my_info") return { data: [{ employee_id: "e1", emp_code: "CTLS_0002", nickname: "ดา", full_name: "ดา ทดสอบ", team: "C", team_name: "ทีม C", must_change_password: false }], error: null };
     if (["admin_create_staff", "admin_set_password", "admin_set_user"].includes(fn)) { window.__acc = [fn, a]; return { data: null, error: null }; }
     if (fn === "lead_auto_return_now") return { data: 12, error: null };
     if (fn === "lead_batch_cancel") return { data: null, error: { message: "ยกเลิกไม่ได้: ลีดในชุดนี้ถูกแบ่ง บันทึกผล หรือย้ายไปแล้ว 57 รายการ" } };
@@ -83,4 +85,4 @@ const appE = { ...app, perms: { manageEmployees: true, manageUsers: true }, relo
   profiles: [{ id: "p1", employee_id: "e1", role: "STAFF", active: true, must_change_password: true, display_name: "ดา" }, { id: "p2", employee_id: "e2", role: "STAFF", active: true, must_change_password: false }, { id: "p3", employee_id: "e4", role: "STAFF", active: false }],
   m: { ...app.m, shifts: [], statuses: [{ name: "ทำงานอยู่", is_active: true }, { name: "ลาออก", is_active: false }],
     employees: [["e1", "CTLS_0002", "ดา"], ["e2", "CTLS_0005", "แอน"], ["e3", "CTLS_0007", "โบว์"], ["e4", "CTLS_0009", "เอ"], ["e5", "CTLS_0011", "ออกแล้ว", "ลาออก"]].map(([id, emp_code, nickname, status]) => ({ id, emp_code, nickname, team: "C", status: status || "ทำงานอยู่" })) } };
-ReactDOM.createRoot(document.getElementById("root")).render(<div className="ts-root"><main className="content" style={{ padding: 24 }}>{{ alloc: <LeadAllocate app={app} />, staff: <StaffLeads supabase={supabase} />, fields: <LeadFields app={app} />, rules: <LeadRules app={app} />, track: <LeadTrack app={app} />, list: <LeadList app={app} />, qa: <QaScores app={app} />, myqa: <MyQa supabase={supabase} />, emps: <Employees app={appE} /> }[new URLSearchParams(location.search).get("m")] || <LeadImport app={app} />}</main></div>);
+ReactDOM.createRoot(document.getElementById("root")).render(<div className="ts-root"><main className="content" style={{ padding: 24 }}>{{ alloc: <LeadAllocate app={app} />, staff: <StaffLeads supabase={supabase} />, fields: <LeadFields app={app} />, rules: <LeadRules app={app} />, track: <LeadTrack app={app} />, list: <LeadList app={app} />, qa: <QaScores app={app} />, myqa: <MyQa supabase={supabase} />, emps: <Employees app={{ ...appE, canViewAs: (e) => e.team === "C", viewAsStaff: (e) => { window.__viewAs = e.emp_code; } }} />, viewas: <StaffApp supabase={supabase} viewAs={{ id: "e1", emp_code: "CTLS_0002", nickname: "ดา" }} onLogout={() => { window.__out = 1; }} /> }[new URLSearchParams(location.search).get("m")] || <LeadImport app={app} />}</main></div>);

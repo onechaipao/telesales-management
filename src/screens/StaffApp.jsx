@@ -1,7 +1,7 @@
 import { VERSION_TEXT } from "../version";
 import TsmLogo from "../components/TsmLogo";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { Settings, Copy, Check, LogOut, TrendingUp, CalendarDays, LayoutGrid, Inbox, KeyRound, ChevronLeft, ChevronRight, ShieldAlert, Send, X, Megaphone, Pin, AlertTriangle, Home as HomeIcon, Menu, BookOpen, PhoneCall, ShieldCheck } from "lucide-react";
+import { Eye, Settings, Copy, Check, LogOut, TrendingUp, CalendarDays, LayoutGrid, Inbox, KeyRound, ChevronLeft, ChevronRight, ShieldAlert, Send, X, Megaphone, Pin, AlertTriangle, Home as HomeIcon, Menu, BookOpen, PhoneCall, ShieldCheck } from "lucide-react";
 import {
   ComposedChart, LineChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ReferenceArea,
 } from "recharts";
@@ -281,7 +281,7 @@ function MyRequests({ supabase, incoming, reloadIncoming }) {
 }
 
 /* ---------------- account ---------------- */
-function Profile({ supabase, info }) {
+function Profile({ supabase, info, viewing }) {
   return (
     <div className="sx-profile">
       <div className="card sx-profile-card">
@@ -296,7 +296,7 @@ function Profile({ supabase, info }) {
           </div>
         </div>
       </div>
-      <Account supabase={supabase} />
+      {viewing ? <div className="card muted small">กำลังดูในมุมมองพนักงาน: ส่วนเปลี่ยนรหัสผ่านซ่อนไว้</div> : <Account supabase={supabase} />}
       <p className="muted small">ถ้าลืมรหัสผ่าน ให้แจ้งหัวหน้าหรือผู้ดูแลระบบเพื่อตั้งรหัสผ่านใหม่ · อย่าบอกรหัสผ่านกับผู้อื่น</p>
     </div>
   );
@@ -366,7 +366,7 @@ const SUBTITLE = {
   home: "ภาพรวมวันนี้และเดือนนี้", leads: "ลีดในมือ วางแผนโทรเอง กดแถวเพื่อบันทึกผล", qa: "ผลตรวจ QA จากระบบ QAM · อัปเดตทุกวัน 19:00", perf: "ยอดขาย คะแนน และจุดที่ควรพัฒนา เทียบกับทั้งทีม", roster: "ตารางวันหยุดรายเดือน · คลิกวันที่เพื่อดูผลงานวันนั้น",
   pages: "เพจที่ได้รับมอบหมายในแต่ละวัน", req: "ยื่นและติดตามคำขอลา / สลับวันหยุด", kb: "สคริปต์ ข้อมูลสินค้า และวิธีทำงาน", news: "ประกาศจากหัวหน้าและผู้ดูแล", acc: "ข้อมูลของฉัน และการเปลี่ยนรหัสผ่าน",
 };
-export default function StaffApp({ supabase, onLogout }) {
+export default function StaffApp({ supabase, onLogout, viewAs = null }) {
   const [info, setInfo] = useState(null);
   const [err, setErr] = useState("");
   const [tab, setTabRaw] = useState("home");
@@ -417,12 +417,13 @@ export default function StaffApp({ supabase, onLogout }) {
         {!forced && <nav className="sx-nav">{Object.entries(SECTIONS).filter(([key]) => key !== "acc").map(([key, [I, label]]) => (
           <button key={key} className={"staff-tab" + (tab === key ? " on" : "")} onClick={() => setTab(key)}><I size={17} /><span>{label}</span>{badge[key] > 0 && <b className="nav-badge">{badge[key]}</b>}</button>
         ))}</nav>}
-        <button className="sx-logout" onClick={onLogout}><LogOut size={16} /> ออกจากระบบ</button>
+        <button className="sx-logout" onClick={onLogout}><LogOut size={16} /> {viewAs ? "ออกจากมุมมองพนักงาน" : "ออกจากระบบ"}</button>
         <div className="app-version">{VERSION_TEXT}</div>
       </aside>
       {menu && <div className="sx-scrim" onClick={() => setMenu(false)} />}
       <div className={"sx-body staff-main" + (shield || veil ? " shielded" : "")}>
         <div className="sx-center">
+          {viewAs && <div className="view-as-bar" role="status"><Eye size={16} /> <span>กำลังดูในมุมมองของ <b>{viewAs.nickname || ""} ({viewAs.emp_code})</b> · ดูอย่างเดียว แก้ไขอะไรไม่ได้</span><button className="btn-ghost" onClick={onLogout}><X size={14} /> ออก</button></div>}
           <header className="sx-top">
             <button className="icon-btn sx-burger" aria-label="เมนู" onClick={() => setMenu(true)}><Menu size={20} /></button>
             <div className="sx-title"><Icon size={20} /><div><h1>{forced ? "ตั้งรหัสผ่านใหม่" : title}</h1>{!forced && <span>{SUBTITLE[tab]}</span>}</div></div>
@@ -445,7 +446,7 @@ export default function StaffApp({ supabase, onLogout }) {
               {tab === "roster" && <TsmRoster supabase={supabase} openDay={setDay} />}
               {tab === "req" && <MyRequests supabase={supabase} incoming={incoming} reloadIncoming={loadIncoming} />}
               {tab === "kb" && <Knowledge supabase={supabase} info={info} />}
-              {tab === "acc" && <Profile supabase={supabase} info={info} />}
+              {tab === "acc" && <Profile supabase={supabase} info={info} viewing={!!viewAs} />}
             </>}
           </ErrorBoundary></main>
         </div>

@@ -174,14 +174,14 @@ function UserModal({ user, isSelf, roles, employees, onClose, onSave, onReset, o
   );
 }
 
-function RoleModal({ role, onClose, onSave }) {
+function RoleModal({ role, teams = [], onClose, onSave }) {
   const [v, setV] = useState(role || { code: "", name: "", description: "", permissions: {}, sort_order: 100 });
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const submit = async () => {
     if (!v.code.trim() || !v.name.trim()) { setErr("กรุณากรอกรหัสและชื่อบทบาท"); return; }
     setBusy(true);
     const e = await onSave({ code: v.code.trim().toUpperCase(), name: v.name.trim(), description: v.description || null, sort_order: Number(v.sort_order) || 100,
-      permissions: Object.fromEntries(PERMISSION_FIELDS.map((p) => [p.key, !!v.permissions?.[p.key]])) });
+      permissions: { ...Object.fromEntries(PERMISSION_FIELDS.map((p) => [p.key, !!v.permissions?.[p.key]])), viewAsTeams: v.permissions?.viewAsStaff ? (v.permissions?.viewAsTeams || []) : [] } });
     setBusy(false); if (e) setErr(e); else onClose();
   };
   return (
@@ -196,7 +196,14 @@ function RoleModal({ role, onClose, onSave }) {
         {PERMISSION_FIELDS.map((p) => (
           <label className="perm-row" key={p.key}>
             <input type="checkbox" checked={!!v.permissions?.[p.key]} onChange={(e) => setV({ ...v, permissions: { ...v.permissions, [p.key]: e.target.checked } })} />
-            <div><div className="perm-label">{p.label}</div><div className="perm-hint">{p.hint}</div></div>
+            <div><div className="perm-label">{p.label}</div><div className="perm-hint">{p.hint}</div>
+              {p.key === "viewAsStaff" && v.permissions?.viewAsStaff && <div className="small" style={{ marginTop: 6, display: "flex", gap: 10, flexWrap: "wrap" }} onClick={(e) => e.preventDefault()}>
+                <span className="muted">ดูได้:</span>
+                {teams.map((t) => { const cur = v.permissions?.viewAsTeams || [], on = cur.includes(t.code);
+                  return <label key={t.code} style={{ display: "inline-flex", gap: 4, alignItems: "center" }} onClick={() => setV({ ...v, permissions: { ...v.permissions, viewAsTeams: on ? cur.filter((x) => x !== t.code) : [...cur, t.code] } })}>
+                    <input type="checkbox" readOnly checked={on} /> {t.name}</label>; })}
+                <span className="muted">{(v.permissions?.viewAsTeams || []).length ? "" : "(ไม่ติ๊ก = ทุกทีม)"}</span></div>}
+            </div>
           </label>
         ))}
       </div>
@@ -429,7 +436,7 @@ export default function AdminPanel({ app, profiles, onChanged }) {
       {addUser && <AddUserModal roles={roles} onClose={() => setAddUser(false)} onDone={async (msg) => { await onChanged(); await loadInvites(); app.flash(msg, 9000); }} />}
       {editUser && <UserModal user={editUser} isSelf={editUser.id === app.profile.id} roles={roles} employees={app.m.employees} onClose={() => setEditUser(null)} onSave={saveUser} onReset={resetPw} onDelete={delUser} />}
       {creds && <CredentialsModal title={creds.title} rows={creds.rows} onClose={() => setCreds(null)} />}
-      {editRole && <RoleModal role={editRole === "new" ? null : editRole} onClose={() => setEditRole(null)} onSave={saveRole} />}
+      {editRole && <RoleModal role={editRole === "new" ? null : editRole} teams={app.m.teams || []} onClose={() => setEditRole(null)} onSave={saveRole} />}
     </section>
   );
 }

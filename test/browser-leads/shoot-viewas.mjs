@@ -1,0 +1,23 @@
+import puppeteer from "puppeteer-core";
+import http from "http"; import fs from "fs"; import path from "path";
+const root = "/tmp/bl";
+const srv = http.createServer((req, res) => { let p = path.join(root, decodeURIComponent(req.url.split("?")[0])); if (p.endsWith("/")) p += "index.html";
+  if (!fs.existsSync(p)) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { "content-type": p.endsWith(".js") ? "text/javascript" : p.endsWith(".css") ? "text/css" : "text/html" }); fs.createReadStream(p).pipe(res); }).listen(5598);
+const b = await puppeteer.launch({ executablePath: "/usr/bin/google-chrome", args: ["--no-sandbox"] });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const p = await b.newPage(); await p.setViewport({ width: 1280, height: 800 });
+const logs = []; p.on("pageerror", (e) => logs.push("pageerror " + e.message));
+await p.goto("http://localhost:5598/index.html?m=emps"); await sleep(800);
+await p.evaluate(() => document.querySelector('[aria-label="ดูมุมมองของ CTLS_0005"]').click()); await sleep(200);
+console.log("EYE", await p.evaluate(() => window.__viewAs));
+await p.goto("http://localhost:5598/index.html?m=viewas"); await sleep(1500);
+console.log("BAR", await p.evaluate(() => document.querySelector(".view-as-bar")?.innerText.replace(/\s+/g, " ")));
+console.log("LOGOUT", await p.evaluate(() => document.querySelector(".sx-logout")?.innerText.trim()));
+await p.screenshot({ path: "/tmp/viewas-1.png" });
+await p.evaluate(() => document.querySelector('[aria-label="โปรไฟล์ของฉัน"]').click()); await sleep(400);
+console.log("PROFILE pw form:", await p.evaluate(() => !!document.querySelector('.sx-profile input[type="password"]')), "|", await p.evaluate(() => document.querySelector(".sx-profile")?.innerText.includes("ส่วนเปลี่ยนรหัสผ่านซ่อนไว้")));
+await p.evaluate(() => [...document.querySelectorAll(".view-as-bar button")][0].click()); await sleep(100);
+console.log("EXIT", await p.evaluate(() => window.__out));
+console.log("ERR", JSON.stringify(logs.slice(0, 3)));
+await b.close(); srv.close(); process.exit(0);

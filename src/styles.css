@@ -1350,3 +1350,8 @@ th.num .th-sort { justify-content:flex-end; }
 .qa-list li small { flex-basis:100%; color:var(--slate); }
 .qa-list .up { color:var(--jade); }
 @media (max-width: 900px) { .qa-tiles { grid-template-columns:repeat(2, minmax(0,1fr)); } }
+
+/* ดูในมุมมองพนักงาน */
+.view-as-bar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; margin-bottom: 10px;
+  background: #FFF4E0; color: #7A4A00; border: 1px solid #F2C77B; border-radius: 10px; font-size: 13.5px; }
+.view-as-bar span { flex: 1; min-width: 200px; }

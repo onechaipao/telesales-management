@@ -5,7 +5,7 @@ import {
   LogOut, KeyRound, Eye, EyeOff, Save, AlertCircle, GitCompareArrows, Scale, TrendingUp, Microscope, Inbox, Megaphone, Coins, BookOpen, ShieldCheck,
   FileSpreadsheet, Split, SlidersHorizontal, Columns3, Activity, ListChecks,
 } from "lucide-react";
-import { supabase, isSupabaseConfigured } from "./supabaseClient";
+import { supabase, isSupabaseConfigured, setViewAs } from "./supabaseClient";
 import { Modal, Field, NavItem } from "./ui";
 import { PERMISSION_FIELDS, noPerms, errText } from "./lib/helpers";
 import { fetchAll } from "./lib/db";
@@ -187,6 +187,15 @@ export default function App() {
   }, [profile?.id, profile?.active, loadPending, warmCache]);
 
   const perms = profile?.permissions || noPerms();
+  // ดูในมุมมองพนักงาน (ดูอย่างเดียว): ฐานข้อมูลตรวจสิทธิ์และขอบเขตทีมทุกคำขอ
+  const [viewAs, setViewAsState] = useState(null);
+  const canViewAs = (e) => { const t = profile?.permissions?.viewAsTeams || []; return !!perms.viewAsStaff && !!e && (!t.length || t.includes(e.team)); };
+  const startViewAs = async (e) => {
+    const { error } = await supabase.rpc("view_as_start", { p_emp: e.id });
+    if (error) return fail("เปิดมุมมองพนักงานไม่ได้: " + errText(error));
+    setViewAs(e.id); setViewAsState(e); if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
+  };
+  const stopViewAs = () => { setViewAs(null); setViewAsState(null); };
   const flash = useCallback((msg, ms = 4500) => { setNotice(msg); setTimeout(() => setNotice(""), ms); }, []);
   const fail = useCallback((msg, err) => { console.error(msg, err); setError(err ? `${msg}: ${errText(err)}` : msg); }, []);
 
@@ -277,8 +286,9 @@ export default function App() {
   }
   if (profile.role === "STAFF") return <div className="ts-root"><StaffApp supabase={supabase} onLogout={logout} /></div>;
   if (loading) return <div className="ts-root"><div className="loading-screen">กำลังโหลดข้อมูล…</div></div>;
+  if (viewAs) return <div className="ts-root"><StaffApp key={viewAs.id} supabase={supabase} viewAs={viewAs} onLogout={stopViewAs} /></div>;
 
-  const app = { supabase, perms, profile, profiles, reloadProfiles: loadProfiles, m: master, reload, flash, fail, setTab };
+  const app = { supabase, perms, profile, profiles, reloadProfiles: loadProfiles, m: master, reload, flash, fail, setTab, canViewAs, viewAsStaff: startViewAs };
   const canEditAny = PERMISSION_FIELDS.some((p) => p.key !== "manageUsers" && perms[p.key]);
   // เมนูจัดกลุ่มตามงาน (ตาม UX/UI ที่ออกแบบ): ภาพรวม · งานประจำวัน · ยอดและค่าตอบแทน · สื่อสารกับทีม · จัดการ
   const NAV = [
