@@ -108,3 +108,77 @@ begin
   select count(*) into n from public.lead_config_log; if n <> 0 then raise exception 'FAIL staff reads config log'; end if;
   raise notice 'OK lead settings: admin-only columns/permissions with guards, sup sets wait days, wait-day lookup order';
 end $$;
+
+-- ===== เฟส 2: นำเข้าลีด =====
+do $$ declare res jsonb; b uuid; n int; r record; rid uuid; t text;
+begin
+  -- พนักงานนำเข้าไม่ได้
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000003');
+  perform pg_temp.fails($q$select * from public.lead_import_preview(array['1'], 'C')$q$, 'ไม่มีสิทธิ์นำเข้า');
+  perform pg_temp.fails($q$select public.lead_import_commit('{"team":"C"}', '[]')$q$, 'ไม่มีสิทธิ์นำเข้า');
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000002');  -- ซุป
+  -- ชุดแรก: ผู้ถือในไฟล์ มอบงานทันที · รหัสที่ไม่มีในระบบ → เข้าคลัง · ไฟล์ย้อนหลังที่ขายได้แล้ว → ปิดรอบ · ค่าที่ผิด → ค่าดิบ
+  res := public.lead_import_commit('{"file_name":"Sup Assign.xlsx","sheet":"1-12","team":"C","direct":true}', $j$[
+    {"order_no":"5000001.0","holder":"CTLS_0002","values":{"p":"เตาแก๊ส","pr":"590","od":"2026-11-02","hist":"AB ขายได้","abprod":"กระทะ"}},
+    {"order_no":"5000002","holder":"CTLS_9999","values":{"p":"ยาหม่อง","hist":"ไม่ใช่ตัวเลือก"},"raw":{"fb":"x"}},
+    {"order_no":"5000003","holder":"CTLS_0005","values":{"p":"ประแจ","last":"ขายได้-COD","newo":"4586552","amt":999}}]$j$);
+  b := (res ->> 'batch_id')::uuid;
+  if (res ->> 'imported')::int <> 3 or res -> 'counts' -> 'new' ->> 'import' <> '3' or res -> 'unknown_holders' <> '["CTLS_9999"]' then raise exception 'FAIL import1 %', res; end if;
+  select l.order_date, l.data, q.status, q.data rd, e.emp_code into r from public.leads l join public.lead_rounds q on q.lead_id = l.id left join public.employees e on e.id = q.employee_id where l.order_no = '5000001';
+  if r.status <> 'assigned' or r.emp_code <> 'CTLS_0002' or r.order_date <> '2026-11-02' or (r.data ->> 'pr')::numeric <> 590 or r.rd ->> 'hist' <> 'AB ขายได้' or r.data ->> 'abprod' <> 'กระทะ'
+  then raise exception 'FAIL row1 %', row_to_json(r); end if;
+  select l.raw, q.status into r from public.leads l join public.lead_rounds q on q.lead_id = l.id where l.order_no = '5000002';
+  if r.status <> 'pool' or r.raw ->> 'hist' <> 'ไม่ใช่ตัวเลือก' or r.raw ->> 'fb' <> 'x' then raise exception 'FAIL row2 %', row_to_json(r); end if;
+  if (select status from public.lead_rounds q join public.leads l on l.id = q.lead_id where l.order_no = '5000003') <> 'closed' then raise exception 'FAIL row3 closed'; end if;
+  raise notice 'OK import: direct assign, unknown holder → pool, sold history closes round, bad value kept raw';
+
+  -- พนักงานบันทึกผลลีด 5000001 แล้วซุปนำเข้าไฟล์เดิมซ้ำ (ต่อชุดเดิม) · พนักงานอ่านตารางรอบตรงๆ ไม่ได้ ซุปหารหัสรอบให้
+  select q.id into rid from public.lead_rounds q join public.leads l on l.id = q.lead_id where l.order_no = '5000001';
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000003');
+  perform public.lead_update_round(rid, '{"last":"ไม่รับสาย","gnote":"โทรเย็น"}');
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000002');
+  select string_agg(lead_case || ':' || coalesce(holder_code, '-'), ',' order by order_no) into strict t from (select * from public.lead_import_preview(array['5000001', '5000002', '5000003', '6000000'], 'C', array['CTLS_0002', 'CTLS_0005', null, null])) p;
+  if t <> 'open_same:CTLS_0002,open_same:-,waiting:-,new:-' then raise exception 'FAIL preview %', t; end if;
+  res := public.lead_import_commit(jsonb_build_object('id', b, 'team', 'C', 'direct', true), $j$[
+    {"order_no":"5000001","holder":"CTLS_0002","values":{"p":"เตาแก๊ส 2 หัว","gnote":"ไฟล์ทับไม่ได้"}},
+    {"order_no":"5000002","holder":"CTLS_0005","values":{"p":"ยาหม่อง"}}]$j$, '{"open_same":"update_base"}');
+  select l.data ->> 'p' p, q.data ->> 'gnote' g, q.outcome into r from public.leads l join public.lead_rounds q on q.lead_id = l.id and q.status <> 'closed' where l.order_no = '5000001';
+  if r.p <> 'เตาแก๊ส 2 หัว' or r.g <> 'โทรเย็น' or r.outcome <> 'ไม่รับสาย' then raise exception 'FAIL staff data overwritten %', row_to_json(r); end if;
+  select total, imported, summary -> 'counts' -> 'new' ->> 'import' c into r from public.lead_batches where id = b;
+  if r.total <> 5 or r.imported <> 5 or r.c <> '3' then raise exception 'FAIL batch append %', row_to_json(r); end if;
+  raise notice 'OK re-import: update base only, staff-entered values kept, batch totals add up';
+
+  -- อีกคนถืออยู่: ค่าเริ่มต้นคงคนเดิม · เลือกย้าย
+  res := public.lead_import_commit('{"team":"C","direct":true}', '[{"order_no":"5000001","holder":"CTLS_0005"}]');
+  if res -> 'counts' -> 'held_other' ->> 'keep' <> '1' then raise exception 'FAIL keep %', res; end if;
+  res := public.lead_import_commit('{"team":"C","direct":true}', '[{"order_no":"5000001","holder":"CTLS_0005"}]', '{"held_other":"move"}');
+  if (select e.emp_code from public.lead_rounds q join public.leads l on l.id = q.lead_id join public.employees e on e.id = q.employee_id where l.order_no = '5000001' and q.status = 'assigned') <> 'CTLS_0005'
+  then raise exception 'FAIL move holder'; end if;
+  -- ขายได้เมื่อวาน (ทีม C → C ขายได้ 45 วัน) → รอครบวัน · พักไว้ หรือ นำเข้าเลย
+  res := public.lead_import_commit('{"team":"C"}', '[{"order_no":"5000003"}]');
+  select status, available_from into r from public.lead_rounds q join public.leads l on l.id = q.lead_id where l.order_no = '5000003' and q.status <> 'closed';
+  if r.status <> 'waiting' or r.available_from <> current_date + 45 then raise exception 'FAIL waiting %', row_to_json(r); end if;
+  -- เปิดอยู่ที่ทีม C → นำเข้าให้ทีม A: ปิดรอบเดิม เปิดรอบใหม่ (ประวัติครบ 3 รอบ)
+  res := public.lead_import_commit('{"team":"A"}', '[{"order_no":"5000003"}]');
+  select count(*), string_agg(team || ':' || status, ',' order by round_no) into n, t from public.lead_rounds q join public.leads l on l.id = q.lead_id where l.order_no = '5000003';
+  if t <> 'C:closed,C:closed,A:pool' then raise exception 'FAIL move team %', t; end if;
+  -- ไม่ทับ: ลีดและรอบไม่ซ้ำ
+  select count(*) into n from public.leads where order_no like '500000%'; if n <> 3 then raise exception 'FAIL dup leads %', n; end if;
+  raise notice 'OK cases: held by other (keep/move), waiting by cooldown, open in other team closes and reopens';
+end $$;
+
+reset role;
+-- ไม่โทรซ้ำ: รอบก่อนปิดด้วยประวัติ "สั่งแล้วไม่รับ"
+insert into public.leads (id, order_no) values ('10000000-0000-0000-0000-000000000009', '7000001');
+insert into public.lead_rounds (lead_id, round_no, team, status, data, closed_at) values ('10000000-0000-0000-0000-000000000009', 1, 'A', 'closed', '{"hist":"สั่งแล้วไม่รับ"}', now() - interval '400 days');
+set role authenticated;
+do $$ declare res jsonb;
+begin
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000002');
+  if (select lead_case from public.lead_import_preview(array['7000001'], 'C')) <> 'never' then raise exception 'FAIL never'; end if;
+  res := public.lead_import_commit('{"team":"C"}', '[{"order_no":"7000001"}]');
+  if res -> 'counts' -> 'never' ->> 'skip' <> '1' then raise exception 'FAIL never skip %', res; end if;
+  perform public.lead_save_template('ไฟล์ทดลอง', 'C', '{"หมายเหต":"gnote"}');
+  if (select count(*) from public.lead_import_templates) <> 3 then raise exception 'FAIL template'; end if;
+  raise notice 'OK never re-call skipped by default, file template saved';
+end $$;
