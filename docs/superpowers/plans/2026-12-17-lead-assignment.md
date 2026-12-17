@@ -32,8 +32,8 @@
 - `lead_update_round(p_round uuid, p_values jsonb) → jsonb` (แก้เฉพาะคีย์ที่ edit · พนักงานแก้ได้เฉพาะรอบของตัวเอง · บันทึก event)
 - `lead_set_field(p_field jsonb) → void` (ผู้ดูแลเท่านั้น · บังคับ ADMIN≠hide, calc≠edit, core ห้าม archive)
 - `lead_cooldown_days(p_from text, p_to text, p_outcome text) → int|null`
-- [ ] test: พนักงานทีม C แก้ `last` ได้, แก้ `hist` เมื่อ perms=view → error, แก้รอบของคนอื่น → error, update lead_events → error, lead_set_field ADMIN hide → error, calc edit → error, cooldown fallback ค่ากลาง
-- [ ] implement → `bash test/db.sh` ผ่าน → commit + push
+- [x] test: พนักงานทีม C แก้ `last` ได้, แก้ `hist` เมื่อ perms=view → error, แก้รอบของคนอื่น → error, update lead_events → error, lead_set_field ADMIN hide → error, calc edit → error, cooldown fallback ค่ากลาง
+- [x] implement → `bash test/db.sh` ผ่าน → commit + push
 
 ### Task 2 (เฟส 2): นำเข้าลีด
 **Files:** Create `src/lib/leadImport.js`, `test/leadImport.test.mjs`, `src/screens/LeadImport.jsx` · Modify migration (+`lead_import_commit`)
