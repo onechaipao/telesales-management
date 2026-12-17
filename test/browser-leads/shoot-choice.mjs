@@ -25,6 +25,7 @@ await p.screenshot({ path: "/tmp/li-2.png", fullPage: true });
 console.log("BUTTONS", await p.evaluate(() => [...document.querySelectorAll("section button")].map((b) => b.textContent.trim()).filter((t) => t.startsWith("นำเข้า")).join(" | ")));
 await p.evaluate((BTN) => [...document.querySelectorAll("button")].find((x) => x.textContent.trim() === BTN).click(), BTN); await sleep(800);
 console.log("CALLS", JSON.stringify(await p.evaluate(() => window.__calls)).slice(0, 700));
+console.log("HISTORY", await p.evaluate(() => [...document.querySelectorAll("h3")].some((h) => h.textContent === "ประวัตินำเข้าลีด")), await p.evaluate(() => [...document.querySelectorAll("section")].find((x) => x.textContent.includes("ประวัตินำเข้าลีด"))?.querySelector("tbody tr")?.innerText.replace(/\s+/g, " ")));
 console.log("RESULT", ((await txt()).match(/นำเข้าแล้ว[^\n]*/) || [])[0], "| next button:", (await txt()).includes("ไปแบ่งลีดต่อ"));
 console.log("LOGS", JSON.stringify(logs.filter((l) => !l.startsWith("log ") || l.includes("flash")).slice(0, 6)));
 await b.close(); srv.close(); process.exit(0);

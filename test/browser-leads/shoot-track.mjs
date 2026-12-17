@@ -15,7 +15,6 @@ await p.goto("http://localhost:5594/index.html?m=track"); await sleep(1000);
 console.log("TRACK KPI", (await p.evaluate(() => [...document.querySelectorAll(".kpi")].map((k) => k.innerText.replace(/\s+/g, " ")).join(" | "))));
 console.log("TRACK first", await p.evaluate(() => document.querySelector("tbody tr").innerText.replace(/\s+/g, " ")));
 await click("คืนลีดค้างตอนนี้"); await sleep(400); console.log("RETURN", await p.evaluate(() => window.__flash));
-await click("ยกเลิกชุดนี้"); await sleep(400); console.log("CANCEL", await p.evaluate(() => window.__fail));
 await p.screenshot({ path: "/tmp/lt-1.png", fullPage: true });
 await p.goto("http://localhost:5594/index.html?m=list"); await sleep(1000);
 console.log("LIST rows", await p.evaluate(() => document.querySelectorAll("tbody tr").length), await p.evaluate(() => [...document.querySelectorAll("button")].find((x) => x.textContent.includes("ส่งออก")).textContent));

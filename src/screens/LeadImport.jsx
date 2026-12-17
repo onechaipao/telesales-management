@@ -3,6 +3,7 @@ import { useState, useEffect, useMemo } from "react";
 import * as XLSX from "xlsx";
 import { Upload, Save, CheckCircle2, AlertTriangle, SearchCheck } from "lucide-react";
 import { FileButton, PageHead, Kpi } from "../ui";
+import LeadBatches from "../components/LeadBatches";
 import { thb, fmtDate } from "../lib/helpers";
 import { fetchAll } from "../lib/db";
 import { chunk } from "../lib/parsers";
@@ -218,6 +219,7 @@ export default function LeadImport({ app }) {
           {!(direct && hasHolder) && <button className="btn-primary" onClick={() => setTab("leadalloc")}>ไปแบ่งลีดต่อ</button>}
         </section>}
       </>}
+      <LeadBatches app={app} reloadKey={result} />
     </div>
   );
 }
