@@ -2,8 +2,9 @@
 //  - หน้า "คะแนน QA" (ผู้ใช้ภายใน): ภาพรวม + ตารางรายคนเรียงได้ · กดแถวดูรายละเอียด
 //  - การ์ด "เชื่อม QAM" (ผู้ดูแลระบบ): วางรหัสเชื่อมต่อ QAM1 จาก QAM → ตั้งค่า → เชื่อมระบบอื่น · รหัส API เก็บในฐานข้อมูลเท่านั้น
 //  - MyQa: หน้าพนักงาน (my_qa: เฉพาะ staff_view)
+import { QaStaffSettings } from "./QaStaffSettings";
 import { useEffect, useState, useCallback } from "react";
-import { RefreshCw, Award, AlertTriangle, TrendingUp, Target, ShieldCheck, Link2, Unlink } from "lucide-react";
+import { Eye, RefreshCw, Award, AlertTriangle, TrendingUp, Target, ShieldCheck, Link2, Unlink } from "lucide-react";
 import { PageHead, Modal } from "../ui";
 import SortTable from "../components/SortTable";
 
@@ -91,6 +92,7 @@ export default function QaScores({ app }) {
   const [open, setOpen] = useState(null);
   const [busy, setBusy] = useState(false);
   const [conn, setConn] = useState(false);
+  const [staffSet, setStaffSet] = useState(false);
   const month = monthOf(kind);
   const canSync = perms.manageUsers || perms.manageSales;
 
@@ -136,8 +138,10 @@ export default function QaScores({ app }) {
         <select value={team} onChange={(e) => setTeam(e.target.value)} aria-label="ทีม"><option value="">ทุกทีม</option>{teams.map((t) => <option key={t.code} value={t.code}>{t.name}</option>)}</select>
         <button className="btn-secondary" onClick={load}><RefreshCw size={14} /> โหลดใหม่</button>
         {canSync && status?.connected && <button className="btn-secondary" onClick={syncNow} disabled={busy}>ดึงข้อมูลตอนนี้</button>}
+        {perms.manageUsers && <button className="btn-secondary" onClick={() => setStaffSet(true)}><Eye size={14} /> สิ่งที่พนักงานเห็น</button>}
         {perms.manageUsers && <button className="btn-secondary" onClick={() => setConn(true)}><Link2 size={14} /> เชื่อม QAM</button>}
       </PageHead>
+      {staffSet && <QaStaffSettings supabase={supabase} flash={flash} fail={fail} onClose={() => setStaffSet(false)} />}
       {conn && <ConnectModal supabase={supabase} flash={flash} fail={fail} status={status} reload={load} onClose={() => setConn(false)} />}
       {last?.status === "ERROR" && <div className="banner-error">ดึงข้อมูลจาก QAM ครั้งล่าสุดไม่สำเร็จ ({asOf(last.requested_at)}): {last.http_status === 401 || last.http_status === 403 ? "รหัสเชื่อมต่อใช้ไม่ได้แล้ว ให้ออกรหัสใหม่ที่ QAM แล้ววางที่นี่" : last.error || `HTTP ${last.http_status}`}</div>}
       {rows === null ? <div className="card muted">กำลังโหลด…</div> : !rows.length ? (
