@@ -78,6 +78,7 @@ export default function StaffTickets({ supabase, onTickets, canTicket = true, ca
     .sort((a, b) => (b.unread - a.unread) || String(b.updated_at).localeCompare(String(a.updated_at)));
   const sel = list.find((t) => t.id === cur) || null;
   const pick = (t) => {
+    if (cur === t.id) { setCur(null); return; }
     setCur(t.id); setMsg("");
     if (t.unread) supabase.rpc("my_ticket_seen", { p_id: t.id }).then(() => { setTks((l) => l.map((x) => (x.id === t.id ? { ...x, unread: false } : x))); onTickets?.(); }, () => {});
   };
@@ -87,6 +88,7 @@ export default function StaffTickets({ supabase, onTickets, canTicket = true, ca
     if (openId) { const t = tks.find((x) => x.id === openId); if (t) { setTab(t.status === "closed" ? "closed" : "active"); pick(t); } onOpenDone?.(); return; }
     if (focusTk) { const t = tks.find((x) => x.unread); if (t) { setTab(t.status === "closed" ? "closed" : "active"); pick(t); } onFocusDone?.(); }
   }, [focusTk, openId, tks]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!cur) return; const k = (e) => { if (e.key === "Escape" && !document.querySelector(".modal-panel")) setCur(null); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [cur]);
   const send = async (t, { body }) => {
     setBusy(true);
     const { error } = await supabase.rpc("my_ticket_reply", { p_id: t.id, p_body: body });
@@ -125,7 +127,8 @@ export default function StaffTickets({ supabase, onTickets, canTicket = true, ca
         <div className="card tk-detail">
           {!sel ? <p className="muted">เลือก Ticket ทางซ้ายเพื่ออ่านและตอบกลับ{canTicket ? " หรือกด เปิด Ticket ใหม่" : ""}</p> : <>
             <button type="button" className="btn-ghost tk-back" onClick={() => setCur(null)}><ArrowLeft size={14} /> กลับไปรายการ</button>
-            <h3 className="tk-d-title">{sel.subject || tkRef(sel.ref)}</h3>
+            <div className="tk-d-head"><h3 className="tk-d-title">{sel.subject || tkRef(sel.ref)}</h3>
+              <button type="button" className="btn-ghost tk-x" aria-label="ปิดหน้าต่างนี้" title="ปิด (Esc)" onClick={() => setCur(null)}><X size={16} /> ปิดการดู</button></div>
             <p className="tk-row-meta" style={{ margin: "4px 0 10px" }}><CatChip t={sel} /><Pill m={URG} k={sel.urgency} />
               <span className="muted small">{tkRef(sel.ref)} · เปิด {fmtDT(sel.created_at)}{sel.items.length ? "" : " · ไม่ได้แนบออเดอร์"}</span></p>
             {msg && <p className="os-warn" style={{ margin: "0 0 8px" }}>{msg}</p>}

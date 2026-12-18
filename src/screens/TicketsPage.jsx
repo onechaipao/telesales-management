@@ -1,7 +1,7 @@
 // เมนู "Ticket ออเดอร์" ของหัวหน้า / ผู้ดูแล: Ticket ที่พนักงานเปิดจากหน้าสถานะออเดอร์ (ทุกทีม กรองตามทีมได้)
 // Ticket ที่ยังไม่ปิดแสดงเสมอ · Ticket ที่ปิดแล้วแสดงตามช่วงวันที่เปิด
 import { useState, useEffect, useMemo, useCallback } from "react";
-import { Ticket, RefreshCw, Settings2, ArrowUp, ArrowDown, Plus } from "lucide-react";
+import { Ticket, RefreshCw, X, Settings2, ArrowUp, ArrowDown, Plus } from "lucide-react";
 import SortTable from "../components/SortTable";
 import DateRangeBar, { monthRange } from "../components/DateRangeBar";
 import { URG, TST, Pill, tkRef, fmtDT, TicketBody, CatChip } from "../components/TicketThread";
@@ -35,7 +35,9 @@ export default function TicketsPage({ app, onBadge }) {
     for (const t of all) { x[t.status]++; if (t.status !== "closed") { if (t.urgency === "critical") x.crit++; x.byTeam.set(t.team || "-", (x.byTeam.get(t.team || "-") || 0) + 1); } if (t.unread && t.status !== "closed") x.unread++; }
     return x; }, [all]);
   const sel = all.find((t) => t.id === cur) || null;
+  useEffect(() => { if (!cur) return; const k = (e) => { if (e.key === "Escape" && !document.querySelector(".modal-panel")) setCur(null); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [cur]);
   const pick = (t) => {
+    if (cur === t.id) { setCur(null); return; }
     setCur(t.id);
     if (t.unread) supabase.rpc("ticket_seen", { p_id: t.id }).then(() => { setD((x) => ({ ...x, tickets: x.tickets.map((y) => (y.id === t.id ? { ...y, unread: false } : y)) })); onBadge?.(); }, () => {});
   };
@@ -112,7 +114,8 @@ export default function TicketsPage({ app, onBadge }) {
         <div className="card tk-detail">
           {!sel ? <p className="muted">เลือก Ticket ทางซ้ายเพื่อดูรายละเอียด ตอบกลับ เปลี่ยนสถานะ หรือปิด Ticket</p> : <>
             <div className="card-head-row"><h4 style={{ margin: 0 }}>{tkRef(sel.ref)} · {sel.nickname} <span className="muted small">{sel.emp_code} · {teamName(sel.team)}</span></h4>
-              <Pill m={TST} k={sel.status} /><Pill m={URG} k={sel.urgency} /></div>
+              <Pill m={TST} k={sel.status} /><Pill m={URG} k={sel.urgency} />
+              <button type="button" className="btn-ghost tk-x" aria-label="ปิดหน้าต่างนี้" title="ปิด (Esc)" onClick={() => setCur(null)}><X size={16} /> ปิดการดู</button></div>
             {(sel.subject || sel.category) && <p className="tk-detail-subj">{sel.subject && <b>{sel.subject}</b>}<CatChip t={sel} /></p>}
             <p className="muted small" style={{ margin: "4px 0 8px" }}>เปิดเมื่อ {fmtDT(sel.created_at)} · {sel.items.length ? <>{thb(sel.items.length)} ออเดอร์ (วันที่สั่งซื้อ {fmtDMY(sel.items[0]?.[2])}{sel.items.length > 1 && sel.items[sel.items.length - 1][2] !== sel.items[0][2] ? ` ถึง ${fmtDMY(sel.items[sel.items.length - 1][2])}` : ""})</> : "ไม่ได้แนบออเดอร์"}</p>
             <TicketBody key={sel.id} t={sel} mgr canReply={!!d.can_edit} busy={busy} onSend={(x) => save(sel, x)} />

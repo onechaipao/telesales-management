@@ -2144,3 +2144,7 @@ button.hero-stat { cursor:pointer; } button.hero-stat:hover { transform:translat
 .tkf-hits button:hover { background:#F0F6FF; }
 .tkf-acts { display:flex; gap:8px; justify-content:flex-end; }
 .tk-bar.tk-done { background:#05603A; }
+.tk-d-head { display:flex; align-items:flex-start; gap:10px; }
+.tk-d-head .tk-d-title { flex:1; min-width:0; }
+.tk-x { display:inline-flex; align-items:center; gap:4px; margin-left:auto; flex:none; }
+@media (max-width: 1100px) { .tk-mine .tk-x { display:none; } }
