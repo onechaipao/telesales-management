@@ -3,7 +3,8 @@
 import { useState, useEffect, useMemo } from "react";
 import { Download, Package } from "lucide-react";
 import SortTable from "../components/SortTable";
-import { thb, todayIso, monthEnd, fmtDateDow, errText } from "../lib/helpers";
+import { thb, todayIso, fmtDateDow, errText } from "../lib/helpers";
+import DateRangeBar, { monthRange } from "../components/DateRangeBar";
 import { downloadXlsx } from "../lib/io";
 import { OrderStatus, statusOf } from "./SalesAnalytics";
 
@@ -16,7 +17,7 @@ const Badge = ({ s }) => <span className="os-badge" style={{ background: STN[s]?
 
 export default function OrderStatusPage({ app }) {
   const { supabase, fail } = app;
-  const [ym, setYm] = useState(todayIso().slice(0, 7));
+  const [rg, setRg] = useState(() => monthRange(todayIso()));
   const [team, setTeam] = useState("");
   const [emp, setEmp] = useState("");
   const [rd, setRd] = useState(null); // ตัวเลขรวมรายวัน
@@ -25,12 +26,12 @@ export default function OrderStatusPage({ app }) {
   const [st, setSt] = useState("");
   const [q, setQ] = useState("");
   const [by, setBy] = useState("o");
-  const from = ym + "-01", to = monthEnd(from);
+  const { from, to } = rg;
 
   useEffect(() => { // เปิดครั้งแรก: ไปเดือนล่าสุดที่มีข้อมูล ถ้าเดือนนี้ยังไม่มี
     let live = true;
     supabase.rpc("returns_daily_stats", { p_from: from, p_to: to, p_team: null, p_emp: null }).then(({ data }) => {
-      if (live && data?.last_date && data.last_date < from) setYm(data.last_date.slice(0, 7));
+      if (live && data?.last_date && data.last_date < from) setRg(monthRange(data.last_date));
     });
     return () => { live = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -48,7 +49,7 @@ export default function OrderStatusPage({ app }) {
     });
     return () => { live = false; };
   }, [supabase, from, to, team, emp, fail]);
-  useEffect(() => { setDay(""); }, [ym, team, emp]);
+  useEffect(() => { setDay(""); }, [from, to, team, emp]);
 
   const people = useMemo(() => new Map((L?.people || []).map((p) => [p.id, p])), [L]);
   const orders = useMemo(() => (L?.orders || []).map(([doc, d, e, s, amt, bs, pf, rdt, rs, sd, on]) => {
@@ -79,7 +80,7 @@ export default function OrderStatusPage({ app }) {
     const base = orders.filter((o) => !day || o.d === day);
     const byP = [...sum(base, (o) => o.e)].map(([e, x]) => { const p = people.get(e); return [p?.emp_code || "", p?.nickname || "", p?.team || "", ...line(x)]; }).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
     const byD = [...sum(base, (o) => o.d)].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([d, x]) => [d, ...line(x)]);
-    downloadXlsx(`สถานะออเดอร์ ${ym}${sel ? " " + sel : ""}.xlsx`, [
+    downloadXlsx(`สถานะออเดอร์ ${from === to ? from : `${from} ถึง ${to}`}${sel ? " " + sel : ""}.xlsx`, [
       { name: "รายออเดอร์", aoa: [head, ...rows], widths: [12, 22, 22, 12, 14, 8, 16, 14, 14, 14] },
       { name: "รายคน", aoa: [["รหัสพนักงาน", "ชื่อเล่น", "ทีม", ...sh], ...byP], widths: [12, 14, 8, ...sh.map(() => 13)] },
       { name: "รายวัน", aoa: [["วันที่สั่งซื้อ", ...sh], ...byD], widths: [12, ...sh.map(() => 13)] },
@@ -95,7 +96,7 @@ export default function OrderStatusPage({ app }) {
       <div className="card">
         <div className="card-head-row">
           <h3 style={{ margin: 0, marginRight: "auto" }}><Package size={18} style={{ verticalAlign: -3 }} /> สถานะออเดอร์</h3>
-          <label className="small">เดือน <input type="month" value={ym} onChange={(e) => e.target.value && setYm(e.target.value)} /></label>
+          <DateRangeBar value={rg} onChange={setRg} />
           <select value={team} onChange={(e) => { setTeam(e.target.value); setEmp(""); }}><option value="">ทุกทีม</option>{app.m.teams.map((t) => <option key={t.code} value={t.code}>{t.name}</option>)}</select>
           <select value={emp} onChange={(e) => setEmp(e.target.value)}><option value="">ทุกคน</option>
             {[...people.values()].filter((p) => !team || p.team === team).map((p) => <option key={p.id} value={p.id}>{p.emp_code} {p.nickname}</option>)}</select>
@@ -106,7 +107,7 @@ export default function OrderStatusPage({ app }) {
       </div>
 
       {!rd ? <div className="card"><p className="muted">กำลังโหลด…</p></div>
-        : !days.length ? <div className="card"><p className="muted">ยังไม่มีข้อมูลสถานะออเดอร์ในเดือนนี้</p></div>
+        : !days.length ? <div className="card"><p className="muted">ยังไม่มีข้อมูลสถานะออเดอร์ในช่วงนี้</p></div>
         : <OrderStatus rd={rd} from={from} to={to} staff={false} isTeam={!emp} onPick={pick} />}
 
       {days.length > 0 && <div className="card" style={{ marginTop: 12 }}>
@@ -115,7 +116,7 @@ export default function OrderStatusPage({ app }) {
           <span className="muted small">% = สัดส่วนของออเดอร์ทั้งหมดของวันนั้น · กดแถวเพื่อดูเลขออเดอร์ของวันนั้นด้านล่าง</span></h4>
         <SortTable rows={days} foot={dayTot} rowKey={(r) => r.id} selectedKey={day} onRowClick={(r) => { setDay(r.d === day ? "" : r.d); document.getElementById("os-list")?.scrollIntoView({ behavior: "smooth" }); }}
           initialSort={{ key: "d", dir: -1 }} minWidth={980} columns={[
-            { key: "d", label: "วันที่สั่งซื้อ", value: (r) => r.d, render: (r) => (r.id === "_t" ? <b>ทั้งเดือน</b> : <span>{fmtDateDow(r.d)}{r.miss && <span className="muted small"> · ยังไม่มีเลขออเดอร์</span>}</span>) },
+            { key: "d", label: "วันที่สั่งซื้อ", value: (r) => r.d, render: (r) => (r.id === "_t" ? <b>ทั้งช่วง</b> : <span>{fmtDateDow(r.d)}{r.miss && <span className="muted small"> · ยังไม่มีเลขออเดอร์</span>}</span>) },
             { key: "all", label: by === "a" ? "ทั้งหมด (บาท)" : "ทั้งหมด", num: true, value: (r) => (by === "a" ? r.s.ta : r.s.to), render: (r) => (by === "a" ? money(r.s.ta) : thb(r.s.to)) },
             ...ST.map(([k, l]) => dcol(k, l)),
           ]} />
@@ -123,8 +124,8 @@ export default function OrderStatusPage({ app }) {
 
       <div className="card" id="os-list" style={{ marginTop: 12 }}>
         <div className="card-head-row">
-          <h4 style={{ margin: 0, marginRight: "auto" }}>เลขออเดอร์ {day ? `วันที่ ${fmtDateDow(day)}` : "ทั้งเดือน"}{empName ? ` · ${empName}` : ""}</h4>
-          {day && <button type="button" className="btn-link" onClick={() => setDay("")}>ดูทั้งเดือน</button>}
+          <h4 style={{ margin: 0, marginRight: "auto" }}>เลขออเดอร์ {day ? `วันที่ ${fmtDateDow(day)}` : "ทั้งช่วง"}{empName ? ` · ${empName}` : ""}</h4>
+          {day && <button type="button" className="btn-link" onClick={() => setDay("")}>ดูทั้งช่วง</button>}
           <input type="search" placeholder="ค้นหาเลขออเดอร์" value={q} onChange={(e) => setQ(e.target.value)} style={{ minWidth: 240 }} />
           <button type="button" className="btn-secondary" disabled={!view.length} onClick={exportXlsx}><Download size={15} /> Export Excel ({thb(view.length)})</button>
         </div>
@@ -133,7 +134,7 @@ export default function OrderStatusPage({ app }) {
         </div>
         {!L ? <p className="muted">กำลังโหลด…</p>
           : <SortTable rows={view} rowKey={(o) => o.id} limit={500} initialSort={{ key: "d", dir: -1 }} minWidth={1080}
-              emptyText={orders.length ? "ไม่พบออเดอร์ตามตัวกรอง" : "ยังไม่มีเลขออเดอร์ในเดือนนี้ · นำเข้าไฟล์ Sales Lines ใหม่ที่เมนู นำเข้าข้อมูล"} columns={[
+              emptyText={orders.length ? "ไม่พบออเดอร์ตามตัวกรอง" : "ยังไม่มีเลขออเดอร์ในช่วงนี้ · นำเข้าไฟล์ Sales Lines ใหม่ที่เมนู นำเข้าข้อมูล"} columns={[
               { key: "d", label: "วันที่สั่งซื้อ", value: (o) => o.d + o.no, render: (o) => dshort(o.d) },
               { key: "no", label: "เลขออเดอร์", render: (o) => <b>{o.no}</b> },
               { key: "name", label: "พนักงาน", render: (o) => <span>{o.name} <span className="muted small">{o.team}</span></span> },

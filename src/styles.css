@@ -1913,3 +1913,7 @@ button.hero-stat { cursor:pointer; } button.hero-stat:hover { transform:translat
 @media (prefers-reduced-motion: reduce) { .ar-tcard.lead, .hero-stat.hot .hero-ico { animation:none; } .ar-tcard .ar-bar i { transition:none; } }
 @media (max-width:1100px) { .sx-hero.hero-wow { grid-template-columns:minmax(0,1fr); } .home-chase { grid-template-columns:minmax(0,1fr); } }
 @media (max-width:760px) { .hero-stats { grid-template-columns:minmax(0,1fr); } .live-nums.wow { grid-template-columns:minmax(0,1fr); } }
+/* เลือกช่วงวันที่ (สถานะออเดอร์) */
+.drb { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.drb .drb-seg { margin:0; }
+.drb input[type=date] { padding:4px 6px; }

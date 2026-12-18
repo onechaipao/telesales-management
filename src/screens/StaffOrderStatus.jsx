@@ -3,7 +3,8 @@
 import { useState, useEffect, useMemo } from "react";
 import { Package, AlertTriangle, ThumbsUp, Truck, RotateCcw, XCircle } from "lucide-react";
 import SortTable from "../components/SortTable";
-import { thb, todayIso, monthEnd, errText } from "../lib/helpers";
+import { thb, todayIso, errText } from "../lib/helpers";
+import DateRangeBar, { monthRange } from "../components/DateRangeBar";
 
 const ST = { dl: ["จัดส่งสำเร็จ", "#0E8A6A"], tr: ["อยู่ระหว่างขนส่ง", "#3E7CB1"], rt: ["ตีกลับ", "#B8791F"], cn: ["ยกเลิก", "#667085"] };
 const money = (v) => (v == null || !Number.isFinite(+v) ? "—" : `฿${thb(Math.round(v))}`);
@@ -25,9 +26,9 @@ export function orderAdvice({ me, team, qa, conv, late }) {
     const q = qa && qa.n ? qa : null, low = q && ((q.target && q.score < q.target) || (q.team != null && q.score < q.team));
     out.push({ k: "rt", tone: "warn", icon: RotateCcw, title: `อัตราตีกลับ ${pc(r.rt)}${cmp("rt")}`,
       lines: q ? (low
-        ? [`คะแนน QA เดือนนี้ ${pc(q.score)} ต่ำกว่า${q.target && q.score < q.target ? `เป้า ${pc(q.target)}` : `ค่าเฉลี่ยทีม ${pc(q.team)}`} ตีกลับน่าจะมาจากวิธีขาย`,
+        ? [`คะแนน QA ${pc(q.score)} ต่ำกว่า${q.target && q.score < q.target ? `เป้า ${pc(q.target)}` : `ค่าเฉลี่ยทีม ${pc(q.team)}`} ตีกลับน่าจะมาจากวิธีขาย`,
           "นัดเทรนเนอร์และ QA ทบทวนสคริปการขาย โดยเฉพาะการยืนยันความต้องการ ราคา และที่อยู่กับลูกค้าก่อนปิดการขาย"]
-        : [`คะแนน QA เดือนนี้ ${pc(q.score)} อยู่ในเกณฑ์ดี ตีกลับอาจไม่ได้มาจากวิธีพูด`,
+        : [`คะแนน QA ${pc(q.score)} อยู่ในเกณฑ์ดี ตีกลับอาจไม่ได้มาจากวิธีพูด`,
           "ปรึกษาหัวหน้างานเรื่องสินค้าที่ตีกลับบ่อยและกลุ่มลูกค้าที่เสนอขาย ดูเลขออเดอร์ตีกลับด้านล่างประกอบ"])
         : ["ปรึกษาเทรนเนอร์ QA และหัวหน้างาน เรื่องปรับสคริปการขายหรือวิเคราะห์สินค้าที่ตีกลับ", "ดูเลขออเดอร์ตีกลับด้านล่างประกอบการคุย"] });
   }
@@ -43,13 +44,13 @@ export function orderAdvice({ me, team, qa, conv, late }) {
 }
 
 export default function StaffOrderStatus({ supabase }) {
-  const [ym, setYm] = useState(todayIso().slice(0, 7));
+  const [rg, setRg] = useState(() => monthRange(todayIso()));
   const [first, setFirst] = useState(true);
   const [d, setD] = useState(null);
   const [qa, setQa] = useState(null);
   const [conv, setConv] = useState(null);
   const [tab, setTab] = useState("all");
-  const from = ym + "-01", to = monthEnd(from), today = todayIso();
+  const { from, to } = rg, today = todayIso();
 
   useEffect(() => {
     let live = true; setD(null); setQa(null); setConv(null);
@@ -57,15 +58,16 @@ export default function StaffOrderStatus({ supabase }) {
       if (!live) return;
       if (error) { setD({ err: errText(error) }); return; }
       const x = data || {};
-      if (first && x.last_date && x.last_date < from && !(x.me && (x.me.dl + x.me.rt + x.me.tr + x.me.cn))) { setFirst(false); setYm(x.last_date.slice(0, 7)); return; }
+      if (first && x.last_date && x.last_date < from && !(x.me && (x.me.dl + x.me.rt + x.me.tr + x.me.cn))) { setFirst(false); setRg(monthRange(x.last_date)); return; }
       setFirst(false); setD(x);
     });
-    supabase.rpc("my_qa_detail", { p_month: from }).then(({ data, error }) => {
+    supabase.rpc("my_qa_detail", { p_month: to.slice(0, 7) + "-01" }) // QA เป็นรายเดือน: ใช้เดือนของวันสุดท้ายในช่วง
+    .then(({ data, error }) => {
       if (!live || error || !data?.view) return;
       const v = data.view; if (v.qa_score == null) return;
       setQa({ score: +v.qa_score, target: v.target != null ? +v.target : null, n: +v.evaluations || 0, team: data.team_score != null ? +data.team_score : null });
     }, () => {});
-    supabase.rpc("my_compare", { p_from: from, p_to: to < today ? to : today }).then(({ data, error }) => {
+    supabase.rpc("my_compare", { p_from: from < today ? from : today, p_to: to < today ? to : today }).then(({ data, error }) => {
       if (!live || error) return;
       const c = (data || []).find((m) => m.metric === "conversion"); if (c) setConv({ mine: c.mine, med: c.team_median });
     }, () => {});
@@ -85,11 +87,11 @@ export default function StaffOrderStatus({ supabase }) {
   const view = orders.filter((o) => (tab === "all" ? true : tab === "late" ? o.late : o.s === tab));
   const go = (k) => { setTab(k === "ok" ? "all" : k); document.getElementById("so-list")?.scrollIntoView({ behavior: "smooth" }); };
 
-  const picker = <input type="month" value={ym} max={today.slice(0, 7)} onChange={(e) => e.target.value && setYm(e.target.value)} aria-label="เดือน" />;
+  const picker = <DateRangeBar value={rg} onChange={setRg} max={today} />;
   if (!d) return <div className="card">{picker}<p className="muted">กำลังโหลด…</p></div>;
   if (d.err) return <div className="card">{picker}<p className="muted">โหลดสถานะออเดอร์ไม่สำเร็จ: {d.err}</p></div>;
   const all = me.dl + me.rt + me.tr + me.cn, a = d.me;
-  if (!all) return <div className="card">{picker}<p className="muted">ยังไม่มีข้อมูลออเดอร์ของคุณในเดือนนี้ · ข้อมูลมาจากไฟล์ BC ที่ผู้ดูแลนำเข้า</p></div>;
+  if (!all) return <div className="card">{picker}<p className="muted">ยังไม่มีข้อมูลออเดอร์ของคุณในช่วงนี้ · ข้อมูลมาจากไฟล์ BC ที่ผู้ดูแลนำเข้า</p></div>;
   const t = d.team, tiles = [
     ["ออเดอร์ทั้งหมด", "#1F2937", all, a.a_dl + a.a_rt + a.a_tr + a.a_cn, "รวมทุกสถานะ"],
     [ST.dl[0], ST.dl[1], me.dl, a.a_dl, `${pc(me.dl / all)} ของออเดอร์`],
@@ -122,9 +124,9 @@ export default function StaffOrderStatus({ supabase }) {
             <ul>{x.lines.map((l) => <li key={l}>{l}</li>)}</ul>
             {x.k !== "ok" && <button type="button" className="btn-link" onClick={() => go(x.k)}>ดูรายการ →</button>}
           </div>); })}
-          {!adv.out.length && <p className="muted">ยังไม่มีออเดอร์ที่ส่งถึงลูกค้าหรือตีกลับในเดือนนี้</p>}
+          {!adv.out.length && <p className="muted">ยังไม่มีออเดอร์ที่ส่งถึงลูกค้าหรือตีกลับในช่วงนี้</p>}
         </div>
-        <p className="muted small" style={{ marginBottom: 0 }}>อิงจากสถานะออเดอร์ คะแนน QA {qa ? pc(qa.score) : "(ยังไม่มีเดือนนี้)"} และอัตราปิดการขายของคุณ เทียบค่าเฉลี่ยทีมเป็น % เท่านั้น</p>
+        <p className="muted small" style={{ marginBottom: 0 }}>อิงจากสถานะออเดอร์ คะแนน QA {qa ? pc(qa.score) : "(ยังไม่มีในเดือนนี้)"} และอัตราปิดการขายของคุณ เทียบค่าเฉลี่ยทีมเป็น % เท่านั้น</p>
       </div>
       <div className="card" id="so-list">
         <div className="card-head-row"><h4 style={{ margin: 0 }}>ออเดอร์ที่ยังไม่สำเร็จ</h4>
@@ -134,7 +136,7 @@ export default function StaffOrderStatus({ supabase }) {
             <button key={k} type="button" className={"seg-btn" + (tab === k ? " on" : "")} onClick={() => setTab(k)}>{l} {thb(cnt[k] || 0)}</button>)}
         </div>
         <SortTable rows={view} rowKey={(o) => o.id} limit={500} initialSort={{ key: "d", dir: -1 }} minWidth={860}
-          emptyText={orders.length ? "ไม่มีออเดอร์ในกลุ่มนี้" : "ไม่มีออเดอร์ที่ยังไม่สำเร็จ หรือยังไม่มีเลขออเดอร์ในเดือนนี้"} columns={[
+          emptyText={orders.length ? "ไม่มีออเดอร์ในกลุ่มนี้" : "ไม่มีออเดอร์ที่ยังไม่สำเร็จ หรือยังไม่มีเลขออเดอร์ในช่วงนี้"} columns={[
             { key: "d", label: "วันที่สั่งซื้อ", value: (o) => o.d + o.no, render: (o) => dshort(o.d) },
             { key: "no", label: "เลขออเดอร์", render: (o) => <b>{o.no}</b> },
             { key: "s", label: "สถานะ", value: (o) => o.s, render: (o) => <Badge s={o.s} /> },
