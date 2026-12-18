@@ -297,7 +297,7 @@ function Duels({ supabase, viewing, admin, wide = false }) {
       </div>
       {wide && <div className="sx-stack">
         <div className="card"><h4>ภาพรวมดวล (14 วันล่าสุด)</h4><div className="ar-stat">{["review", "pending", "active", "done"].map((s) => <div key={s}><strong>{cnt(s)}</strong><span>{ST[s]}</span></div>)}</div></div>
-        <div className="card"><h4>รูปแบบคู่ดวล</h4>{kinds.map(([l, n]) => <div key={l} className="ar-bar"><span className="small">{l}</span><i><b style={{ width: `${(n / maxK) * 100}%` }} /></i><strong className="small">{n}</strong></div>)}</div>
+        <div className="card"><h4>รูปแบบคู่ดวล</h4>{kinds.map(([l, n]) => <div key={l} className="ar-kind"><span className="small">{l}</span><i><b style={{ width: `${(n / maxK) * 100}%` }} /></i><strong className="small">{n}</strong></div>)}</div>
         <div className="card small muted">{admin ? "ผู้ดูแลและหัวหน้าไม่ลงดวลเอง แต่จัดคู่ให้พนักงาน เลือกได้ว่าให้รับ/ปฏิเสธได้ หรือเป็นดวลบังคับ · พนักงานยังท้ากันเองได้" + (dc?.approve_staff ? " และต้องผ่านการอนุมัติจากหัวหน้าก่อน" : "") : "ชนะดวลได้ EXP · เสมอไม่มีใครได้ · ไม่มีการแสดงยอดขายเป็นบาท"}</div>
       </div>}
       {open && (admin ? <ProposeModal supabase={supabase} cfg={dc} onClose={() => setOpen(false)} onDone={() => { setOpen(false); load(); }} />
