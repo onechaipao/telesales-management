@@ -3,11 +3,11 @@
 import { useState, useEffect } from "react";
 
 export const ADMIN_MENUS = [
-  ["งานประจำวัน", [["daily", "รายงานประจำวัน"], ["requests", "คำขอพนักงาน"], ["roster", "ตารางวันหยุด"], ["imports", "นำเข้าข้อมูล"]]],
+  ["งานประจำวัน", [["daily", "รายงานประจำวัน"], ["requests", "คำขอพนักงาน"], ["tickets", "Ticket ออเดอร์", "ticketView"], ["roster", "ตารางวันหยุด"], ["imports", "นำเข้าข้อมูล"]]],
   ["ผลงานและวิเคราะห์", [["dashboard", "ภาพรวมผลงาน"], ["deep", "วิเคราะห์เชิงลึก"], ["qa", "คะแนน QA"]]],
   ["ลีด", [["leadtrack", "ติดตามลีดวันนี้", "manageLeads"], ["leadlist", "รายการลีด", "manageLeads"], ["leadimport", "นำเข้าลีด", "manageLeads"], ["leadalloc", "แบ่งลีด", "manageLeads"],
     ["leadrules", "ตั้งค่าการแบ่งลีด", "manageLeads"], ["leadfields", "จัดการคอลัมน์ลีด", "manageUsers"]]],
-  ["สินค้าและออเดอร์", [["stock", "สต็อกสินค้า"], ["promos", "โปรโมชั่น"], ["orders", "สถานะออเดอร์"], ["tickets", "Ticket ออเดอร์", "ticketView"]]],
+  ["สินค้าและออเดอร์", [["stock", "สต็อกสินค้า"], ["promos", "โปรโมชั่น"], ["orders", "สถานะออเดอร์"]]],
   ["เป้าหมายและแรงจูงใจ", [["arena", "Telesale Arena"], ["missions", "ภารกิจ", "assignMissions|manageUsers"], ["targets", "เป้าหมาย", "manageCommission"], ["commission", "ค่าคอม", "manageCommission"]]],
   ["สื่อสารกับทีม", [["news", "ประกาศข่าวสาร"], ["chat", "แชทพนักงาน", "chatSup|manageUsers"], ["kb", "คลังความรู้"]]],
   ["พนักงานและตั้งค่า", [["employees", "พนักงาน"], ["level", "เลเวลอาชีพ", "manageUsers"], ["master", "ตั้งค่า ลา / ทีม"], ["admin", "ผู้ดูแลระบบ", "manageUsers"]]],

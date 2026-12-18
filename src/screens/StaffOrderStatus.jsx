@@ -44,7 +44,7 @@ export function orderAdvice({ me, team, qa, conv, late }) {
   return { out, r };
 }
 
-export default function StaffOrderStatus({ supabase, onTickets, canTicket = true }) {
+export default function StaffOrderStatus({ supabase, onTickets, canTicket = true, focusTk = 0, onFocusDone }) {
   // Ticket ติดตามออเดอร์: ติ๊กเลือก 1 หรือหลายออเดอร์ → เปิด Ticket ถึงหัวหน้า พร้อมหมายเหตุ + ความเร่งด่วน
   const [tks, setTks] = useState(null);
   const [sel, setSel] = useState(() => new Set());
@@ -111,6 +111,13 @@ export default function StaffOrderStatus({ supabase, onTickets, canTicket = true
     if (t.unread) supabase.rpc("my_ticket_seen", { p_id: t.id }).then(() => { setTks((l) => l.map((x) => (x.id === t.id ? { ...x, unread: false } : x))); onTickets?.(); }, () => {});
   };
   const tkList = Array.isArray(tks) ? tks : [];
+  useEffect(() => {
+    if (!focusTk || !Array.isArray(tks)) return;
+    onFocusDone?.();
+    const first = tks.find((t) => t.unread);
+    if (first && openTk !== first.id) expand(first);
+    setTimeout(() => document.getElementById("so-tickets")?.scrollIntoView?.({ behavior: "smooth", block: "start" }), 60);
+  }, [focusTk, tks]); // eslint-disable-line react-hooks/exhaustive-deps
   const ticketsCard = (
     <div className="card" id="so-tickets">
       <div className="card-head-row"><h4 style={{ margin: 0 }}><Ticket size={16} style={{ verticalAlign: -3 }} /> Ticket ของฉัน</h4>

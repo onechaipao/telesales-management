@@ -1,7 +1,7 @@
 import { VERSION_TEXT } from "../version";
 import TsmLogo from "../components/TsmLogo";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { ChevronDown, Bell, MessageCircle, BarChart3, Users as UsersIcon, Eye, Settings, Copy, Check, LogOut, TrendingUp, CalendarDays, LayoutGrid, Inbox, KeyRound, ChevronLeft, ChevronRight, ShieldAlert, Send, X, Megaphone, Pin, AlertTriangle, Home as HomeIcon, Menu, BookOpen, PhoneCall, ShieldCheck , Package , Gift , Swords , Truck } from "lucide-react";
+import { ChevronDown, Bell, Ticket as TicketIcon, MessageCircle, BarChart3, Users as UsersIcon, Eye, Settings, Copy, Check, LogOut, TrendingUp, CalendarDays, LayoutGrid, Inbox, KeyRound, ChevronLeft, ChevronRight, ShieldAlert, Send, X, Megaphone, Pin, AlertTriangle, Home as HomeIcon, Menu, BookOpen, PhoneCall, ShieldCheck , Package , Gift , Swords , Truck } from "lucide-react";
 import {
   ComposedChart, LineChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ReferenceArea,
 } from "recharts";
@@ -421,6 +421,7 @@ export default function StaffApp({ supabase, onLogout, viewAs = null }) {
   const [incoming, setIncoming] = useState(null);
   const loadIncoming = useCallback(() => supabase.rpc("my_incoming_requests").then(({ data }) => setIncoming(data || [])), [supabase]);
   const [tkBadge, setTkBadge] = useState(0);
+  const [tkFocus, setTkFocus] = useState(0);
   const [sp, setSp] = useState({});
   useEffect(() => { if (info) supabase.rpc("my_staff_perms").then(({ data }) => setSp(data || {}), () => {}); }, [info, supabase]);
   const loadTkBadge = useCallback(() => supabase.rpc("my_ticket_badge").then(({ data }) => setTkBadge(+data || 0), () => {}), [supabase]);
@@ -476,6 +477,7 @@ export default function StaffApp({ supabase, onLogout, viewAs = null }) {
             <div className="sx-title"><Icon size={20} /><div><h1>{forced ? "ตั้งรหัสผ่านใหม่" : title}</h1>{!forced && <span>{SUBTITLE[view]}</span>}</div></div>
           {!forced && <div className="sx-top-icons">
               <button className={"top-ico" + (tab === "chat" ? " on" : "")} aria-label={`แชท${chatUnread ? ` ยังไม่อ่าน ${chatUnread}` : ""}`} onClick={() => setTab("chat")}><MessageCircle size={19} />{chatUnread > 0 && <b className="nav-badge">{chatUnread}</b>}</button>
+              {shown("orders") && <button className={"top-ico tk-ico" + (tkBadge > 0 ? " hot" : "")} aria-label={`Ticket ของฉัน${tkBadge ? ` หัวหน้าตอบใหม่ ${tkBadge}` : ""}`} title={tkBadge ? `หัวหน้าตอบ Ticket ใหม่ ${tkBadge} รายการ` : "Ticket ของฉัน"} onClick={() => { setTab("orders"); setTkFocus((n) => n + 1); }}><TicketIcon size={19} />{tkBadge > 0 && <b className="nav-badge">{tkBadge > 99 ? "99+" : tkBadge}</b>}</button>}
               <button className={"top-ico" + (tab === "news" ? " on" : "")} aria-label={`ประกาศ${unread.length ? ` ยังไม่อ่าน ${unread.length}` : ""}`} onClick={() => setTab("news")}><Bell size={19} />{unread.length > 0 && <b className="nav-badge">{unread.length}</b>}</button>
             </div>}
           </header>
@@ -488,7 +490,7 @@ export default function StaffApp({ supabase, onLogout, viewAs = null }) {
               {view === "news" && <NewsList news={news} onRead={readNews} />}
               {view === "leads" && <StaffLeads supabase={supabase} />}
               {view === "qa" && <SalesQuality supabase={supabase} askSup={askSup} />}
-              {view === "orders" && <StaffOrderStatus supabase={supabase} onTickets={loadTkBadge} canTicket={sp.ticketOpen !== false} />}
+              {view === "orders" && <StaffOrderStatus supabase={supabase} onTickets={loadTkBadge} canTicket={sp.ticketOpen !== false} focusTk={tkFocus} onFocusDone={() => setTkFocus(0)} />}
               {view === "perf" && <MyPerformance supabase={supabase} viewing={!!viewAs} go={setTab} />}
               {view === "deep" && <MyDeep supabase={supabase} />}
               {view === "roster" && <MyCalendar supabase={supabase} openDay={setDay} goLeads={() => setTab("leads")} />}
