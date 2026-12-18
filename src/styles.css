@@ -2086,3 +2086,16 @@ button.hero-stat { cursor:pointer; } button.hero-stat:hover { transform:translat
 .rgrid td.rg-cell.rg-wo[style] .rg-code { color:inherit; }
 .rgrid td.rg-cell.rg-half:not([style]) { background:#FFF1CC !important; }
 .rgrid td.rg-cell.rg-half .rg-code, .rgrid td.rg-cell.rg-half > span { color:#93370D; font-weight:800; font-size:10px; }
+/* ticket: แถบสถานะ + ปุ่มปิดแยกชัด */
+.tk-state { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:10px 12px; border:1px solid var(--border); border-radius:12px; background:#F8FAFC; margin-bottom:10px; }
+.tk-state.done { background:#ECFDF3; border-color:#ABEFC6; }
+.tk-state-txt { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.tk-state-acts { display:flex; gap:8px; flex-wrap:wrap; margin-left:auto; }
+.tk-state-acts button, .tk-close-box button, .tk-reply-row button { display:inline-flex; align-items:center; gap:6px; }
+.btn-primary.tk-close-btn { background:#0E8A6A; border-color:#0E8A6A; }
+.tk-close-box { flex:1 1 100%; display:flex; flex-direction:column; gap:8px; padding-top:8px; border-top:1px dashed #D0D5DD; }
+.tk-close-box textarea { width:100%; box-sizing:border-box; }
+.tk-close-box .tk-reply-row { justify-content:flex-end; } .tk-close-box .tk-reply-row .btn-primary { margin-left:0; }
+.tk-msg.tk-msg-close { border-left:3px solid #0E8A6A; }
+.chip.la-wo { background:#C9EFE4; color:#05603A; border-color:#9ADBC6; font-weight:700; }
+.chip.la-half { background:#FFF1CC; color:#93370D; border-color:#F7D57A; font-weight:700; }

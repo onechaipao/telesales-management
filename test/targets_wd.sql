@@ -75,3 +75,32 @@ do $$ begin
   if exists (select 1 from public.roles where code = 'STAFF' and permissions ? 'viewRosterStats') then raise exception 'FAIL viewRosterStats on STAFF'; end if;
   raise notice 'OK viewRosterStats seeded on % supervisor roles', (select count(*) from public.roles where code <> 'STAFF');
 end $$;
+-- v1.33.31 แบ่งลีดวัน WO / ลาครึ่งวัน + คาดการณ์ยอดนับ WO 1 วัน ลาครึ่งวัน 0.5
+begin;
+create or replace function pg_temp.as_user(u text) returns void language sql as $$ select set_config('request.jwt.claim.sub', u, false) $$;
+do $$ declare a uuid; b uuid; ka text; kb text; hb text; m0 date; m1 date; last_d date; r record; tm text; begin
+  select e.team into tm from public.employees e join public.employee_statuses st on st.name = e.status and st.is_active group by 1 having count(*) >= 2 order by 1 limit 1;
+  select e.id into a from public.employees e join public.employee_statuses st on st.name = e.status and st.is_active where e.team = tm order by e.emp_code limit 1;
+  select e.id into b from public.employees e join public.employee_statuses st on st.name = e.status and st.is_active where e.team = tm and e.id <> a order by e.emp_code limit 1;
+  delete from public.roster where work_date = current_date and employee_id in (a, b);
+  insert into public.roster (work_date, employee_id, shift_code, leave_code, half_leave_code) values (current_date, a, 'WO', null, null), (current_date, b, 'D', null, 'SL');
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000002');
+  select day_kind into ka from public.lead_allocation_people(tm) where employee_id = a;
+  select day_kind, half_code into kb, hb from public.lead_allocation_people(tm) where employee_id = b;
+  if ka <> 'wo' or kb <> 'half' or hb <> 'SL' then raise exception 'FAIL day_kind % % %', ka, kb, hb; end if;
+  if not (select working from public.lead_allocation_people(tm) where employee_id = a) then raise exception 'FAIL WO should get leads'; end if;
+  raise notice 'OK lead people: WO = %, half = % (%)', ka, kb, hb;
+  -- คาดการณ์: วันที่เหลือทั้งหมดลงตารางเป็นหยุด ยกเว้น WO 1 วัน + ลาครึ่งวัน 1 วัน → เหลือ 1.5 วัน
+  m0 := date_trunc('month', current_date)::date; m1 := (m0 + interval '1 month - 1 day')::date;
+  select max(work_date) into last_d from public.tls_daily where work_date between m0 and m1;
+  if coalesce(last_d, m0 - 1) + 2 > m1 then raise notice 'skip projection weight test (month almost over)'; return; end if;
+  delete from public.roster where employee_id = a and work_date > coalesce(last_d, m0 - 1) and work_date <= m1;
+  insert into public.roster (work_date, employee_id, shift_code, leave_code, half_leave_code)
+  select g::date, a, case when g::date = coalesce(last_d, m0 - 1) + 1 then 'WO' when g::date = coalesce(last_d, m0 - 1) + 2 then 'D' end,
+         case when g::date > coalesce(last_d, m0 - 1) + 2 then 'OFF' end, case when g::date = coalesce(last_d, m0 - 1) + 2 then 'SL' end
+  from generate_series(coalesce(last_d, m0 - 1) + 1, m1, interval '1 day') g;
+  select * into r from public._tsm_target_rows(m0, a, null);
+  if r.work_days_left <> 2 then raise exception 'FAIL work_days_left (1.5 → 2) %', row_to_json(r); end if;
+  raise notice 'OK projection counts WO 1 + half 0.5: left %', r.work_days_left;
+end $$;
+rollback;

@@ -53,13 +53,13 @@ export default function LeadAllocate({ app }) {
     setPeople(p.data || []); setInc(Object.fromEntries((p.data || []).map((x) => [x.employee_id, x.working])));
     setHistOpts((h.data || []).map((x) => x.label)); setLocks({}); setResult(null);
     const saved = st.data?.[0]?.value?.[team] || DEFAULT_RULES[team] || DEFAULT_RULES.A;
-    setRule({ mode: saved.mode, min: saved.min, max: saved.max, deductHold: saved.deductHold !== false });
+    setRule({ mode: saved.mode, min: saved.min, max: saved.max, deductHold: saved.deductHold !== false, halfShare: saved.halfShare ?? 50 });
   })(); loadRuns(); }, [supabase, team, fail, loadRuns]);
   useEffect(() => { loadSummary(); }, [loadSummary]);
 
   const total = sum?.ready || 0;
   const chosen = people.filter((p) => inc[p.employee_id]);
-  const plan = useMemo(() => allocate({ total, people: chosen.map((p) => ({ id: p.employee_id, hold: p.hold, score: +p.score, cap: +p.cap })),
+  const plan = useMemo(() => allocate({ total, people: chosen.map((p) => ({ id: p.employee_id, hold: p.hold, score: +p.score, cap: +p.cap, share: p.day_kind === "half" ? Math.min(100, Math.max(0, +rule.halfShare || 0)) / 100 : 1 })),
     mode: rule.mode, min: +rule.min || 0, max: +rule.max || Infinity, locks, deductHold: rule.deductHold }), [total, chosen, rule, locks]);
   const byId = Object.fromEntries(plan.rows.map((r) => [r.id, r]));
 
@@ -70,7 +70,7 @@ export default function LeadAllocate({ app }) {
     if (!window.confirm(`ยืนยันแบ่ง ${n(plan.sum)} ลีด ให้ ${chosen.length} คน? พนักงานจะเห็นลีดทันที`)) return;
     setBusy("commit");
     const { data, error } = await supabase.rpc("lead_allocate_commit", { p_team: team, p_filter: rpcFilter, p_mode: rule.mode,
-      p_alloc: plan.rows.filter((r) => r.total > 0).map((r) => ({ employee_id: r.id, n: r.total })), p_params: { min: +rule.min, max: +rule.max, deductHold: rule.deductHold, locks } });
+      p_alloc: plan.rows.filter((r) => r.total > 0).map((r) => ({ employee_id: r.id, n: r.total })), p_params: { min: +rule.min, max: +rule.max, deductHold: rule.deductHold, halfShare: +rule.halfShare, locks } });
     setBusy("");
     if (error) return fail("แบ่งลีดไม่สำเร็จ: " + error.message);
     setResult(data); setLocks({}); flash(`แบ่งแล้ว ${n(data.assigned)} ลีด`);
@@ -116,10 +116,11 @@ export default function LeadAllocate({ app }) {
           <h3 style={{ marginTop: 0 }}>กติกาการแบ่ง</h3>
           <Seg value={rule.mode} onChange={(v) => setRule((r) => ({ ...r, mode: v }))} options={MODES} />
           <p className="muted small">{MODE_NOTE[rule.mode]}</p>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0,1fr))", gap: 10 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0,1fr))", gap: 10 }}>
             <label className="field">ขั้นต่ำต่อคน<input type="number" min="0" value={rule.min} onChange={(e) => setRule((r) => ({ ...r, min: e.target.value }))} /></label>
             <label className="field">สูงสุดต่อคน<input type="number" min="0" value={rule.max} onChange={(e) => setRule((r) => ({ ...r, max: e.target.value }))} /></label>
             <label className="field">หักลีดค้างในมือ<select value={rule.deductHold ? "1" : "0"} onChange={(e) => setRule((r) => ({ ...r, deductHold: e.target.value === "1" }))}><option value="1">หัก</option><option value="0">ไม่หัก</option></select></label>
+            <label className="field">ลาครึ่งวันได้ลีด (%)<input type="number" min="0" max="100" value={rule.halfShare} onChange={(e) => setRule((r) => ({ ...r, halfShare: e.target.value }))} /></label>
           </div>
           <p className="small" style={{ marginBottom: 0 }}>ได้รับลีด <b>{chosen.length}</b> จาก {people.length} คน · ค่าเริ่มต้นคือคนที่มาทำงานวันนี้ตามตารางวันหยุด</p>
         </div>
@@ -138,7 +139,9 @@ export default function LeadAllocate({ app }) {
           <tbody>{people.map((p) => { const r = byId[p.employee_id], on = !!inc[p.employee_id], lk = p.employee_id in locks;
             return <tr key={p.employee_id} style={{ background: lk ? "#F0FAF8" : !on ? "#FAFAF7" : undefined, color: on ? undefined : "var(--slate)" }}>
               <td><input type="checkbox" aria-label={`${p.nickname} ได้รับลีด`} checked={on} onChange={(e) => { setInc((x) => ({ ...x, [p.employee_id]: e.target.checked })); setLocks(({ [p.employee_id]: _, ...rest }) => rest); }} /></td>
-              <td><b>{p.nickname}</b> <span className="muted small">{p.emp_code}</span></td><td className="small">{p.working ? "ทำงาน" : p.day_status}</td>
+              <td><b>{p.nickname}</b> <span className="muted small">{p.emp_code}</span></td><td className="small">{p.day_kind === "wo" ? <span className="chip la-wo" title="มาทำงานในวันหยุด ได้ลีดตามปกติ ไม่มีเป้าวันนี้">WO</span>
+                : p.day_kind === "half" ? <span className="chip la-half" title={`ได้ลีด ${+rule.halfShare || 0}% ของส่วนแบ่ง`}>ลาครึ่งวัน ({p.half_code})</span>
+                : p.working ? "ทำงาน" : p.day_status}</td>
               <td className="num">{p.hold ? n(p.hold) : "—"}</td><td className="num">{+p.cap ? n(p.cap) : "—"}</td><td className="num">{(+p.score).toFixed(0)}</td>
               <td className="num">{on ? <input type="number" min="0" aria-label={`จำนวนลีดของ ${p.nickname}`} value={r?.total ?? 0} style={{ width: 84, textAlign: "right", fontWeight: 700 }}
                 onChange={(e) => setLocks((l) => ({ ...l, [p.employee_id]: Math.max(0, Math.round(+e.target.value || 0)) }))} /> : "—"}</td>

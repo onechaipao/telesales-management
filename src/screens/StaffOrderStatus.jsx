@@ -44,7 +44,7 @@ export function orderAdvice({ me, team, qa, conv, late }) {
   return { out, r };
 }
 
-export default function StaffOrderStatus({ supabase, onTickets, canTicket = true, focusTk = 0, onFocusDone }) {
+export default function StaffOrderStatus({ supabase, onTickets, canTicket = true, canClose = true, focusTk = 0, onFocusDone }) {
   // Ticket ติดตามออเดอร์: ติ๊กเลือก 1 หรือหลายออเดอร์ → เปิด Ticket ถึงหัวหน้า พร้อมหมายเหตุ + ความเร่งด่วน
   const [tks, setTks] = useState(null);
   const [sel, setSel] = useState(() => new Set());
@@ -106,6 +106,13 @@ export default function StaffOrderStatus({ supabase, onTickets, canTicket = true
     if (error) { setTkMsg(errText(error)); return false; }
     loadTks(); return true;
   };
+  const closeTk = async (t, note) => {
+    setTkBusy(true);
+    const { error } = await supabase.rpc("my_ticket_close", { p_id: t.id, p_body: note || null });
+    setTkBusy(false);
+    if (error) { setTkMsg(errText(error)); return false; }
+    setTkMsg(`ปิด ${tkRef(t.ref)} แล้ว`); loadTks(); onTickets?.(); return true;
+  };
   const expand = (t) => {
     setOpenTk(openTk === t.id ? null : t.id);
     if (t.unread) supabase.rpc("my_ticket_seen", { p_id: t.id }).then(() => { setTks((l) => l.map((x) => (x.id === t.id ? { ...x, unread: false } : x))); onTickets?.(); }, () => {});
@@ -131,7 +138,7 @@ export default function StaffOrderStatus({ supabase, onTickets, canTicket = true
               <span className="tk-nos">{t.items.map((x) => x[1] || x[0]).join(", ")}</span>
               <span className="muted small">เปิด {fmtDT(t.created_at)}{t.msgs.length ? ` · ล่าสุด ${fmtDT(t.updated_at)}` : ""}</span>
             </button>
-            {openTk === t.id && <TicketBody t={t} canReply={t.status !== "closed"} busy={tkBusy} onSend={(x) => sendTk(t, x)} />}
+            {openTk === t.id && <TicketBody t={t} canReply={t.status !== "closed"} canClose={canClose} busy={tkBusy} onSend={(x) => sendTk(t, x)} onClose={(note) => closeTk(t, note)} />}
           </div>))}</div>}
     </div>);
   const me = d?.me ? { dl: +d.me.dl || 0, rt: +d.me.rt || 0, tr: +d.me.tr || 0, cn: +d.me.cn || 0 } : null;

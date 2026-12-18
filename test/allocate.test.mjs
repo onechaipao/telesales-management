@@ -23,4 +23,8 @@ const nohold = allocate({ total: 300, people: [{ id: "a", hold: 100 }, { id: "b"
 const withhold = allocate({ total: 300, people: [{ id: "a", hold: 100 }, { id: "b", hold: 0 }], mode: "equal" });
 ok(nohold.rows[0].total === 150 && withhold.rows[0].total === 100 && withhold.rows[1].total === 200, "หักลีดค้าง: (300+100)/2 − 100 = 100 · ไม่หัก = 150");
 ok(allocate({ total: 0, people, mode: "mix" }).sum === 0 && allocate({ total: 50, people: [], mode: "mix" }).left === 50, "ไม่มีลีด / ไม่มีคน");
+const half = allocate({ total: 500, people: [{ id: "a" }, { id: "b" }, { id: "h", share: 0.5 }], mode: "equal", min: 0 });
+ok(half.rows[2].total === 100 && half.rows[0].total === 200 && half.sum === 500 && /ลาครึ่งวัน/.test(half.rows[2].why), "ลาครึ่งวัน 50%: 200 / 200 / 100");
+const halfMin = allocate({ total: 700, people: [{ id: "a" }, { id: "b" }, { id: "h", share: 0.5 }], mode: "mix", min: 300, max: 620 });
+ok(halfMin.rows[2].total < halfMin.rows[0].total && halfMin.sum === 700, "ขั้นต่ำของคนลาครึ่งวันลดตามสัดส่วน ไม่ถูกดันขึ้นเท่าคนเต็มวัน");
 if (fails) { console.log(fails + " FAILED"); process.exit(1); }

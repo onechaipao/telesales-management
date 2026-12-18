@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback } from "react";
 import { Save, Plus } from "lucide-react";
 import { PageHead } from "../ui";
 
-export const DEFAULT_RULES = { A: { mode: "mix", min: 300, max: 620, deductHold: true, returnDays: 3 }, B: { mode: "mix", min: 300, max: 620, deductHold: true, returnDays: 3 }, C: { mode: "cap", min: 280, max: 520, deductHold: true, returnDays: 7 } };
+export const DEFAULT_RULES = { A: { mode: "mix", min: 300, max: 620, deductHold: true, returnDays: 3, halfShare: 50 }, B: { mode: "mix", min: 300, max: 620, deductHold: true, returnDays: 3, halfShare: 50 }, C: { mode: "cap", min: 280, max: 520, deductHold: true, returnDays: 7, halfShare: 50 } };
 const MODES = [["equal", "เท่ากัน"], ["cap", "ตามกำลังโทร"], ["mix", "ผสม: พื้นฐาน + ผลงาน"]];
 const DEF = "\u0000"; // แถวค่ากลางของเส้นทาง (outcome = null)
 const ck = (from, to, out) => `${from}|${to}|${out ?? DEF}`;
@@ -37,7 +37,7 @@ export default function LeadRules({ app }) {
 
   const saveRules = async () => {
     setBusy("rules");
-    const { error } = await supabase.rpc("lead_set_alloc_rules", { p_rules: Object.fromEntries(Object.entries(rules).map(([t, r]) => [t, { ...r, min: +r.min || 0, max: +r.max || 0, returnDays: +r.returnDays || 0 }])) });
+    const { error } = await supabase.rpc("lead_set_alloc_rules", { p_rules: Object.fromEntries(Object.entries(rules).map(([t, r]) => [t, { ...r, min: +r.min || 0, max: +r.max || 0, returnDays: +r.returnDays || 0, halfShare: Math.min(100, Math.max(0, r.halfShare === "" || r.halfShare == null ? 50 : +r.halfShare)) }])) });
     setBusy(""); if (error) return fail(error.message); flash("บันทึกกติกาการแบ่งแล้ว");
   };
   const saveCool = async () => {
@@ -67,12 +67,13 @@ export default function LeadRules({ app }) {
       <section className="card" style={{ marginBottom: 14 }}>
         <h3 style={{ marginTop: 0 }}>กติกาการแบ่งต่อทีม</h3>
         <p className="muted small">ใช้เป็นค่าเริ่มต้นในหน้าแบ่งลีด (ปรับเฉพาะรอบนั้นได้อีก) · "คืนลีดอัตโนมัติ" = ลีดที่มอบไปแล้วไม่มีผลการโทรเกินกี่วันให้กลับเข้าคลัง (0 = ไม่คืน)</p>
-        <table className="tbl"><thead><tr><th>ทีม</th><th>วิธีแบ่ง</th><th>ขั้นต่ำต่อคน</th><th>สูงสุดต่อคน</th><th>หักลีดค้างในมือ</th><th>คืนลีดอัตโนมัติ (วัน)</th></tr></thead>
+        <table className="tbl"><thead><tr><th>ทีม</th><th>วิธีแบ่ง</th><th>ขั้นต่ำต่อคน</th><th>สูงสุดต่อคน</th><th>หักลีดค้างในมือ</th><th>ลาครึ่งวันได้ลีด (%)</th><th>คืนลีดอัตโนมัติ (วัน)</th></tr></thead>
           <tbody>{teams.map((t) => { const r = rules[t.code] || DEFAULT_RULES.A; return <tr key={t.code}><td><b>{t.name}</b></td>
             <td><select aria-label={`วิธีแบ่ง ${t.name}`} value={r.mode} onChange={(e) => setRule(t.code, { mode: e.target.value })}>{MODES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></td>
             <td><input type="number" min="0" aria-label={`ขั้นต่ำ ${t.name}`} value={r.min} onChange={(e) => setRule(t.code, { min: e.target.value })} style={{ width: 90 }} /></td>
             <td><input type="number" min="0" aria-label={`สูงสุด ${t.name}`} value={r.max} onChange={(e) => setRule(t.code, { max: e.target.value })} style={{ width: 90 }} /></td>
             <td><input type="checkbox" aria-label={`หักลีดค้าง ${t.name}`} checked={r.deductHold !== false} onChange={(e) => setRule(t.code, { deductHold: e.target.checked })} /></td>
+            <td><input type="number" min="0" max="100" aria-label={`ลาครึ่งวันได้ลีด ${t.name}`} value={r.halfShare ?? 50} onChange={(e) => setRule(t.code, { halfShare: e.target.value })} style={{ width: 80 }} /> %</td>
             <td><input type="number" min="0" aria-label={`คืนลีดอัตโนมัติ ${t.name}`} value={r.returnDays ?? 0} onChange={(e) => setRule(t.code, { returnDays: e.target.value })} style={{ width: 90 }} /></td></tr>; })}</tbody></table>
         <div style={{ textAlign: "right", marginTop: 10 }}><button className="btn-primary" onClick={saveRules} disabled={!!busy}><Save size={14} /> {busy === "rules" ? "กำลังบันทึก…" : "บันทึกกติกาการแบ่ง"}</button></div>
       </section>

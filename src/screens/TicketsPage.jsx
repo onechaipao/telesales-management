@@ -78,10 +78,10 @@ export default function TicketsPage({ app, onBadge }) {
             ]} />
         </div>
         <div className="card tk-detail">
-          {!sel ? <p className="muted">เลือก Ticket ทางซ้ายเพื่อดูรายละเอียด ตอบกลับ และเปลี่ยนสถานะ</p> : <>
+          {!sel ? <p className="muted">เลือก Ticket ทางซ้ายเพื่อดูรายละเอียด ตอบกลับ เปลี่ยนสถานะ หรือปิด Ticket</p> : <>
             <div className="card-head-row"><h4 style={{ margin: 0 }}>{tkRef(sel.ref)} · {sel.nickname} <span className="muted small">{sel.emp_code} · {teamName(sel.team)}</span></h4>
               <Pill m={TST} k={sel.status} /><Pill m={URG} k={sel.urgency} /></div>
-            <p className="muted small" style={{ margin: "4px 0 8px" }}>เปิดเมื่อ {fmtDT(sel.created_at)}{sel.closed_at ? ` · ปิดเมื่อ ${fmtDT(sel.closed_at)}` : ""} · {thb(sel.items.length)} ออเดอร์ (วันที่สั่งซื้อ {fmtDMY(sel.items[0]?.[2])}{sel.items.length > 1 && sel.items[sel.items.length - 1][2] !== sel.items[0][2] ? ` ถึง ${fmtDMY(sel.items[sel.items.length - 1][2])}` : ""})</p>
+            <p className="muted small" style={{ margin: "4px 0 8px" }}>เปิดเมื่อ {fmtDT(sel.created_at)} · {thb(sel.items.length)} ออเดอร์ (วันที่สั่งซื้อ {fmtDMY(sel.items[0]?.[2])}{sel.items.length > 1 && sel.items[sel.items.length - 1][2] !== sel.items[0][2] ? ` ถึง ${fmtDMY(sel.items[sel.items.length - 1][2])}` : ""})</p>
             <TicketBody key={sel.id} t={sel} mgr canReply={!!d.can_edit} busy={busy} onSend={(x) => save(sel, x)} />
           </>}
         </div>

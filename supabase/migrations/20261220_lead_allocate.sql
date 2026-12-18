@@ -48,6 +48,7 @@ begin
 end; $$;
 
 -- พนักงานในทีม: มาทำงานวันนี้ไหม (ตารางวันหยุด) · ลีดค้างในมือ · กำลังโทร (เฉลี่ยโทร/วัน 28 วัน) · คะแนนผลงาน (ยอดต่อสายที่โทร เทียบในทีม 0–100)
+drop function if exists public.lead_allocation_people(text, date);  -- ชนิดผลลัพธ์เปลี่ยนใน 20270125
 create or replace function public.lead_allocation_people(p_team text, p_date date default current_date)
 returns table (employee_id uuid, emp_code text, nickname text, working boolean, day_status text, hold int, cap numeric, score numeric)
 language plpgsql stable security definer set search_path = public as $$

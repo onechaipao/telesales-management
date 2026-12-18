@@ -496,7 +496,7 @@ export default function StaffApp({ supabase, onLogout, viewAs = null }) {
               {view === "news" && <NewsList news={news} onRead={readNews} />}
               {view === "leads" && <StaffLeads supabase={supabase} />}
               {view === "qa" && <SalesQuality supabase={supabase} askSup={askSup} />}
-              {view === "orders" && <StaffOrderStatus supabase={supabase} onTickets={loadTkBadge} canTicket={sp.ticketOpen !== false} focusTk={tkFocus} onFocusDone={() => setTkFocus(0)} />}
+              {view === "orders" && <StaffOrderStatus supabase={supabase} onTickets={loadTkBadge} canTicket={sp.ticketOpen !== false} canClose={sp.ticketClose !== false} focusTk={tkFocus} onFocusDone={() => setTkFocus(0)} />}
               {view === "perf" && <MyPerformance supabase={supabase} viewing={!!viewAs} go={setTab} />}
               {view === "deep" && <MyDeep supabase={supabase} />}
               {view === "roster" && <MyCalendar supabase={supabase} openDay={setDay} goLeads={() => setTab("leads")} />}

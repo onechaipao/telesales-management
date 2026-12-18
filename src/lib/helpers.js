@@ -17,6 +17,7 @@ export const PERMISSION_FIELDS = [
 // สิทธิ์ของบทบาทพนักงาน (แอปพนักงาน)
 export const STAFF_PERMISSION_FIELDS = [
   { key: "ticketOpen", label: "เปิด Ticket ติดตามออเดอร์", hint: "ติ๊กเลือกออเดอร์ในเมนูสถานะออเดอร์แล้วเปิด Ticket ถึงหัวหน้า ระบุหมายเหตุและความเร่งด่วนได้" },
+  { key: "ticketClose", label: "ปิด Ticket ของตัวเอง", hint: "กดปิด Ticket ที่ตัวเองเปิดไว้เมื่อเรื่องจบแล้ว ใส่หมายเหตุตอนปิดได้ หัวหน้าเห็นว่าใครปิดและเมื่อไร" },
 ];
 export const noPerms = () => Object.fromEntries(PERMISSION_FIELDS.map((p) => [p.key, false]));
 export const ROLE_PRESETS = {

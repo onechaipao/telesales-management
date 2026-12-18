@@ -99,3 +99,36 @@ reset role;
 update public.roles set permissions = permissions || '{"ticketTeams": [], "hideMenus": []}'::jsonb where code = 'SUP';
 update public.roles set permissions = permissions || '{"ticketOpen": true}'::jsonb where code = 'STAFF';
 select 'OK order tickets: role permissions (teams, view-only, hidden menu, staff open)';
+-- v1.33.30: พนักงานปิด Ticket เองได้ · หัวหน้าปิดได้ · บันทึกผู้ปิด
+set role authenticated;
+do $$ declare tid uuid; j jsonb; begin
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000003');
+  tid := (public.my_tickets() -> 0 ->> 'id')::uuid;
+  perform set_config('tk.c', tid::text, false);
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000002');
+  if (select x ->> 'status' from jsonb_array_elements(public.ticket_list(current_date - 30, current_date + 1) -> 'tickets') x where x ->> 'id' = tid::text) = 'closed' then perform public.ticket_update(tid, 'open', 'เปิดใหม่'); end if;
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000003');
+  perform public.my_ticket_close(tid, ' ได้รับของแล้ว ');
+  select x into j from jsonb_array_elements(public.my_tickets()) x where x ->> 'id' = tid::text;
+  if j ->> 'status' <> 'closed' or j ->> 'closed_by' is null or not (j ->> 'closed_by_staff')::boolean or j -> 'msgs' -> -1 ->> 3 <> 'closed' or j -> 'msgs' -> -1 ->> 2 <> 'ได้รับของแล้ว'
+    then raise exception 'FAIL staff close %', j; end if;
+  perform pg_temp.fails(format('select public.my_ticket_close(%L, null)', tid), 'ปิดแล้ว');
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000002');
+  select x into j from jsonb_array_elements(public.ticket_list(current_date - 30, current_date + 1) -> 'tickets') x where x ->> 'id' = tid::text;
+  if j ->> 'closed_by' is null or not (j ->> 'closed_by_staff')::boolean then raise exception 'FAIL sup sees staff close %', j; end if;
+  perform public.ticket_update(tid, 'open', 'ขอตรวจอีกครั้ง');
+  perform public.ticket_update(tid, 'closed', null);
+  select x into j from jsonb_array_elements(public.ticket_list(current_date - 30, current_date + 1) -> 'tickets') x where x ->> 'id' = tid::text;
+  if j ->> 'status' <> 'closed' or (j ->> 'closed_by_staff')::boolean or j ->> 'closed_by' is null then raise exception 'FAIL sup close %', j; end if;
+  perform public.ticket_update(tid, 'open', 'เปิดอีกรอบ');
+end $$;
+reset role;
+update public.roles set permissions = permissions || '{"ticketClose": false}'::jsonb where code = 'STAFF';
+set role authenticated;
+do $$ begin
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000003');
+  perform pg_temp.fails(format('select public.my_ticket_close(%L, null)', current_setting('tk.c')), 'สิทธิ์ปิด');
+end $$;
+reset role;
+update public.roles set permissions = permissions || '{"ticketClose": true}'::jsonb where code = 'STAFF';
+select 'OK order tickets: staff close own, supervisor close, closed_by recorded, role permission';

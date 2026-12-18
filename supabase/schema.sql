@@ -3860,6 +3860,7 @@ begin
 end; $$;
 
 -- พนักงานในทีม: มาทำงานวันนี้ไหม (ตารางวันหยุด) · ลีดค้างในมือ · กำลังโทร (เฉลี่ยโทร/วัน 28 วัน) · คะแนนผลงาน (ยอดต่อสายที่โทร เทียบในทีม 0–100)
+drop function if exists public.lead_allocation_people(text, date);  -- ชนิดผลลัพธ์เปลี่ยนใน 20270125
 create or replace function public.lead_allocation_people(p_team text, p_date date default current_date)
 returns table (employee_id uuid, emp_code text, nickname text, working boolean, day_status text, hold int, cap numeric, score numeric)
 language plpgsql stable security definer set search_path = public as $$
@@ -10130,3 +10131,139 @@ end; $$;
 -- ค่าเริ่มต้น: ทุกบทบาทฝั่งหัวหน้าเห็น (ปิดรายบทบาทได้ภายหลัง) · รันซ้ำได้ ไม่ทับค่าที่ตั้งไว้แล้ว
 update public.roles set permissions = permissions || '{"viewRosterStats": true}'::jsonb
   where code <> 'STAFF' and not permissions ? 'viewRosterStats';
+
+-- ----- migration 20270124_ticket_close -----
+-- ปิด Ticket: พนักงานปิด Ticket ของตัวเองได้ (สิทธิ์ ticketClose ในบทบาทพนักงาน) · หัวหน้าปิดได้ด้วยปุ่มปิด (ใช้ ticket_update เดิม)
+-- บันทึกว่าใครปิด เมื่อไร และขึ้นในประวัติข้อความ · รันซ้ำได้
+alter table public.order_tickets add column if not exists closed_by uuid;
+alter table public.order_tickets add column if not exists closed_by_staff boolean;
+update public.roles set permissions = permissions || '{"ticketClose": true}'::jsonb where code = 'STAFF' and not permissions ? 'ticketClose';
+
+create or replace function public._ticket_json(t public.order_tickets, p_staff boolean) returns jsonb language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('id', t.id, 'ref', t.ref, 'urgency', t.urgency, 'note', t.note, 'status', t.status, 'team', t.team,
+    'created_at', t.created_at, 'updated_at', t.updated_at, 'closed_at', t.closed_at,
+    'closed_by', case when t.status <> 'closed' then null
+      when t.closed_by_staff then (select coalesce(e.nickname, e.emp_code) from public.employees e where e.id = t.employee_id)
+      when p_staff then 'หัวหน้า'
+      else (select coalesce(nullif(p.display_name, ''), p.email, 'หัวหน้า') from public.profiles p where p.id = t.closed_by) end,
+    'closed_by_staff', t.status = 'closed' and coalesce(t.closed_by_staff, false),
+    'unread', case when p_staff then t.sup_at is not null and t.sup_at > coalesce(t.staff_seen_at, '-infinity'::timestamptz)
+                   else t.staff_at > coalesce(t.sup_seen_at, '-infinity'::timestamptz) end,
+    'items', coalesce((select jsonb_agg(jsonb_build_array(i.doc_no, i.order_no, i.order_date, i.status, i.amount, i.bc_status) order by i.order_date, i.doc_no)
+      from public.order_ticket_items i where i.ticket_id = t.id), '[]'::jsonb),
+    'msgs', coalesce((select jsonb_agg(jsonb_build_array(m.is_staff,
+        case when m.is_staff then coalesce(e.nickname, e.emp_code) when p_staff then 'หัวหน้า' else coalesce(nullif(p.display_name, ''), p.email, 'หัวหน้า') end,
+        m.body, m.new_status, m.created_at) order by m.id)
+      from public.order_ticket_msgs m left join public.profiles p on p.id = m.author left join public.employees e on e.id = t.employee_id
+      where m.ticket_id = t.id), '[]'::jsonb));
+$$;
+revoke all on function public._ticket_json(public.order_tickets, boolean) from public, anon, authenticated;
+
+create or replace function public.my_ticket_close(p_id uuid, p_body text default null)
+returns void language plpgsql security definer set search_path = public as $$
+declare me uuid := public.my_employee(); st text; b text := nullif(trim(coalesce(p_body, '')), '');
+begin
+  if me is null then raise exception 'สำหรับบัญชีพนักงานเท่านั้น'; end if;
+  if not coalesce((public.my_staff_perms() ->> 'ticketClose')::boolean, true) then raise exception 'บทบาทของคุณยังไม่ได้เปิดสิทธิ์ปิด Ticket'; end if;
+  select status into st from public.order_tickets where id = p_id and employee_id = me for update;
+  if not found then raise exception 'ไม่พบ Ticket'; end if;
+  if st = 'closed' then raise exception 'Ticket นี้ปิดแล้ว'; end if;
+  insert into public.order_ticket_msgs (ticket_id, is_staff, body, new_status) values (p_id, true, left(b, 2000), 'closed');
+  update public.order_tickets set status = 'closed', closed_at = now(), closed_by = auth.uid(), closed_by_staff = true,
+    staff_at = now(), updated_at = now(), staff_seen_at = now() where id = p_id;
+end; $$;
+revoke all on function public.my_ticket_close(uuid, text) from public, anon;
+grant execute on function public.my_ticket_close(uuid, text) to authenticated;
+
+create or replace function public.ticket_update(p_id uuid, p_status text, p_body text)
+returns void language plpgsql security definer set search_path = public as $$
+declare st text; tm text; ns text := nullif(p_status, ''); b text := nullif(trim(coalesce(p_body, '')), '');
+begin
+  if not public._ticket_can(null, true, true) then raise exception 'ไม่มีสิทธิ์จัดการ Ticket'; end if;
+  if ns is not null and ns not in ('open', 'doing', 'closed') then raise exception 'สถานะไม่ถูกต้อง'; end if;
+  select status, team into st, tm from public.order_tickets where id = p_id for update;
+  if not found then raise exception 'ไม่พบ Ticket'; end if;
+  if not public._ticket_can(tm, true) then raise exception 'ไม่มีสิทธิ์จัดการ Ticket ของทีมนี้'; end if;
+  if ns = st then ns := null; end if;
+  if ns is null and b is null then raise exception 'พิมพ์ข้อความหรือเปลี่ยนสถานะก่อนบันทึก'; end if;
+  insert into public.order_ticket_msgs (ticket_id, is_staff, body, new_status) values (p_id, false, left(b, 2000), ns);
+  update public.order_tickets set status = coalesce(ns, status), updated_at = now(), sup_at = now(), sup_seen_at = now(),
+    closed_at = case when ns = 'closed' then now() when ns is not null then null else closed_at end,
+    closed_by = case when ns = 'closed' then auth.uid() when ns is not null then null else closed_by end,
+    closed_by_staff = case when ns = 'closed' then false when ns is not null then null else closed_by_staff end
+  where id = p_id;
+end; $$;
+notify pgrst, 'reload schema';
+
+-- ----- migration 20270125_lead_wo_half -----
+-- แบ่งลีดวัน WO / ลาครึ่งวัน + คาดการณ์ยอดนับวันทำงานแบบถ่วงน้ำหนัก
+-- lead_allocation_people: เพิ่ม day_kind (work · wo · half · off · none) และรหัสลาครึ่งวัน ให้หน้าแบ่งลีดติดป้ายและลดส่วนแบ่งคนลาครึ่งวัน
+drop function if exists public.lead_allocation_people(text, date);
+create function public.lead_allocation_people(p_team text, p_date date default current_date)
+returns table (employee_id uuid, emp_code text, nickname text, working boolean, day_status text, hold int, cap numeric, score numeric, day_kind text, half_code text)
+language plpgsql stable security definer set search_path = public as $$
+#variable_conflict use_column
+begin
+  if not public.has_perm('manageLeads') then raise exception 'ไม่มีสิทธิ์แบ่งลีด'; end if;
+  return query
+  with emps as (
+    select e.id, e.emp_code, e.nickname from public.employees e join public.employee_statuses st on st.name = e.status and st.is_active where e.team = p_team),
+  perf as (
+    select d.employee_id eid, avg(d.leads_called) filter (where d.leads_called > 0) cap, sum(d.sales) / nullif(sum(d.leads_called), 0) yld
+    from public.tls_daily d where d.work_date between p_date - 28 and p_date - 1 and d.employee_id in (select id from emps) group by 1)
+  select e.id, e.emp_code, e.nickname,
+    case when ro.id is null then true else ro.shift_code is not null end,
+    coalesce(ro.shift_code, lt.name, 'ยังไม่ลงตาราง'),
+    (select count(*)::int from public.lead_rounds r where r.employee_id = e.id and r.status = 'assigned'),
+    round(coalesce(p.cap, 0), 1),
+    round(case when p.yld is null then 50 else 100 * percent_rank() over (partition by p.yld is null order by p.yld) end::numeric, 1),
+    case when ro.id is null then 'none' when ro.shift_code is null then 'off' when ro.shift_code = 'WO' then 'wo'
+         when ro.half_leave_code is not null then 'half' else 'work' end,
+    ro.half_leave_code
+  from emps e left join perf p on p.eid = e.id
+  left join public.roster ro on ro.employee_id = e.id and ro.work_date = p_date
+  left join public.leave_types lt on lt.code = ro.leave_code
+  order by e.emp_code;
+end; $$;
+grant execute on function public.lead_allocation_people(text, date) to authenticated;
+revoke execute on function public.lead_allocation_people(text, date) from anon, public;
+
+-- ค่าเริ่มต้น: ลาครึ่งวันได้ลีด 50% ของส่วนแบ่ง (ตั้งต่อทีมได้ในตั้งค่าการแบ่งลีด)
+update public.app_settings set value = (select jsonb_object_agg(k, case when v ? 'halfShare' then v else v || '{"halfShare": 50}' end) from jsonb_each(value) x(k, v))
+where key = 'lead_alloc_rules' and jsonb_typeof(value) = 'object' and value <> '{}'::jsonb;
+
+create or replace function public._tsm_target_rows(p_month date, p_emp uuid default null, p_team text default null)
+returns table (employee_id uuid, emp_code text, nickname text, team text, target_month numeric, target_source text, days_in_month int,
+  per_day numeric, data_to date, days_elapsed int, sales_to_date numeric, target_to_date numeric, work_days_left int, projected_sales numeric)
+language plpgsql stable security definer set search_path = public as $$
+#variable_conflict use_column
+declare m0 date := date_trunc('month', p_month)::date; m1 date := (date_trunc('month', p_month) + interval '1 month - 1 day')::date; last_d date; dim int;
+begin
+  dim := extract(day from m1)::int;
+  select max(x.work_date) into last_d from public.tls_daily x where x.work_date between m0 and m1;
+  return query
+  with emps as (
+    select e.id, e.emp_code, e.nickname, e.team from public.employees e
+    join public.employee_statuses st on st.name = e.status and st.is_active
+    where (p_emp is null or e.id = p_emp) and (p_team is null or e.team = p_team)),
+  s as (select x.employee_id eid, sum(coalesce(x.sales, 0)) sales, count(*) filter (where x.sales is not null) d
+        from public.tls_daily x where x.work_date between m0 and coalesce(last_d, m0 - 1) and x.employee_id in (select id from emps) group by 1),
+  -- วันที่เหลือ: ลงตารางแล้ว = นับตามตาราง (กะ/WO = 1 วัน · ลาครึ่งวัน = 0.5 · ลา/หยุด = 0)
+  --             ยังไม่ลงตาราง = คิดตามสัดส่วนวันทำงานจริงของคนนั้นในเดือนนี้ (วันทำงาน ÷ วันที่ผ่านไป)
+  r as (select ro.employee_id eid, sum(case when ro.shift_code is null then 0 when ro.half_leave_code is not null then 0.5 else 1 end) n, count(*) known from public.roster ro
+        where ro.work_date > coalesce(last_d, m0 - 1) and ro.work_date <= m1 and ro.employee_id in (select id from emps) group by 1),
+  t as (select tr.employee_id eid, tr.target_sales, tr.source from public._target_rows(m0, p_emp, p_team) tr),
+  dt as (select x.employee_id eid, sum(x.weight) filter (where x.weight > 0) n, sum(x.target) filter (where x.work_date <= coalesce(last_d, m0 - 1)) to_date
+         from public.daily_targets x where x.work_date between m0 and m1 and x.employee_id in (select id from emps) group by 1)
+  select e.id, e.emp_code, e.nickname, e.team, t.target_sales, t.source, dim,
+    round(t.target_sales / nullif(dt.n, 0), 2), last_d, coalesce(last_d - m0 + 1, 0)::int, coalesce(s.sales, 0),
+    coalesce(dt.to_date, 0), round(w.left_days)::int,
+    round(coalesce(s.sales, 0) + case when coalesce(s.d, 0) > 0 then s.sales / s.d * w.left_days else 0 end, 2)
+  from emps e left join t on t.eid = e.id left join s on s.eid = e.id left join r on r.eid = e.id left join dt on dt.eid = e.id
+  cross join lateral (select coalesce(r.n, 0)
+      + greatest(0, (m1 - coalesce(last_d, m0 - 1)) - coalesce(r.known, 0))
+        * case when coalesce(last_d - m0 + 1, 0) > 0 then coalesce(s.d, 0)::numeric / (last_d - m0 + 1) else 1 end as left_days) w
+  order by e.team, e.emp_code;
+end; $$;
+
+notify pgrst, 'reload schema';
