@@ -13,7 +13,7 @@ const pc = (v) => (v == null || !Number.isFinite(v) ? "—" : `${(v * 100).toFix
 const monEnd = (m) => addDays(monthStart(addDays(m, 32)), -1);
 
 // from = วันที่ 1 ของเดือน · fallback: เดือนนี้ยังไม่มีข้อมูล ให้แสดงเดือนล่าสุดที่มีข้อมูลแทน (หน้าพนักงาน)
-export default function OrderStatusHome({ supabase, from, team = "", fallback = false, onMore, moreLabel = "ดูละเอียดในวิเคราะห์เชิงลึก →" }) {
+export default function OrderStatusHome({ supabase, from, team = "", fallback = false, onMore, moreLabel = "ดูละเอียดในวิเคราะห์เชิงลึก →", chartH = 170 }) {
   const [rng, setRng] = useState(from);
   const [rd, setRd] = useState(null);
   const [by, setBy] = useState("o");
@@ -50,7 +50,7 @@ export default function OrderStatusHome({ supabase, from, team = "", fallback = 
       <div className="os-chart">
         <div className="os-chart-head"><span className="muted small">รายวัน (แท่งจาง = ภายใน 14 วันล่าสุด ตัวเลขยังเปลี่ยนได้)</span>
           <span className="seg" style={{ margin: 0 }}>{[["o", "ออเดอร์"], ["a", "บาท"]].map(([k, l]) => <button key={k} type="button" className={"seg-btn" + (by === k ? " on" : "")} onClick={() => setBy(k)}>{l}</button>)}</span></div>
-        <ResponsiveContainer width="100%" height={170}><BarChart data={bars} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}><CartesianGrid stroke="#EEF0F3" vertical={false} />
+        <ResponsiveContainer width="100%" height={chartH}><BarChart data={bars} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}><CartesianGrid stroke="#EEF0F3" vertical={false} />
           <XAxis dataKey="label" tick={{ fontSize: 11 }} minTickGap={10} /><YAxis tick={{ fontSize: 11 }} width={by === "a" ? 52 : 36} tickFormatter={(v) => (by === "a" ? (v >= 1000 ? `${Math.round(v / 1000)}k` : v) : thb(v))} />
           <Tooltip formatter={(v) => (by === "a" ? money(v) : `${thb(v)} ออเดอร์`)} labelFormatter={tipDate} />
           {ST.map(([k, l, c]) => <Bar key={k} dataKey={k} name={l} stackId="s" fill={c}>{bars.map((x) => <Cell key={x.d} fillOpacity={x.fresh ? 0.45 : 1} />)}</Bar>)}

@@ -38,16 +38,18 @@ export function ArenaToday({ supabase, compact = false, go }) {
   const clock = `${Math.floor(left / 3600e3)} ชม. ${String(Math.floor((left % 3600e3) / 60e3)).padStart(2, "0")} นาที`;
   const yWin = yd.find((r) => r.pct != null || +r.orders > 0) ? yd[0] : null, yBy = Object.fromEntries(yd.map((r, i) => [r.team, { ...r, place: i + 1 }]));
   const myY = mine ? yBy[mine.team] : null;
+  const yday = quiet && yWin && (<div className={"ar-yday" + (compact ? " mini" : "")}>
+        <Crown size={15} color="#D4A017" /> เมื่อวาน <b style={{ color: tc(yWin.team) }}>ทีม {yWin.team}</b> ชนะ {yWin.pct != null ? p1(yWin.pct) : `${yWin.orders} ออเดอร์`}
+        {myY && myY.team !== yWin.team && <span> · ทีมคุณอันดับ {myY.place} วันนี้ถึงเวลาเอาคืน!</span>}
+        {myY && myY.team === yWin.team && <span> · ทีมคุณแชมป์เมื่อวาน ป้องกันแชมป์ไว้!</span>}
+    </div>);
   return (
     <div className={"card ar-today" + (compact ? " compact" : "")} onClick={go} role={go ? "button" : undefined} tabIndex={go ? 0 : undefined} onKeyDown={(e) => go && e.key === "Enter" && go()}>
       <div className="ar-today-h"><b><Swords size={16} /> ศึกวันนี้ (สด)</b>
         <span className="ar-clock">ปิดศึกใน <b>{clock}</b></span>
+        {compact && yday}
         <span className="muted small">{quiet ? "ยังไม่มีออเดอร์วันนี้ ออเดอร์แรกของทีมคุณพาขึ้นนำได้ทันที" : mine ? (mine === lead ? "ทีมคุณนำอยู่! รักษาไว้" : gap != null ? `ทีมคุณตามทีม ${lead.team} อยู่ ${gap.toFixed(1)}%` : "ยังไม่มีเป้าวันนี้") : "% เป้าจากยอดในลีด"}</span></div>
-      {quiet && yWin && <div className="ar-yday">
-        <Crown size={15} color="#D4A017" /> เมื่อวาน <b style={{ color: tc(yWin.team) }}>ทีม {yWin.team}</b> ชนะ {yWin.pct != null ? p1(yWin.pct) : `${yWin.orders} ออเดอร์`}
-        {myY && myY.team !== yWin.team && <span> · ทีมคุณอันดับ {myY.place} วันนี้ถึงเวลาเอาคืน!</span>}
-        {myY && myY.team === yWin.team && <span> · ทีมคุณแชมป์เมื่อวาน ป้องกันแชมป์ไว้!</span>}
-      </div>}
+      {!compact && yday}
       <div className="ar-today-row">{rows.map((r, i) => {
         const y = yBy[r.team], leading = i === 0 && !quiet;
         return (

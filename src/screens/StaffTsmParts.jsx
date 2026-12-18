@@ -37,7 +37,7 @@ export function TsmHome({ supabase, info, go, openDay, unread }) {
   const byDay = Object.fromEntries(d.week.map((r) => [r.work_date, r]));
   const week = Array.from({ length: 7 }, (_, i) => addDays(t, i));
   return (
-    <div className="sx-stack">
+    <div className="sx-stack home-v2">
       <div className="sx-hero hero-wow">
         <div className="hero-hi">
           <div className="sx-hero-k">สวัสดี {info?.nickname || ""} · วันนี้ {fmtDateDow(t)}</div>
@@ -50,13 +50,13 @@ export function TsmHome({ supabase, info, go, openDay, unread }) {
         </div>
         <HeroStats d={d} t={t} mine={mine} go={go} />
       </div>
-      <LiveToday live={d.live} />
-      <ArenaToday supabase={supabase} compact go={() => go("arena")} />
       <div className="home-chase">
         {d.game && <NextLevel g={d.game} missions={d.missions} go={go} />}
         <MissionCard missions={d.missions} go={go} />
       </div>
-      <OrderStatusHome supabase={supabase} from={m} fallback onMore={() => go("orders")} moreLabel="ดูออเดอร์ที่ยังไม่สำเร็จ →" />
+      <LiveToday live={d.live} />
+      <ArenaToday supabase={supabase} compact go={() => go("arena")} />
+      <OrderStatusHome supabase={supabase} from={m} fallback chartH={120} onMore={() => go("orders")} moreLabel="ดูออเดอร์ที่ยังไม่สำเร็จ →" />
       <div className="asof">ผลงานเดือนนี้ · {last ? `ข้อมูลถึงวันที่ ${fmtShort(last)} (จากการนำเข้า ไม่ใช่ตัวเลขสด)` : "ยังไม่มีข้อมูลนำเข้าเดือนนี้"}</div>
       <div className="sx-tiles">
         <div className="sx-tile"><span>ยอดขายเดือนนี้</span><b>{money(me?.sales)}</b><small>{me ? `${mine.reduce((x, r) => x + (+r.orders || 0), 0)} ออเดอร์` : "ยังไม่มีข้อมูล"}</small></div>
@@ -64,7 +64,7 @@ export function TsmHome({ supabase, info, go, openDay, unread }) {
         <div className="sx-tile"><span>Conversion</span><b>{me ? `${(me.conversion * 100).toFixed(1)}%` : "–"}</b><small>ออเดอร์ ÷ สายที่ลูกค้ารับ</small></div>
         <div className="sx-tile"><span>กลุ่ม</span><b style={{ fontSize: 17 }}>{me?.group || "–"}</b><small>{me ? `ควรพัฒนา: ${me.gap}` : ""}</small></div>
       </div>
-      <div className="card"><div className="card-head-row"><h4 style={{ margin: 0 }}>7 วันข้างหน้า</h4><button className="btn-link" onClick={() => go("roster")}><CalendarDays size={13} /> ดูทั้งเดือน</button></div>
+      <div className="card home-week"><div className="card-head-row"><h4 style={{ margin: 0 }}>7 วันข้างหน้า</h4><button className="btn-link" onClick={() => go("roster")}><CalendarDays size={13} /> ดูทั้งเดือน</button></div>
         <div className="sx-week">{week.map((x) => <button key={x} type="button" className={"sx-week-d" + (x === t ? " today" : "") + (byDay[x]?.leave_code ? " off" : "")} onClick={() => openDay(x)}>
           <span>{fmtShort(x)}</span><b>{byDay[x]?.leave_code || (byDay[x]?.shift_code ? "ทำงาน" : "–")}</b></button>)}</div>
       </div>
