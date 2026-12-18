@@ -174,6 +174,7 @@ export function LeadAdvice({ supabase, roundId }) {
   const withStock = (rows) => (rows || []).map((p) => ({ ...p, ...(st[p.sku] ? { status: st[p.sku].status, available: st[p.sku].available, days_left: st[p.sku].days_left } : {}) }));
   const bought = withStock(d.bought).slice(0, 3).map((p) => ({ ...p, why: `ลูกค้าแบบเดียวกันซื้อ ${p.orders} ออเดอร์` }));
   const mine = withStock(d.mine).slice(0, 3).map((p) => ({ ...p, why: `คุณขายได้ ${p.orders} ออเดอร์ใน 60 วัน` }));
+  const cust = withStock((d.cust || []).filter((p) => p.sku)).map((p) => ({ ...p, why: `ซื้อ ${p.times} ครั้ง${p.last ? ` · ล่าสุด ${new Date(p.last).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "2-digit" })}` : ""}` }));
   const sim = (d.products?.similar || []).slice(0, 4), rel = (d.products?.related || []).slice(0, 4);
   return (
     <div className="lp-adv">
@@ -187,10 +188,11 @@ export function LeadAdvice({ supabase, roundId }) {
           {hrs.length > 0 && <li><Clock size={13} /> <b>ช่วงที่คุยได้ง่าย:</b> {hrs.map((h) => `${h.h}:00–${+h.h + 1}:00 (คุยได้ ${h.contact_rate}%)`).join(" · ")}</li>}
           {d.abprod && <li><b>ทีม AB เคยขายได้:</b> {d.abprod}</li>}
         </ul>
+        <RelatedList title={`สินค้าที่ลูกค้าคนนี้เคยซื้อ${+d.cust_leads > 1 ? ` (${d.cust_leads} ออเดอร์ เบอร์เดียวกัน)` : ""}`} rows={cust} />
         <RelatedList title="สินค้าที่ลูกค้าแบบเดียวกันซื้อ" rows={bought} />
-        <RelatedList title="สินค้าใกล้เคียง (เสนอแทนได้ ถ้าตัวเดิมหมดหรือลูกค้าอยากเปลี่ยน)" rows={sim} />
-        <RelatedList title="สินค้าที่ขายคู่กัน" rows={rel} />
-        <RelatedList title="สินค้าที่คุณขายเก่ง" rows={mine} />
+        <RelatedList title="สินค้าใกล้เคียง (ชนิด/หมวดเดียวกัน เสนอแทนได้)" rows={sim} />
+        <RelatedList title="สินค้าที่ขายคู่กัน (ที่ลูกค้ายังไม่มี)" rows={rel} />
+        <RelatedList title="สินค้าชนิด/หมวดเดียวกันที่คุณขายเก่ง" rows={mine} />
         {d.promos?.length > 0 && <div className="small"><b>โปรที่เข้าเงื่อนไข:</b> {d.promos.map((p) => p.name).join(" · ")} (ดูรายละเอียดด้านล่าง)</div>}
       </div>}
     </div>

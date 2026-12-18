@@ -52,3 +52,28 @@ do $$ declare j jsonb; begin
   raise notice 'OK lead products: mine/team/offer (no baht of others), sup person/team + people top 3, per-lead advice, similar/related products + admin pins';
 end $$;
 reset role;
+
+-- v1.31.5: ใกล้เคียงต้องตรงชนิด/หมวด · ไม่เสนอสินค้าต่างชนิดที่ขายดี · ใช้ประวัติลูกค้า
+reset role;
+do $$
+declare j jsonb;
+begin
+  delete from public.product_links;
+  insert into public.product_stock (sku, name, category, available, sales_30, in_latest) values
+    ('MR-HB-04-0010', 'ยาหม่อง ตราเสือ', 'ยาหม่อง', 50, 10, true),
+    ('MR-HB-04-0020', 'ยาหม่อง ขาว', 'ยาหม่อง', 20, 5, true),
+    ('OT-77', 'ยาหม่อง สูตรเย็น', 'สมุนไพร', 30, 1, true),
+    ('ZZ-SC-01', 'กรรไกร ตัดกิ่ง', 'อุปกรณ์', 999, 999, true)
+  on conflict (sku) do update set name = excluded.name, category = excluded.category, available = excluded.available, sales_30 = excluded.sales_30, in_latest = true;
+  j := public._prod_related('MR-HB-04-0010');
+  if j -> 'similar' -> 0 ->> 'sku' <> 'MR-HB-04-0020' then raise exception 'FAIL same type first %', j -> 'similar'; end if;
+  if not exists (select 1 from jsonb_array_elements(j -> 'similar') x where x ->> 'sku' = 'OT-77') then raise exception 'FAIL same word %', j -> 'similar'; end if;
+  if exists (select 1 from jsonb_array_elements(j -> 'similar') x where x ->> 'sku' = 'ZZ-SC-01') then raise exception 'FAIL unrelated best seller suggested'; end if;
+  j := public._prod_related('MR-HB-04-0010', null, array['MR-HB-04-0020']);
+  if not (j -> 'similar' -> 0 ->> 'bought_before')::boolean then raise exception 'FAIL history flag %', j -> 'similar'; end if;
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000003');
+  j := public.lead_advice('20000000-0000-0000-0000-0000000000f2');
+  if jsonb_array_length(j -> 'cust') < 1 then raise exception 'FAIL cust history %', j -> 'cust'; end if;
+  if exists (select 1 from jsonb_array_elements(j -> 'products' -> 'similar') x where x ->> 'sku' = 'ZZ-SC-01') then raise exception 'FAIL advice unrelated'; end if;
+  raise notice 'OK related v1.31.5: type/category scoring, no unrelated best sellers, customer history';
+end $$;
