@@ -384,7 +384,7 @@ export function returnsDailyStats(rd, from, to) {
 
 // ตารางสี พนักงาน × วันที่สั่งซื้อ (ผู้ดูแลเท่านั้น) · ช่อง = % ตีกลับตามออเดอร์ หรือตามยอดเงิน (สลับได้) · ชี้ช่องเห็นทั้งสองแบบ
 const heatBg = (r) => (r == null ? "transparent" : `rgba(193, 68, 59, ${Math.min(0.08 + (r / 30) * 0.85, 0.93).toFixed(2)})`);
-function ReturnsHeatmap({ rd, from, to, onPick }) {
+function ReturnsHeatmap({ rd, from, to, onPick, solo = false }) {
   const [sort, setSort] = useState({ k: "rate", dir: -1 });
   const [by, setBy] = useState("o"); // o = % ตามออเดอร์ · a = % ตามยอดเงิน
   const rt = (c) => (!c ? null : by === "a" ? (+c.sa ? (c.ra / c.sa) * 100 : null) : (+c.so ? (c.ro / c.so) * 100 : null));
@@ -414,7 +414,7 @@ function ReturnsHeatmap({ rd, from, to, onPick }) {
     return <td key={d} className="num" title={c ? tip(who, d, c) : undefined} style={{ background: heatBg(r), color: r != null && r > 20 ? "#fff" : undefined, fontWeight: bold ? 600 : undefined, padding: "3px 6px" }}>{r == null ? "" : `${Math.round(r)}%`}</td>; };
   return (
     <div className="card" style={{ marginTop: 12 }}>
-      <h4 style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>ตารางสี % ตีกลับ พนักงาน × วันที่สั่งซื้อ
+      <h4 style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>{solo ? "ตารางสี % ตีกลับของคุณ ตามวันที่สั่งซื้อ" : "ตารางสี % ตีกลับ พนักงาน × วันที่สั่งซื้อ"}
         <span className="seg" style={{ margin: 0 }}>{[["o", "% ออเดอร์"], ["a", "% ยอดเงิน"]].map(([k, l]) => <button key={k} type="button" className={"seg-btn" + (by === k ? " on" : "")} onClick={() => setBy(k)}>{l}</button>)}</span> <span className="muted small">ยิ่งแดงยิ่งตีกลับมาก · ชี้ช่องเพื่อดูจำนวนออเดอร์และยอดเงิน · กดหัวคอลัมน์เพื่อเรียง{onPick ? " · กดชื่อเพื่อดูการวิเคราะห์ของคนนั้น" : ""} · วันที่มี * ยังไม่นิ่ง</span></h4>
       <div className="preview-scroll">
         <table className="tbl sort-tbl" style={{ fontSize: 12, minWidth: 260 + H.days.length * 52 }}>
@@ -426,9 +426,9 @@ function ReturnsHeatmap({ rd, from, to, onPick }) {
               {cell({ so: r.so, ro: r.ro, sa: r.sa, ra: r.ra }, r.name, "ทั้งช่วง", true)}
               <td className="num">{thb(r.so)}</td><td className="num">{thb(r.ro)}</td><td className="num">{money(r.ra)}</td>
             </tr>)}
-            <tr style={{ fontWeight: 600 }}><td style={{ position: "sticky", left: 0, background: "var(--surface, #fff)" }}>ทีมรวม</td>
+            {!solo && <tr style={{ fontWeight: 600 }}><td style={{ position: "sticky", left: 0, background: "var(--surface, #fff)" }}>ทีมรวม</td>
               {H.days.map((d) => cell(H.col.get(d), "ทีมรวม", dl(d), true))}{cell(H.tot, "ทีมรวม", "ทั้งช่วง", true)}
-              <td className="num">{thb(H.tot.so)}</td><td className="num">{thb(H.tot.ro)}</td><td className="num">{money(H.tot.ra)}</td></tr>
+              <td className="num">{thb(H.tot.so)}</td><td className="num">{thb(H.tot.ro)}</td><td className="num">{money(H.tot.ra)}</td></tr>}
           </tbody>
         </table>
       </div>
@@ -438,6 +438,13 @@ function ReturnsHeatmap({ rd, from, to, onPick }) {
 
 function ReturnsDaily({ rd, from, to, staff }) {
   const R = useMemo(() => returnsDailyStats(rd, from, to), [rd, from, to]);
+  const [showTbl, setShowTbl] = useState(!staff); // หน้าพนักงาน: แสดงตารางสีของตัวเอง ตารางตัวเลขซ่อนไว้ใต้ปุ่ม
+  // พนักงาน: ตารางสีแถวเดียว (ของตัวเอง) จากข้อมูลรายวันที่ได้อยู่แล้ว
+  const mine = useMemo(() => (staff && rd ? { last_date: rd.last_date, people: [{ employee_id: "me", nickname: "คุณ" }],
+    matrix: (rd.days || []).filter((x) => +x.sold || +x.ret).map((x) => ({ e: "me", d: x.d, so: +x.sold || 0, sa: +x.sold_amt || 0, ro: +x.ret || 0, ra: +x.ret_amt || 0 })) } : null), [rd, staff]);
+  const [by, setBy] = useState("o");
+  const bars = useMemo(() => (staff && R ? R.rows.map((x) => ({ d: x.d, label: x.label, fresh: x.fresh,
+    ok: by === "o" ? x.sold - x.ret : (x.sa || 0) - (x.ra || 0), rt: by === "o" ? x.ret : x.ra || 0, cum: by === "o" ? x.mtd : x.mtdAmt })) : []), [R, by, staff]);
   if (!rd) return null;
   if (!R) return <div className="card" style={{ marginTop: 12 }}><h4>ตีกลับรายวันจาก BC</h4><p className="muted">ยังไม่มีข้อมูลตีกลับรายวันในช่วงนี้ ผู้ดูแลนำเข้าไฟล์ Sales Lines จาก BC ได้ที่หน้านำเข้าข้อมูล</p></div>;
   const tc = rd.team_cmp;
@@ -465,7 +472,17 @@ function ReturnsDaily({ rd, from, to, staff }) {
       ]} />
       {ins.length > 0 && <div className="card" style={{ marginBottom: 12 }}><h4 style={{ color: C.blue }}><Lightbulb size={16} /> สิ่งที่เห็นจากตีกลับรายวัน</h4><ul className="sa-list">{ins.map((t, i) => <li key={i}>{t}</li>)}</ul></div>}
       <div className="grid-2">
-        <Card wide title="อัตราตีกลับรายวัน และสะสม" note="แท่ง = ออเดอร์ที่ขาย / ตีกลับ · เส้นแดง = % ตีกลับของวันนั้น (ออเดอร์) · เส้นม่วง = % ตีกลับของวันนั้น (บาท) · เส้นเขียว = % สะสมในเดือน · เส้นประ = % สะสม 30 วันย้อนหลัง">
+        {staff ? <Card wide title={<span style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>ขายสำเร็จ / ตีกลับ รายวัน
+          <span className="seg" style={{ margin: 0 }}><button type="button" className={`seg-btn${by === "o" ? " on" : ""}`} onClick={() => setBy("o")}>ออเดอร์</button><button type="button" className={`seg-btn${by === "a" ? " on" : ""}`} onClick={() => setBy("a")}>บาท</button></span></span>}
+          note="แท่งเขียว = ขายสำเร็จ · แท่งส้ม = ตีกลับ · เส้นแดง = % ตีกลับสะสมตั้งแต่ต้นเดือน · แท่งจาง = วันที่ยังไม่นิ่ง (ภายใน 14 วันจากข้อมูลล่าสุด) อาจถูกตีกลับเพิ่ม">
+          <ResponsiveContainer width="100%" height={300}><ComposedChart data={bars} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>{GRID}
+            <XAxis dataKey="label" tick={{ fontSize: 11 }} minTickGap={12} /><YAxis yAxisId="o" tick={{ fontSize: 11 }} width={by === "a" ? 64 : 40} tickFormatter={(v) => thb(v)} /><YAxis yAxisId="r" orientation="right" tickFormatter={(v) => `${v}%`} tick={{ fontSize: 11 }} width={40} />
+            <Tooltip formatter={(v, n) => (n.includes("%") ? `${v}%` : by === "a" ? money(v) : `${thb(v)} ออเดอร์`)} labelFormatter={(l, p) => `${l}${p?.[0]?.payload?.fresh ? " (ยังไม่นิ่ง)" : ""}`} /><Legend wrapperStyle={{ fontSize: 12 }} />
+            <Bar yAxisId="o" dataKey="ok" name="ขายสำเร็จ" stackId="s" fill={C.green}>{bars.map((x) => <Cell key={x.d} fillOpacity={x.fresh ? 0.35 : 1} />)}</Bar>
+            <Bar yAxisId="o" dataKey="rt" name="ตีกลับ" stackId="s" fill={C.amber}>{bars.map((x) => <Cell key={x.d} fillOpacity={x.fresh ? 0.35 : 1} />)}</Bar>
+            <Line yAxisId="r" dataKey="cum" name="% ตีกลับสะสมเดือน" stroke={C.red} strokeWidth={2} dot={false} connectNulls />
+          </ComposedChart></ResponsiveContainer>
+        </Card> : <Card wide title="อัตราตีกลับรายวัน และสะสม" note="แท่ง = ออเดอร์ที่ขาย / ตีกลับ · เส้นแดง = % ตีกลับของวันนั้น (ออเดอร์) · เส้นม่วง = % ตีกลับของวันนั้น (บาท) · เส้นเขียว = % สะสมในเดือน · เส้นประ = % สะสม 30 วันย้อนหลัง">
           <ResponsiveContainer width="100%" height={300}><ComposedChart data={R.rows} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>{GRID}
             <XAxis dataKey="label" tick={{ fontSize: 11 }} minTickGap={12} /><YAxis yAxisId="o" tick={{ fontSize: 11 }} width={40} /><YAxis yAxisId="r" orientation="right" tickFormatter={(v) => `${v}%`} tick={{ fontSize: 11 }} width={40} />
             <Tooltip formatter={(v, n) => (n.includes("%") ? `${v}%` : thb(v))} /><Legend wrapperStyle={{ fontSize: 12 }} />
@@ -475,7 +492,7 @@ function ReturnsDaily({ rd, from, to, staff }) {
             <Line yAxisId="r" dataKey="mtd" name="% สะสมเดือน" stroke={C.green} strokeWidth={2} dot={false} />
             <Line yAxisId="r" dataKey="r30" name="% สะสม 30 วัน" stroke={C.gray} strokeDasharray="5 4" dot={false} />
           </ComposedChart></ResponsiveContainer>
-        </Card>
+        </Card>}
         <Card title="ตีกลับตามวันที่สั่งซื้อในสัปดาห์" note="% ตีกลับของออเดอร์ที่สั่งในแต่ละวัน · ตัวเลขในวงเล็บ = จำนวนวัน">
           <ResponsiveContainer width="100%" height={240}><BarChart data={R.dow.map((x) => ({ ...x, l2: `${x.l} (${x.n})` }))}>{GRID}
             <XAxis dataKey="l2" tick={{ fontSize: 11 }} /><YAxis tickFormatter={(v) => `${v}%`} tick={{ fontSize: 11 }} width={40} /><Tooltip formatter={(v) => `${v}%`} />
@@ -490,7 +507,9 @@ function ReturnsDaily({ rd, from, to, staff }) {
           </BarChart></ResponsiveContainer>
         </Card>
       </div>
-      <div className="card" style={{ marginTop: 12 }}><h4>ตีกลับรายวัน แยกตามวันที่สั่งซื้อ <span className="muted small">กดหัวคอลัมน์เพื่อเรียง · วันที่มีเครื่องหมาย * ยังไม่นิ่ง (ภายใน 14 วันจากข้อมูลล่าสุด)</span></h4>
+      {staff && <ReturnsHeatmap rd={mine} from={from} to={to} solo />}
+      {staff && <p style={{ margin: "8px 0 0" }}><button type="button" className="seg-btn" onClick={() => setShowTbl((v) => !v)}>{showTbl ? "ซ่อนตาราง" : "ดูตาราง"}</button></p>}
+      {showTbl && <div className="card" style={{ marginTop: 12 }}><h4>ตีกลับรายวัน แยกตามวันที่สั่งซื้อ <span className="muted small">กดหัวคอลัมน์เพื่อเรียง · วันที่มีเครื่องหมาย * ยังไม่นิ่ง (ภายใน 14 วันจากข้อมูลล่าสุด)</span></h4>
         <SortTable rows={[...R.rows].reverse()} rowKey={(x) => x.d} rowStyle={(x) => (x.fresh ? { color: "var(--muted, #8A94A3)" } : undefined)} initialSort={{ key: "d", dir: -1 }} minWidth={1100} columns={[
           { key: "d", label: "วันที่สั่งซื้อ", render: (x) => `${x.label}${x.fresh ? " *" : ""}` },
           { key: "sold", label: "ขาย (ออเดอร์)", num: true, render: (x) => thb(x.sold) },
@@ -506,7 +525,7 @@ function ReturnsDaily({ rd, from, to, staff }) {
           { key: "pe", label: "รอสรุป", num: true, render: (x) => (x.pe ? `${thb(x.pe)} · ${money(x.pa)}` : "—"), value: (x) => x.pe },
           { key: "cn", label: "ยกเลิก", num: true, render: (x) => (x.cn ? `${thb(x.cn)} · ${money(x.ca)}` : "—"), value: (x) => x.cn },
         ]} />
-      </div>
+      </div>}
     </div>
   );
 }
