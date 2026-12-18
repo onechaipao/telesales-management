@@ -6,6 +6,7 @@ import { FileButton, Seg } from "../ui";
 import { thb, money, fmtDate, todayIso } from "../lib/helpers";
 import { fetchAll } from "../lib/db";
 import { chunk } from "../lib/parsers";
+import { useSetting, saveSetting } from "../lib/settings";
 import { parseRunrat, validateRunrat, parseSheetLink, csvUrl, cellUrl, issueSheetRows } from "../lib/runrat";
 
 const CHUNK = 500;
@@ -42,6 +43,7 @@ export function RunratImport({ app, onImported }) {
   const [done, setDone] = useState("");
   const [dropMissing, setDropMissing] = useState(false);
   const [histKey, setHistKey] = useState(0);
+  const [rc, setRc] = useSetting(app.supabase, "roster_check");   // เทียบกับตารางวันทำงานที่จัดไว้ (ผู้ดูแลเปิด/ปิดได้)
 
   useEffect(() => {
     app.supabase.from("tsm_sources").select("*").then(({ data }) => {
@@ -66,14 +68,31 @@ export function RunratImport({ app, onImported }) {
     const rows = parsed.rows.filter((r) => !r.work_date || (r.work_date >= from && r.work_date <= to));
     const dates = rows.map((r) => r.work_date).filter(Boolean).sort();
     const lo = dates[0], hi = dates.at(-1);
-    const [{ data: old }, { data: flags }] = await Promise.all([
+    const [{ data: old }, { data: flags }, { data: plan }] = await Promise.all([
       fetchAll(() => app.supabase.from("tls_daily").select("work_date,emp_code,raw_name,sales,orders,answered,talk_hours,status_code").gte("work_date", from).lte("work_date", to).order("id")),
       lo ? fetchAll(() => app.supabase.from("tls_flags").select("*").gte("work_date", lo).lte("work_date", hi).order("id")) : Promise.resolve({ data: [] }),
+      lo ? fetchAll(() => app.supabase.from("roster").select("id,work_date,employee_id,shift_code,leave_code,half_leave_code").gte("work_date", lo).lte("work_date", hi).order("id")) : Promise.resolve({ data: [] }),
     ]);
     const oldBy = new Map((old || []).map((x) => [keyOf(x.work_date, x.emp_code), x]));
     const okFlag = new Map((flags || []).filter((f) => f.status === "ok").map((f) => [keyOf(f.work_date, f.emp_code) + "|" + f.kind, f.row_sig]));
     const empBy = new Map(app.m.employees.map((e) => [e.emp_code, e]));
     const leaveCodes = new Set(app.m.leaves.map((l) => l.code));
+    // เทียบกับตารางวันทำงานที่จัดไว้ล่วงหน้า (วันที่ผ่านมาแล้ว) · ไม่ตรง = รายการรอตรวจ (ระบบยังปรับตารางตามข้อมูลจริงเหมือนเดิม)
+    const chk = { off_worked: true, work_absent: true, leave_worked: true, leave_diff: true, ...(rc || {}) };
+    const planBy = new Map((plan || []).map((x) => [x.work_date + "|" + x.employee_id, x]));
+    const lvBy = new Map(app.m.leaves.map((l) => [l.code, l]));
+    const lvName = (c) => lvBy.get(c)?.name || c;
+    for (const r of rows) {
+      const emp = empBy.get(r.emp_code), p = emp && r.work_date && r.work_date < today ? planBy.get(r.work_date + "|" + emp.id) : null;
+      if (!p) continue;
+      const worked = r.sales != null || !!r.answered, rlv = r.status_code && leaveCodes.has(r.status_code) ? r.status_code : null;
+      const off = p.leave_code && lvBy.get(p.leave_code)?.is_day_off, plannedLeave = p.leave_code && !off;
+      const add = (kind, msg) => r.issues.push({ level: "warn", kind, msg });
+      if (chk.off_worked && off && worked && !rlv) add("roster_off_worked", `ตารางเป็น${lvName(p.leave_code)} แต่มีการทำงาน — ระบบเปลี่ยนเป็นทำงานในวันหยุด (WO) ให้แล้ว ตรวจว่าถูกต้อง`);
+      if (chk.work_absent && p.shift_code && !worked && !rlv) add("roster_absent", `ตารางเป็นวันทำงาน (${p.shift_code}) แต่ Runrat ไม่มีการทำงานและไม่มีรหัสลา`);
+      if (chk.leave_worked && plannedLeave && worked && !rlv) add("roster_leave_worked", `ตารางเป็น${lvName(p.leave_code)} แต่มีการทำงาน`);
+      if (chk.leave_diff && rlv && rlv !== p.leave_code) add("roster_leave_diff", `ตารางเป็น${p.leave_code ? lvName(p.leave_code) : `วันทำงาน (${p.shift_code})`} แต่ Runrat เป็น${lvName(rlv)}`);
+    }
     const errors = [], warns = [], infos = [], changes = [], newEmp = new Map(), unknownCodes = new Map(), dupMap = new Map();
     let accepted = 0;
     // แถวซ้ำ: นับเฉพาะแถวที่ไม่ผิดพลาด · กลุ่มที่เหลือแถวเดียว (อีกแถวผิดพลาด) ไม่ถือว่าซ้ำ นำเข้าตามปกติ
@@ -196,7 +215,7 @@ export function RunratImport({ app, onImported }) {
         const hasWO = app.m.shifts.some((x) => x.code === "WO");
         const ros = keep.filter((r) => r.work_date < today && idOf.get(r.emp_code)).map((r) => {
           const base = { work_date: r.work_date, employee_id: idOf.get(r.emp_code), note: "ตามข้อมูล Runrat" };
-          if (r.status_code) return leaveCodes.has(r.status_code) ? { ...base, shift_code: null, leave_code: r.status_code, work_mode: null } : null;
+          if (r.status_code) return leaveCodes.has(r.status_code) ? { ...base, shift_code: null, leave_code: r.status_code, work_mode: null, half_leave_code: null } : null;
           const worked = r.sales != null || r.answered;
           if (worked && hasWO && offCodes.has(planned.get(`${r.work_date}|${base.employee_id}`))) return { ...base, shift_code: "WO", leave_code: null, work_mode: "OFFICE", note: "ทำงานในวันหยุด (ตามข้อมูล Runrat)" };
           return worked ? { ...base, shift_code: "D", leave_code: null, work_mode: "OFFICE" } : null;
@@ -247,6 +266,13 @@ export function RunratImport({ app, onImported }) {
         {range === "custom" && <span className="inline-row"><input type="date" value={custom.from} onChange={(e) => setCustom({ ...custom, from: e.target.value })} /> ถึง <input type="date" value={custom.to} onChange={(e) => setCustom({ ...custom, to: e.target.value })} /></span>}
         <label className="inline-check"><input type="checkbox" checked={syncRoster} onChange={(e) => setSyncRoster(e.target.checked)} /> อัปเดตตารางวันหยุดของวันที่ผ่านมาแล้วให้ตรงกับชีต</label>
       </div>
+      {rc && <div className="inline-row small" style={{ flexWrap: "wrap", gap: 12, marginTop: 8 }}>
+        <span className="muted">เทียบกับตารางวันทำงาน แล้วขึ้นรายการรอตรวจเมื่อ:</span>
+        {[["off_worked", "วันหยุดแต่มาทำงาน"], ["work_absent", "วันทำงานแต่ไม่มีการทำงาน"], ["leave_worked", "วันลาแต่มาทำงาน"], ["leave_diff", "รหัสลาไม่ตรงตาราง"]].map(([k, l]) => (
+          <label key={k} className="inline-check"><input type="checkbox" disabled={!app.perms.manageUsers} checked={rc[k] !== false}
+            onChange={(e) => { const v = { ...rc, [k]: e.target.checked }; setRc(v); saveSetting(app.supabase, "roster_check", v, app.flash, app.fail); }} /> {l}</label>))}
+        {!app.perms.manageUsers && <span className="muted">(ผู้ดูแลระบบเปลี่ยนได้)</span>}
+      </div>}
       {can && <div className="inline-row" style={{ marginTop: 12, gap: 8 }}>
         <button className="btn-primary" disabled={!!busy || !src} onClick={pull}><RefreshCw size={15} /> ดึงข้อมูล</button>
         <FileButton label="หรือแนบไฟล์ CSV / Excel" icon={Upload} accept=".csv,.xlsx,.xls" disabled={!!busy} onFile={pickFile} />

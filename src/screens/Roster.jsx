@@ -10,12 +10,12 @@ import { makeForecaster, DOW_DAYS } from "../lib/forecast";
 import { DayPanel, PersonPanel } from "../components/RosterPanels";
 
 const keyOf = (date, empId) => `${date}|${empId}`;
-// cell value: "S:CODE|OFFICE" / "S:CODE|WFH" (shift + work location), "S:CODE" (shift default location), "L:CODE" (leave), "" (empty)
+// cell value: "S:CODE|OFFICE" / "S:CODE|WFH" (shift + work location), "S:CODE" (shift default location), "S:CODE|MODE|LEAVE" (shift + half-day leave), "L:CODE" (leave), "" (empty)
 const parseVal = (v) => {
   if (!v) return null;
-  if (v.startsWith("L:")) return { shift_code: null, leave_code: v.slice(2), work_mode: null };
-  const [code, mode] = v.slice(2).split("|");
-  return { shift_code: code, leave_code: null, work_mode: mode || null };
+  if (v.startsWith("L:")) return { shift_code: null, leave_code: v.slice(2), work_mode: null, half_leave_code: null };
+  const [code, mode, half] = v.slice(2).split("|");
+  return { shift_code: code, leave_code: null, work_mode: mode || null, half_leave_code: half || null };
 };
 
 function BulkFillModal({ employees, shifts, leaves, year, month, onApply, onClose }) {
@@ -225,7 +225,8 @@ export default function Roster({ app }) {
   };
 
   const modeOfRow = (r) => (r?.shift_code ? r.work_mode || shiftBy[r.shift_code]?.default_work_mode || "OFFICE" : null);
-  const valueOf = (r) => (r ? (r.shift_code ? "S:" + r.shift_code + "|" + modeOfRow(r) : "L:" + r.leave_code) : "");
+  const valueOf = (r) => (r ? (r.shift_code ? "S:" + r.shift_code + "|" + modeOfRow(r) + (r.half_leave_code ? "|" + r.half_leave_code : "") : "L:" + r.leave_code) : "");
+  const halfLeaves = leaves.filter((l) => l.allow_half && l.active && !l.is_day_off);
   const colorOf = (r) => (r ? (r.shift_code ? shiftBy[r.shift_code]?.color : leaveBy[r.leave_code]?.color) : null);
   const shiftMonth = (n) => { const d = new Date(Date.UTC(year, month - 1 + n, 1)); setYm(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`); };
   const today = todayIso();
@@ -316,8 +317,12 @@ export default function Roster({ app }) {
                               <option value=""></option>
                               {shifts.filter((s) => s.active || v.startsWith("S:" + s.code + "|")).map((s) => <option key={s.code} value={"S:" + s.code + "|" + (s.default_work_mode || "OFFICE")}>{s.code}</option>)}
                               {leaves.filter((l) => l.active || v === "L:" + l.code).map((l) => <option key={l.code} value={"L:" + l.code}>{l.code}</option>)}
+                              {(() => { const sc = r?.shift_code && r.shift_code !== "WO" ? r.shift_code : shifts.find((s) => s.active && s.code !== "WO")?.code; const base = sc ? "S:" + sc + "|" + (r?.shift_code === sc ? modeOfRow(r) : shiftBy[sc]?.default_work_mode || "OFFICE") : null;
+                                const opts = halfLeaves.map((l) => base && <option key={"h" + l.code} value={base + "|" + l.code}>½{l.code}</option>);
+                                if (r?.half_leave_code && !halfLeaves.some((l) => v === base + "|" + l.code)) opts.push(<option key="hcur" value={v}>½{r.half_leave_code}</option>);
+                                return opts; })()}
                             </select>
-                          ) : <span>{r ? r.shift_code || r.leave_code : ""}</span>}
+                          ) : <span>{r ? (r.shift_code ? r.shift_code + (r.half_leave_code ? " ½" + r.half_leave_code : "") : r.leave_code) : ""}</span>}
                         </td>
                       );
                     })}

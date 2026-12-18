@@ -141,7 +141,7 @@ export function MyPerformance({ supabase, viewing = false, go }) {
       if (!viewing && (mi.data || []).some((m) => m.new)) supabase.rpc("my_missions_seen");
       if (a.error) setErr(a.error.message); else setG(a.data);
       setRows((b.data || []).map((r) => ({ ...r, employee_id: r.who }))); setTg(c.data || []);
-      setFuture((d.data || []).filter((r) => r.shift_code && !r.leave_code).length);
+      setFuture((d.data || []).filter((r) => r.shift_code && !r.leave_code).reduce((n, r) => n + (r.half_leave_code ? 0.5 : 1), 0));
       setCb(e.data || []);
       const lb = (f.data || []).filter((r) => r.orders != null).sort((x, y) => y.orders - x.orders), i = lb.findIndex((r) => r.is_me);
       setRankPos(i >= 0 ? i + 1 : null);

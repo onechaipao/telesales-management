@@ -109,8 +109,8 @@ export function HeroStats({ d, t, mine, go }) {
     <div className="hero-stats">
       <div className="hero-stat">
         <Ring pct={p} color={p >= 100 ? "#5EEAD4" : "#FBBF24"} label={tgToday ? `${Math.min(999, Math.round(p))}%` : "–"} />
-        <div><span>เป้าวันนี้</span><b>{tgToday ? (p >= 100 ? "ถึงเป้าแล้ว!" : `อีก ${money(tgToday - amt)}`) : "วันนี้ไม่มีเป้า"}</b>
-          <small>เหลือเวลา {left} · ยอดจากลีดภายในวัน</small></div>
+        <div><span>เป้าวันนี้</span><b>{tgToday ? (p >= 100 ? "ถึงเป้าแล้ว!" : `อีก ${money(tgToday - amt)}`) : amt > 0 ? `โบนัส ${money(amt)}` : "วันนี้ไม่มีเป้า"}</b>
+          <small>{tgToday ? `เหลือเวลา ${left} · ยอดจากลีดภายในวัน` : "วันหยุด/ไม่มีเป้า · ยอดวันนี้นับรวมเดือน ไม่ทำให้ถึงเป้าติดกันขาด"}</small></div>
       </div>
       <button type="button" className="hero-stat" onClick={() => go("perf")}>
         <span className="hero-ico"><Trophy size={22} /></span>

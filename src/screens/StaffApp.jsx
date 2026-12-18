@@ -188,18 +188,23 @@ function MyRequests({ supabase, incoming, reloadIncoming }) {
   const [leaves, setLeaves] = useState([]);
   const [kind, setKind] = useState("leave");
   const t0 = todayIso();
-  const [f, setF] = useState({ from: t0, to: t0, b: addDays(t0, 1), leave: "SICK", with: "", reason: "" });
+  const [f, setF] = useState({ from: t0, to: t0, b: addDays(t0, 1), leave: "", half: false, with: "", reason: "" });
   const [dayA, setDayA] = useState(null); const [dayB, setDayB] = useState(null);
   const [err, setErr] = useState(""); const [ok, setOk] = useState(""); const [busy, setBusy] = useState(false);
   const load = () => supabase.rpc("my_requests").then(({ data }) => setList(data || []));
   useEffect(() => {
     load();
-    setLeaves([["SICK", "ลาป่วย"], ["PERS", "ลากิจ"], ["VAC", "ลาพักร้อน"], ["NOPAY", "ลาไม่รับค่าจ้าง"]]);
+    // ประเภทลาตามข้อมูลหลัก (ที่เปิดให้พนักงานยื่นเอง · ไม่รวมวันหยุด)
+    supabase.rpc("my_leave_types").then(({ data }) => {
+      const ls = (data || []).filter((l) => !l.is_day_off);
+      setLeaves(ls); if (ls.length) setF((x) => (ls.some((l) => l.code === x.leave) ? x : { ...x, leave: ls[0].code }));
+    });
   }, []);
   const people = (d, set) => { set(null); supabase.rpc("my_day_people", { p_date: d }).then(({ data, error }) => set(error ? [] : data || [])); };
   useEffect(() => { if (kind !== "leave") people(f.from, setDayA); }, [kind, f.from]);
   useEffect(() => { if (kind === "dayoff" || kind === "move") people(f.b, setDayB); }, [kind, f.b]);
   useEffect(() => { setF((x) => ({ ...x, with: "" })); }, [kind, f.from, f.b]);
+  const halfOk = !!leaves.find((l) => l.code === f.leave)?.allow_half;
   const meA = dayA?.find((p) => p.is_me), meB = dayB?.find((p) => p.is_me);
   const cands = useMemo(() => {
     if (kind === "swap") return new Set((dayA || []).filter((p) => !p.is_me && works(p) && works(meA) && p.shift_code !== meA.shift_code).map((p) => p.employee_id));
@@ -214,8 +219,8 @@ function MyRequests({ supabase, incoming, reloadIncoming }) {
   const submit = async () => {
     setErr(""); setOk(""); setBusy(true);
     const { error } = await supabase.rpc("submit_request", {
-      p_kind: kind, p_from: f.from, p_to: kind === "leave" ? f.to : f.from, p_leave_code: kind === "leave" ? f.leave : null,
-      p_with: kind === "swap" || kind === "dayoff" ? f.with || null : null, p_with_date: kind === "dayoff" || kind === "move" ? f.b : null, p_reason: f.reason,
+      p_kind: kind, p_from: f.from, p_to: kind === "leave" && !(halfOk && f.half) ? f.to : f.from, p_leave_code: kind === "leave" ? f.leave : null,
+      p_with: kind === "swap" || kind === "dayoff" ? f.with || null : null, p_with_date: kind === "dayoff" || kind === "move" ? f.b : null, p_reason: f.reason, p_half: kind === "leave" && halfOk && f.half,
     });
     setBusy(false);
     if (error) { setErr(error.message); return; }
@@ -223,7 +228,7 @@ function MyRequests({ supabase, incoming, reloadIncoming }) {
     setF({ ...f, reason: "", with: "" }); load();
   };
   const cancel = async (id) => { const { error } = await supabase.rpc("cancel_my_request", { p_id: id }); if (error) setErr(error.message); else load(); };
-  const label = (r) => (r.kind === "leave" ? (r.leave_name || r.leave_code) : r.kind === "move" ? "สลับวันหยุดของฉัน" : r.kind === "swap" ? `สลับกะกับ ${r.swap_with_name || "?"}` : `สลับวันหยุดกับ ${r.swap_with_name || "?"}`);
+  const label = (r) => (r.kind === "leave" ? `${r.leave_name || r.leave_code}${r.half ? " (ครึ่งวัน)" : ""}` : r.kind === "move" ? "สลับวันหยุดของฉัน" : r.kind === "swap" ? `สลับกะกับ ${r.swap_with_name || "?"}` : `สลับวันหยุดกับ ${r.swap_with_name || "?"}`);
   const dates = (r) => (r.kind === "dayoff" || r.kind === "move" ? `ทำงาน ${fmtShort(r.date_from)} · หยุด ${fmtShort(r.swap_date)}` : `${fmtShort(r.date_from)}${r.date_to !== r.date_from ? ` – ${fmtShort(r.date_to)}` : ""}`);
   return (
     <>
@@ -234,9 +239,10 @@ function MyRequests({ supabase, incoming, reloadIncoming }) {
         <div className="staff-form">
           {kind === "leave" && (
             <>
-              <label><span>ประเภท</span><select aria-label="ประเภทการลา" value={f.leave} onChange={(e) => setF({ ...f, leave: e.target.value })}>{leaves.map(([c, nm]) => <option key={c} value={c}>{nm}</option>)}</select></label>
+              <label><span>ประเภท</span><select aria-label="ประเภทการลา" value={f.leave} onChange={(e) => setF({ ...f, leave: e.target.value })}>{leaves.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}</select></label>
               <label><span>ตั้งแต่</span><input type="date" aria-label="ลาตั้งแต่" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value, to: e.target.value > f.to ? e.target.value : f.to })} /></label>
-              <label><span>ถึง</span><input type="date" aria-label="ลาถึง" value={f.to} min={f.from} onChange={(e) => setF({ ...f, to: e.target.value })} /></label>
+              {!halfOk || !f.half ? <label><span>ถึง</span><input type="date" aria-label="ลาถึง" value={f.to} min={f.from} onChange={(e) => setF({ ...f, to: e.target.value })} /></label> : <span />}
+              {halfOk && <label style={{ flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "end" }}><input type="checkbox" aria-label="ลาครึ่งวัน" style={{ width: "auto" }} checked={f.half} onChange={(e) => setF({ ...f, half: e.target.checked, to: f.from })} /> <span>ลาครึ่งวัน (วันเดียว)</span></label>}
             </>
           )}
           {kind === "swap" && <label><span>วันที่ต้องการสลับกะ</span><input type="date" aria-label="วันที่สลับกะ" min={t0} value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} /></label>}

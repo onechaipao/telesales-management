@@ -28,7 +28,7 @@ export default function StaffRequests({ app, onChanged }) {
     const pend = (data || []).filter((r) => r.status === "pending");
     if (pend.length) {
       const dates = [...new Set(pend.flatMap((r) => [r.date_from, r.date_to, r.swap_date].filter(Boolean)))].sort();
-      const { data: ro } = await fetchAll(() => app.supabase.from("roster").select("work_date,employee_id,shift_code,leave_code,work_mode").gte("work_date", dates[0]).lte("work_date", dates.at(-1)).order("id"));
+      const { data: ro } = await fetchAll(() => app.supabase.from("roster").select("work_date,employee_id,shift_code,leave_code,work_mode,half_leave_code").gte("work_date", dates[0]).lte("work_date", dates.at(-1)).order("id"));
       setRoster(Object.fromEntries((ro || []).map((x) => [`${x.employee_id}|${x.work_date}`, x])));
     }
   };
@@ -38,19 +38,19 @@ export default function StaffRequests({ app, onChanged }) {
   };
   useEffect(() => { setRows(null); if (view === "events") loadEvents(); else load(); }, [view]);
 
-  const cell = (e, d) => { const x = roster[`${e}|${d}`]; return x ? (x.leave_code ? leaveBy[x.leave_code]?.name || x.leave_code : `${x.shift_code}${x.work_mode === "WFH" ? " WFH" : ""}`) : "ไม่มีกะ"; };
+  const cell = (e, d) => { const x = roster[`${e}|${d}`]; return x ? (x.leave_code ? leaveBy[x.leave_code]?.name || x.leave_code : `${x.shift_code}${x.work_mode === "WFH" ? " WFH" : ""}${x.half_leave_code ? ` + ${leaveBy[x.half_leave_code]?.name || x.half_leave_code}ครึ่งวัน` : ""}`) : "ไม่มีกะ"; };
   const decide = async (r, approve) => {
     if (!approve && !notes[r.id]?.trim() && !window.confirm("ไม่อนุมัติโดยไม่ใส่เหตุผล?")) return;
     setBusy(r.id);
     const { error } = await app.supabase.rpc("decide_request", { p_id: r.id, p_approve: approve, p_note: notes[r.id] || null });
     setBusy("");
     if (error) { app.fail("บันทึกไม่สำเร็จ", { message: errText(error) }); return; }
-    app.flash(approve ? (r.kind === "leave" ? "อนุมัติแล้ว — ตารางวันหยุดเปลี่ยนเป็นวันลาเรียบร้อย" : "อนุมัติแล้ว — สลับในตารางกะ (และเพจที่ดูแล) ให้ทั้งสองคนแล้ว") : "บันทึกว่าไม่อนุมัติแล้ว");
+    app.flash(approve ? (r.kind === "leave" ? (r.half ? "อนุมัติแล้ว — ใส่ลาครึ่งวันในตารางวันหยุดแล้ว" : "อนุมัติแล้ว — ตารางวันหยุดเปลี่ยนเป็นวันลาเรียบร้อย") : "อนุมัติแล้ว — สลับในตารางกะ (และเพจที่ดูแล) ให้ทั้งสองคนแล้ว") : "บันทึกว่าไม่อนุมัติแล้ว");
     await load(); onChanged?.();
   };
   const name = (id) => (empBy[id] ? `${empBy[id].nickname} (${empBy[id].emp_code})` : "?");
   const what = (r) => (r.kind === "leave"
-    ? <>ขอ<b>{leaveBy[r.leave_code]?.name || r.leave_code}</b> {fmtShort(r.date_from)}{r.date_to !== r.date_from ? ` – ${fmtShort(r.date_to)}` : ""}</>
+    ? <>ขอ<b>{leaveBy[r.leave_code]?.name || r.leave_code}{r.half ? "ครึ่งวัน" : ""}</b> {fmtShort(r.date_from)}{r.date_to !== r.date_from ? ` – ${fmtShort(r.date_to)}` : ""}</>
     : r.kind === "move" ? <>ขอ<b>สลับวันหยุดของตัวเอง</b> — มาทำงาน {fmtShort(r.date_from)} แทน · หยุด {fmtShort(r.swap_date)} แทน</>
     : r.kind === "swap" ? <>ขอ<b>สลับกะ</b>กับ {name(r.swap_with)} วันที่ {fmtDateDow(r.date_from)}</>
       : <>ขอ<b>สลับวันหยุด</b>กับ {name(r.swap_with)} — มาทำงาน {fmtShort(r.date_from)} แทน · หยุด {fmtShort(r.swap_date)} แทน</>);

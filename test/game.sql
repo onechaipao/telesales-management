@@ -15,9 +15,12 @@ insert into public.tls_daily (work_date, emp_code, employee_id, team, sales, ord
 select d, 'CTLS_0002', 'e0000000-0000-0000-0000-000000000003'::uuid, 'C', 6000, 12, 40 from generate_series(current_date - 4, current_date, '1 day') d
 union all select d, 'CTLS_0005', 'e0000000-0000-0000-0000-000000000004'::uuid, 'C', 2500, 5, 40 from generate_series(current_date - 4, current_date, '1 day') d
 on conflict do nothing;
-insert into public.daily_targets (work_date, employee_id, target)
-select d, e, 5000 from generate_series(current_date - 4, current_date, '1 day') d, unnest(array['e0000000-0000-0000-0000-000000000003', 'e0000000-0000-0000-0000-000000000004']::uuid[]) e
-on conflict do nothing;
+-- เป้ารายวัน 5,000 = เป้าเดือน ÷ วันทำงานตามแผน (ไม่มีวันหยุดในตาราง = ทุกวัน)
+delete from public.roster where employee_id in ('e0000000-0000-0000-0000-000000000003', 'e0000000-0000-0000-0000-000000000004') and date_trunc('month', work_date) = date_trunc('month', current_date);
+delete from public.sales_targets where employee_id in ('e0000000-0000-0000-0000-000000000003', 'e0000000-0000-0000-0000-000000000004') and month = date_trunc('month', current_date)::date;
+insert into public.sales_targets (month, employee_id, sales)
+select date_trunc('month', current_date)::date, e, 5000 * extract(day from date_trunc('month', current_date) + interval '1 month - 1 day')
+from unnest(array['e0000000-0000-0000-0000-000000000003', 'e0000000-0000-0000-0000-000000000004']::uuid[]) e;
 insert into public.bc_returns (month, employee_id, orders, returned) values (date_trunc('month', current_date), 'e0000000-0000-0000-0000-000000000004', 40, 8) on conflict do nothing;
 set role authenticated;
 do $$ declare g jsonb; n int; lb record; c int; rid uuid; rid2 uuid; mid bigint; begin

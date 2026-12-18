@@ -33,6 +33,7 @@ const CONFIG = {
       { k: "paid", label: "ได้รับค่าจ้าง", type: "bool", def: true },
       { k: "rule_exempt", label: "ไม่อยู่ภายใต้กติกาวันหยุด (เช่น ลาป่วย)", type: "bool", def: false },
       { k: "requestable", label: "พนักงานยื่นขอเองได้", type: "bool", def: true },
+      { k: "allow_half", label: "ลาครึ่งวันได้ (นับเป็นครึ่งวันทำงานในการแบ่งเป้า)", type: "bool", def: false },
       { k: "sort_order", label: "ลำดับ", type: "number" },
       { k: "active", label: "ใช้งาน", type: "bool", def: true },
     ],

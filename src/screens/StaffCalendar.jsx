@@ -57,7 +57,7 @@ export function MyCalendar({ supabase, openDay, goLeads }) {
               <div key={x} className={"staff-cal-d" + (x === t ? " today" : "") + (r?.leave_code ? " off" : "") + (x > t ? " future" : "") + tone}>
                 <button type="button" className="cal-day-btn" onClick={() => openDay(x)} aria-label={`ผลงานวันที่ ${+x.slice(8)}`}>
                   <div className="staff-cal-n">{+x.slice(8)}</div>
-                  {r?.leave_code ? <b>{r.leave_name || r.leave_code}</b> : r?.shift_code ? <span>{r.shift_code}</span> : null}
+                  {r?.leave_code ? <b>{r.leave_name || r.leave_code}</b> : r?.shift_code ? <span>{r.shift_code}{r.half_leave_code ? ` · ${r.half_leave_name || r.half_leave_code}ครึ่งวัน` : ""}</span> : null}
                   {s?.sales != null && <em className="staff-cal-s">฿{thb(+s.sales)}</em>}
                   {pct != null && <small className="cal-pct">{pct.toFixed(0)}%</small>}
                 </button>
