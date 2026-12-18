@@ -160,7 +160,7 @@ function LeadPopup({ stock, supabase, fields, F, list, roundId, setRoundId, read
         <div>
           {(row.vals.code || row.vals.abprod) && <div className="stk-pop">
             {row.vals.code && <StockCard s={stockOf(stock, row.vals.code)} label="สินค้าเดิมของลูกค้า" />}
-            {row.vals.abprod && <StockCard s={stockOf(stock, null, row.vals.abprod)} label="สินค้าที่เสนอขาย" />}
+            {row.vals.abprod && <StockCard s={stockOf(stock, null, row.vals.abprod)} label="สินค้าที่ทีม AB ขายได้" />}
           </div>}
           <div className="small" style={{ fontWeight: 600, marginBottom: 6 }}>ข้อมูลลีด</div>
           <dl style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 10px", margin: "0 0 14px", fontSize: 13 }}>
