@@ -72,7 +72,7 @@ export default function OrderStatusPage({ app }) {
 
   const exportXlsx = () => {
     const sel = [day && `วันที่ ${day}`, st && STN[st].l, emp && people.get(emp)?.emp_code, team && `ทีม ${team}`].filter(Boolean).join(" ");
-    const head = ["วันที่สั่งซื้อ", "เลขออเดอร์", "รหัสพนักงาน", "ชื่อเล่น", "ทีม", "สถานะ", "สถานะใน BC", "ยอดเงิน (รวม VAT)", "วันที่ตีกลับ (ใบ SR)", ...(hasRs ? ["สาเหตุ / หมายเหตุ"] : []), ...(hasSd ? ["วันที่จัดส่ง"] : [])];
+    const head = ["วันที่สั่งซื้อ", "เลขออเดอร์", "รหัสพนักงาน", "ชื่อเล่น", "ทีม", "สถานะ", "สถานะใน BC", "ยอดเงิน (รวม VAT)", "วันที่ตีกลับ (ใบ SR)", ...(hasRs ? ["หมายเหตุใน BC"] : []), ...(hasSd ? ["วันที่จัดส่ง"] : [])];
     const rows = [...view].sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : a.no < b.no ? -1 : 1)).map((o) => { const p = people.get(o.e); return [o.d, o.no, p?.emp_code || "", p?.nickname || "", o.team, STN[o.s]?.l || o.s, o.bs, o.amt, o.rdt, ...(hasRs ? [o.rs] : []), ...(hasSd ? [o.sd] : [])]; });
     const sum = (list, k) => { const m = new Map(); for (const o of list) { const key = k(o); const x = m.get(key) || { n: 0, a: 0, dl: 0, tr: 0, rt: 0, cn: 0, adl: 0, atr: 0, art: 0, acn: 0 }; x.n++; x.a += o.amt; x[o.s]++; x["a" + o.s] += o.amt; m.set(key, x); } return m; };
     const line = (x) => [x.n, x.dl, x.tr, x.rt, x.cn, Math.round(x.a * 100) / 100, Math.round(x.adl * 100) / 100, Math.round(x.atr * 100) / 100, Math.round(x.art * 100) / 100, Math.round(x.acn * 100) / 100];
@@ -143,7 +143,7 @@ export default function OrderStatusPage({ app }) {
               { key: "amt", label: "ยอดเงิน", num: true, render: (o) => money(o.amt) },
               { key: "rdt", label: "วันที่ตีกลับ (SR)", value: (o) => o.rdt || null, render: (o) => (o.s === "rt" ? (o.rdt ? dshort(o.rdt) : <span className="muted small">ยังไม่มีใบ SR</span>) : "") },
               ...(hasSd ? [{ key: "sd", label: "วันที่จัดส่ง", value: (o) => o.sd || null, render: (o) => dshort(o.sd) }] : []),
-              ...(hasRs ? [{ key: "rs", label: "สาเหตุ / หมายเหตุ" }] : []),
+              ...(hasRs ? [{ key: "rs", label: "หมายเหตุใน BC" }] : []),
             ]} />}
         <p className="muted small" style={{ marginTop: 8 }}>ยอดเงินต่อออเดอร์ไม่รวมบรรทัดที่ยกเลิก (ยกเว้นออเดอร์ที่ยกเลิกทั้งใบ) · ออเดอร์ที่มีคนขาย 2 คน แสดงแยกแถวตามส่วนของแต่ละคน · Export ได้ทุกแถวตามตัวกรอง พร้อมแผ่นสรุปรายคนและรายวัน</p>
       </div>
