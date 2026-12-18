@@ -1,7 +1,7 @@
 // ลีดของฉัน (พนักงาน): ตารางเรียง/กรองได้ · วางแผนโทรเองได้ (☆) ระบบแค่เตือน · กดแถวเปิดป๊อปอัปบันทึกผล
 import { useStockLookup, stockOf } from "../lib/stock";
 import { StockBadge, StockThumb, StockCard } from "./Stock";
-import LeadSales from "./LeadSales";
+import LeadSales, { PromoSuggest } from "./LeadSales";
 // คอลัมน์และสิทธิ์มาจาก my_lead_fields (ซ่อน / ดูอย่างเดียว / แก้ได้) · บันทึกผ่าน lead_update_round ซึ่งตรวจสิทธิ์ซ้ำ
 import { useState, useEffect, useMemo, useCallback, Fragment } from "react";
 import { Star, ChevronLeft, ChevronRight, Save, Search } from "lucide-react";
@@ -98,11 +98,12 @@ function LeadPopup({ me, stock, supabase, fields, F, list, roundId, setRoundId, 
   const [hist, setHist] = useState([]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
+  const [pressed, setPressed] = useState(false); // กดผลการโทรในรอบนี้ (โทรซ้ำได้ผลเดิมก็นับเป็นการโทร 1 ครั้ง)
   // เลขออเดอร์ใหม่ / ยอดขาย / ข้อความปิดการขาย มาจาก "ออเดอร์ที่ขายได้" (ไม่ให้พิมพ์ทับ)
   const editable = fields.filter((f) => f.access === "edit" && !readOnly && !["newo", "amt"].includes(f.key) && !(f.key === "note" && row?.vals.newo));
   useEffect(() => {
     if (!row) return;
-    setVals(Object.fromEntries(editable.map((f) => [f.key, row.vals[f.key] ?? ""]))); setMsg("");
+    setVals(Object.fromEntries(editable.map((f) => [f.key, row.vals[f.key] ?? ""]))); setMsg(""); setPressed(false);
     supabase.rpc("my_lead_history", { p_round: row.round_id }).then(({ data }) => setHist(data || []));
   }, [roundId]); // eslint-disable-line react-hooks/exhaustive-deps
   const go = (d) => { const t = list[ix + d]; if (t) setRoundId(t.round_id); };
@@ -111,19 +112,20 @@ function LeadPopup({ me, stock, supabase, fields, F, list, roundId, setRoundId, 
     const k = (e) => {
       if (e.target.matches("input, textarea, select")) return;
       if (e.key === "ArrowLeft") go(-1); else if (e.key === "ArrowRight") go(1); else if (e.key === "Escape") onClose();
-      else if (!readOnly && F.last?.access === "edit" && /^[1-9]$/.test(e.key)) { const o = F.last.options[+e.key - 1]; if (o) setVals((v) => ({ ...v, last: o.label })); }
+      else if (!readOnly && F.last?.access === "edit" && /^[1-9]$/.test(e.key)) { const o = F.last.options[+e.key - 1]; if (o) { setVals((v) => ({ ...v, last: o.label })); setPressed(true); } }
     };
     window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k);
   });
   if (!row) return null;
 
   const save = async (next) => {
-    const changed = Object.fromEntries(Object.entries(vals).filter(([k, v]) => String(v ?? "") !== String(row.vals[k] ?? "")));
+    const changed = Object.fromEntries(Object.entries(vals).filter(([k, v]) => String(v ?? "") !== String(row.vals[k] ?? "") || (k === "last" && pressed && v)));
     if (!Object.keys(changed).length) { if (next) go(1); return; }
     setBusy(true); setMsg("");
     const { error } = await supabase.rpc("lead_update_round", { p_round: row.round_id, p_values: changed });
     setBusy(false);
     if (error) return setMsg(error.message);
+    setPressed(false);
     const nextId = list[ix + 1]?.round_id;
     await onSaved();
     if (next && nextId) setRoundId(nextId); else if (next) onClose(); else setMsg("บันทึกแล้ว");
@@ -148,7 +150,7 @@ function LeadPopup({ me, stock, supabase, fields, F, list, roundId, setRoundId, 
           {F.last?.access === "edit" && !readOnly && <>
             <div className="small" style={{ fontWeight: 600, marginBottom: 6 }}>ผลการโทร</div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>{F.last.options.map((o, i) => { const on = vals.last === o.label;
-              return <button key={o.label} type="button" aria-pressed={on} onClick={() => { setVals((v) => ({ ...v, last: o.label })); setMsg(""); }}
+              return <button key={o.label} type="button" aria-pressed={on} onClick={() => { setVals((v) => ({ ...v, last: o.label })); setMsg(""); setPressed(true); }}
                 style={{ border: `1.5px solid ${o.color}`, background: on ? o.color : "#fff", color: on ? "#fff" : "inherit", borderRadius: 8, padding: "7px 10px", fontSize: 13, cursor: "pointer" }}>
                 <kbd style={{ opacity: 0.7, marginRight: 4 }}>{i + 1}</kbd>{o.label}</button>; })}</div></>}
           {(needOrder || needCb) && <div className="banner-ok small" style={{ marginBottom: 10 }}>{needOrder ? "ผลนี้ต้องเพิ่มออเดอร์ที่ขายได้อย่างน้อย 1 ออเดอร์ (เลขออเดอร์ JST) ก่อนกดบันทึก" : "ผลนี้ต้องใส่วันนัดโทรกลับ"}</div>}
@@ -168,6 +170,7 @@ function LeadPopup({ me, stock, supabase, fields, F, list, roundId, setRoundId, 
             {row.vals.code && <StockCard s={stockOf(stock, row.vals.code)} label="สินค้าเดิมของลูกค้า" />}
             {row.vals.abprod && <StockCard s={stockOf(stock, null, row.vals.abprod)} label="สินค้าที่ทีม AB ขายได้" />}
           </div>}
+          <PromoSuggest supabase={supabase} roundId={row.round_id} />
           <div className="small" style={{ fontWeight: 600, marginBottom: 6 }}>ข้อมูลลีด</div>
           <dl style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 10px", margin: "0 0 14px", fontSize: 13 }}>
             {fields.filter((f) => f.access === "view" || readOnly).map((f) => row.vals[f.key] != null && <Fragment key={f.key}><dt className="muted">{f.label}</dt><dd style={{ margin: 0 }}>{fmtVal(f, row.vals[f.key])}</dd></Fragment>)}

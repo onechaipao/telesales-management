@@ -475,3 +475,11 @@ revoke all on function public._promo_ctx(uuid), public._promo_like(text, jsonb),
   public._lead_calls(uuid[], timestamptz, timestamptz), public._lead_stats(uuid[], date, date), public._lead_detail(uuid, date, date, boolean), public._lead_team_cmp(jsonb, uuid) from public, anon;
 grant execute on function public.promo_save(jsonb), public.promo_delete(uuid), public.promo_list(boolean), public.promo_for_round(uuid, text), public.lead_sale_save(uuid, jsonb),
   public.lead_sales_of(uuid), public.promo_report(date, date), public.my_lead_stats(date, date), public.lead_stats_person(uuid, date, date), public.lead_stats_team(text, date, date) to authenticated;
+
+-- สต็อกส่งหมวดสินค้าด้วย (ใช้กรองสินค้าที่ร่วมโปรตามหมวด)
+create or replace function public._stock_json(s public.product_stock)
+returns jsonb language sql stable set search_path = public as $$
+  select jsonb_build_object('sku', s.sku, 'name', s.name, 'image', s.image_url, 'available', s.available, 'on_hand', s.on_hand,
+    'locked', s.locked, 'pending', s.pending_orders, 'days_left', s.days_left, 'sales_7', s.sales_7, 'sales_30', s.sales_30,
+    'incoming', s.incoming, 'status', public._stock_status(s), 'in_latest', s.in_latest, 'updated_at', s.updated_at, 'category', s.category)
+$$;
