@@ -370,6 +370,8 @@ function NewsList({ news, onRead }) {
 }
 
 /* ---------------- shell ---------------- */
+// เมนูด้านซ้ายแบ่งกลุ่ม ให้พอดีความสูงจอ (ปุ่มย่อตามพื้นที่ ไม่มีแถบเลื่อน)
+const NAV_GROUPS = [["งานของฉัน", ["home", "leads", "stock", "roster", "req"]], ["ผลงาน", ["perf", "deep", "qa"]], ["ทีมและข่าวสาร", ["team", "chat", "news", "kb"]]];
 const SECTIONS = {
   home: [HomeIcon, "หน้าแรก"], leads: [PhoneCall, "ลีดของฉัน"], perf: [TrendingUp, "ผลงานของฉัน"], deep: [BarChart3, "วิเคราะห์เชิงลึก"], qa: [ShieldCheck, "คุณภาพการขาย"],
   roster: [CalendarDays, "ปฏิทินของฉัน"], team: [UsersIcon, "ทีมของฉัน"], chat: [MessageCircle, "แชท"], req: [Inbox, "ขอลา / สลับวันหยุด"], stock: [Package, "สต็อกสินค้า"], kb: [BookOpen, "คลังความรู้"], news: [Megaphone, "ข่าวสาร"], acc: [Settings, "โปรไฟล์ / ตั้งค่า"],
@@ -438,11 +440,15 @@ export default function StaffApp({ supabase, onLogout, viewAs = null }) {
           <div><b>{info.nickname}</b><span>{info.emp_code} · {info.team_name || info.team}</span></div>
           {!forced && <Settings size={15} className="sx-me-gear" />}
         </button>
-        {!forced && <nav className="sx-nav">{Object.entries(SECTIONS).filter(([key]) => key !== "acc").map(([key, [I, label]]) => (
-          <button key={key} className={"staff-tab" + (tab === key ? " on" : "")} onClick={() => setTab(key)}><I size={17} /><span>{label}</span>{badge[key] > 0 && <b className="nav-badge">{badge[key]}</b>}</button>
-        ))}</nav>}
-        <button className="sx-logout" onClick={onLogout}><LogOut size={16} /> {viewAs ? "ออกจากมุมมองพนักงาน" : "ออกจากระบบ"}</button>
-        <div className="app-version">{VERSION_TEXT}</div>
+        {!forced && <nav className="sx-nav" aria-label="เมนูพนักงาน">{NAV_GROUPS.map(([g, keys]) => (
+          <div key={g} className="sx-nav-group"><span className="sx-nav-h">{g}</span>
+            {keys.filter((key) => SECTIONS[key]).map((key) => { const [I, label] = SECTIONS[key]; return (
+              <button key={key} className={"staff-tab" + (tab === key ? " on" : "")} aria-current={tab === key ? "page" : undefined} onClick={() => setTab(key)}><I size={17} /><span>{label}</span>{badge[key] > 0 && <b className="nav-badge">{badge[key]}</b>}</button>); })}
+          </div>))}</nav>}
+        <div className="sx-foot">
+          <button className="sx-logout" onClick={onLogout}><LogOut size={15} /> {viewAs ? "ออกจากมุมมองพนักงาน" : "ออกจากระบบ"}</button>
+          <span className="app-version">{VERSION_TEXT}</span>
+        </div>
       </aside>
       {menu && <div className="sx-scrim" onClick={() => setMenu(false)} />}
       <div className={"sx-body staff-main" + (shield || veil ? " shielded" : "")}>
