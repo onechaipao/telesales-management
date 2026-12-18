@@ -1955,3 +1955,18 @@ button.hero-stat { cursor:pointer; } button.hero-stat:hover { transform:translat
 .sx-nav-h .nav-chev { transition:transform .15s; transform:rotate(-90deg); opacity:.7; } .sx-nav-h[aria-expanded="true"] .nav-chev { transform:none; }
 .tk-bar .tk-clear { display:inline-flex; align-items:center; gap:6px; border:1px solid rgba(255,255,255,.45); background:transparent; color:#fff; border-radius:8px; padding:7px 12px; font:inherit; font-size:13px; font-weight:600; cursor:pointer; }
 .tk-bar .tk-clear:hover { background:rgba(255,255,255,.12); border-color:#fff; } .tk-bar .tk-clear:focus-visible { outline:2px solid #5EEAD4; outline-offset:2px; }
+/* กล่องข้อความมุมขวาบน: Ticket ที่พนักงานขอความช่วยเหลือ (อยู่ในแถวของตัวเอง ไม่ทับหัวหน้า) */
+.help-dock { display:flex; justify-content:flex-end; margin:-14px 0 10px; }
+.help-btn { display:inline-flex; align-items:center; gap:10px; border:1px solid var(--border); background:var(--card); color:var(--slate); border-radius:999px; padding:5px; font:inherit; cursor:pointer; box-shadow:0 1px 2px rgba(16,24,40,.06); }
+.help-btn:hover { color:var(--ink); border-color:#C9C5B8; }
+.help-btn:focus-visible { outline:2px solid var(--jade); outline-offset:2px; }
+.help-ico { position:relative; display:inline-flex; align-items:center; justify-content:center; width:34px; height:34px; border-radius:50%; }
+.help-ico b { position:absolute; top:-4px; right:-6px; min-width:20px; height:20px; padding:0 5px; box-sizing:border-box; border-radius:10px; background:var(--coral); color:#fff; font-size:11px; font-weight:700; line-height:20px; text-align:center; border:2px solid var(--card); }
+.help-btn.hot { background:var(--coral); border-color:var(--coral); color:#fff; padding-right:16px; box-shadow:0 6px 18px rgba(193,68,59,.32); }
+.help-btn.hot .help-ico { background:rgba(255,255,255,.18); animation:help-ring 2.4s ease-out infinite; }
+.help-btn.hot .help-ico b { background:#fff; color:var(--coral); border-color:var(--coral); }
+.help-btn.hot:hover { background:#A93A32; border-color:#A93A32; }
+.help-txt { font-size:13.5px; font-weight:600; white-space:nowrap; }
+@keyframes help-ring { 0% { box-shadow:0 0 0 0 rgba(255,255,255,.55); } 70% { box-shadow:0 0 0 10px rgba(255,255,255,0); } 100% { box-shadow:0 0 0 0 rgba(255,255,255,0); } }
+@media (prefers-reduced-motion: reduce) { .help-btn.hot .help-ico { animation:none; } }
+@media (max-width: 860px) { .help-dock { margin:-6px 0 10px; } .help-txt { font-size:12.5px; } }

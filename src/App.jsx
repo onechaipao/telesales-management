@@ -5,6 +5,7 @@ import {
   LogOut, KeyRound, Eye, EyeOff, Save, AlertCircle, GitCompareArrows, Scale, TrendingUp, Microscope, Inbox, Megaphone, Coins, BookOpen, ShieldCheck,
   FileSpreadsheet, Split, SlidersHorizontal, Columns3, Activity, ListChecks, MessageCircle, Award, Target, Package, ClipboardList, Gift, Swords, ChevronDown, Truck, Ticket,
 } from "lucide-react";
+import HelpDock from "./components/HelpDock";
 import { supabase, isSupabaseConfigured, setViewAs } from "./supabaseClient";
 import { Modal, Field, NavItem } from "./ui";
 import { PERMISSION_FIELDS, noPerms, errText } from "./lib/helpers";
@@ -336,6 +337,7 @@ export default function App() {
       </aside>
       <AdminWatermark who={profile.display_name && profile.display_name !== profile.email ? `${profile.display_name} · ${profile.email}` : profile.email} />
       <main className="content">
+        {navKeys.includes("tickets") && <HelpDock count={ticketBadge} onOpen={() => setTab("tickets")} />}
         <ErrorBoundary resetKey={tab}>
         {error && <div className="banner-error no-print" onClick={() => setError("")} style={{ cursor: "pointer" }}>{error} (คลิกเพื่อปิด)</div>}
         {notice && <div className="banner-ok no-print">{notice}</div>}
