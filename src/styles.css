@@ -1572,3 +1572,9 @@ th.num .th-sort { justify-content:flex-end; }
 .dr-t-A td:first-child { box-shadow:inset 3px 0 #2563EB; } .dr-t-B td:first-child { box-shadow:inset 3px 0 #16A34A; } .dr-t-C td:first-child { box-shadow:inset 3px 0 #EA580C; }
 .dr-off { color:#667085; } .dr-leave { color:#B42318; }
 @media (max-width: 960px) { .dr-top { grid-template-columns:1fr; } }
+.stk-thumb-btn { border:0; padding:0; background:none; cursor:zoom-in; border-radius:8px; display:inline-flex; }
+.stk-thumb-btn:focus-visible { outline:2px solid #0F766E; outline-offset:2px; }
+.stk-lightbox { position:fixed; inset:0; z-index:2000; background:rgba(15,23,42,.72); display:grid; place-items:center; padding:24px; cursor:zoom-out; }
+.stk-lightbox figure { margin:0; background:#fff; border-radius:14px; padding:12px; max-width:min(92vw,720px); cursor:default; box-shadow:0 20px 50px rgba(0,0,0,.35); }
+.stk-lightbox img { display:block; max-width:100%; max-height:75vh; object-fit:contain; border-radius:8px; margin:0 auto; }
+.stk-lightbox figcaption { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:10px; font-size:14px; font-weight:600; }

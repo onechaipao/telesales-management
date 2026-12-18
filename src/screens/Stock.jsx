@@ -1,7 +1,8 @@
 // สต็อกสินค้า: หน้าสถานะ (สินค้าในลีด + สต็อกทั้งหมด) · การ์ดนำเข้าไฟล์ · ป้าย/รูปที่ใช้ในหน้าลีด
 import { useState, useEffect, useMemo } from "react";
+import { createPortal } from "react-dom";
 import * as XLSX from "xlsx";
-import { Upload, Package, Search, ImageOff } from "lucide-react";
+import { Upload, Package, Search, ImageOff, X } from "lucide-react";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Cell } from "recharts";
 import { errText, thb } from "../lib/helpers";
 import { STOCK_STATUS, parseStockAoa } from "../lib/stock";
@@ -9,10 +10,30 @@ import { STOCK_STATUS, parseStockAoa } from "../lib/stock";
 const fmtN = (v) => (v == null ? "–" : thb(v));
 const when = (t) => (t ? new Date(t).toLocaleString("th-TH", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "ยังไม่เคยนำเข้า");
 
+// รูปสินค้า: กดเพื่อดูรูปใหญ่ (Esc หรือกดพื้นหลังเพื่อปิด)
 export function StockThumb({ src, size = 40, alt = "" }) {
   const [bad, setBad] = useState(false);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return undefined;
+    const k = (e) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } };
+    window.addEventListener("keydown", k, true); return () => window.removeEventListener("keydown", k, true);
+  }, [open]);
   if (!src || bad) return <span className="stk-thumb empty" style={{ width: size, height: size }} aria-hidden="true"><ImageOff size={size * 0.4} /></span>;
-  return <img className="stk-thumb" src={src} alt={alt} width={size} height={size} loading="lazy" referrerPolicy="no-referrer" onError={() => setBad(true)} />;
+  return (
+    <>
+      <button type="button" className="stk-thumb-btn" aria-label={`ดูรูป ${alt}`} onClick={(e) => { e.stopPropagation(); setOpen(true); }}>
+        <img className="stk-thumb" src={src} alt={alt} width={size} height={size} loading="lazy" referrerPolicy="no-referrer" onError={() => setBad(true)} />
+      </button>
+      {open && createPortal(
+        <div className="stk-lightbox" role="dialog" aria-modal="true" aria-label={alt || "รูปสินค้า"} onClick={(e) => { e.stopPropagation(); setOpen(false); }}>
+          <figure onClick={(e) => e.stopPropagation()}>
+            <img src={src} alt={alt} referrerPolicy="no-referrer" />
+            <figcaption><span>{alt}</span><button type="button" className="btn-ghost" onClick={() => setOpen(false)}><X size={15} /> ปิด</button></figcaption>
+          </figure>
+        </div>, document.body)}
+    </>
+  );
 }
 export function StockBadge({ s, compact = false }) {
   const st = STOCK_STATUS[s?.status || "unknown"];
