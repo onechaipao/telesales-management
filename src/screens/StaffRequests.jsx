@@ -4,9 +4,9 @@ import { PageHead, SortTable } from "../ui";
 import { byKey, fmtShort, fmtDateDow, errText } from "../lib/helpers";
 import { fetchAll } from "../lib/db";
 
-const STATUS = { pending: ["รออนุมัติ", "#B2730D"], approved: ["อนุมัติแล้ว", "#2F6F5E"], rejected: ["ไม่อนุมัติ", "#C1443B"], cancelled: ["ยกเลิกโดยพนักงาน", "#667085"] };
+export const STATUS = { pending: ["รออนุมัติ", "#B2730D"], approved: ["อนุมัติแล้ว", "#2F6F5E"], rejected: ["ไม่อนุมัติ", "#C1443B"], cancelled: ["ยกเลิกโดยพนักงาน", "#667085"] };
 const EVENT = { printscreen: "กดปุ่ม PrintScreen", print: "สั่งพิมพ์หน้าจอ", shortcut: "กดคีย์ลัดแคปหน้าจอ (Mac)" };
-const PSTAT = { pending: ["รอเพื่อนตอบ", "#B2730D"], accepted: ["เพื่อนตกลงแล้ว", "#2F6F5E"], declined: ["เพื่อนปฏิเสธ", "#C1443B"] };
+export const PSTAT = { pending: ["รอเพื่อนตอบ", "#B2730D"], accepted: ["เพื่อนตกลงแล้ว", "#2F6F5E"], declined: ["เพื่อนปฏิเสธ", "#C1443B"] };
 const when = (t) => new Date(t).toLocaleString("th-TH", { dateStyle: "short", timeStyle: "short" });
 
 export default function StaffRequests({ app, onChanged }) {

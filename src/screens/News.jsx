@@ -79,3 +79,55 @@ export default function News({ app, view = "news" }) {
     </section>
   );
 }
+
+function NewsAdmin({ app }) {
+  const [rows, setRows] = useState(null);
+  const [stats, setStats] = useState({});
+  const [edit, setEdit] = useState(null);
+  const can = app.perms.postNews;
+  const load = async () => {
+    const [a, b] = await Promise.all([app.supabase.from("announcements").select("*").order("pinned", { ascending: false }).order("starts_at", { ascending: false }).limit(200),
+      app.supabase.rpc("news_read_stats")]);
+    if (a.error) { app.fail("โหลดประกาศไม่สำเร็จ", a.error); return; }
+    setRows(a.data || []); setStats(Object.fromEntries((b.data || []).map((x) => [x.id, x])));
+  };
+  useEffect(() => { load(); }, []);
+  const del = async (r) => {
+    if (!window.confirm(`ลบประกาศ "${r.title}"?`)) return;
+    const { error } = await app.supabase.from("announcements").delete().eq("id", r.id);
+    if (error) app.fail("ลบไม่สำเร็จ", error); else load();
+  };
+  const teamName = (c) => app.m.teams.find((t) => t.code === c)?.name || c;
+  const now = new Date().toISOString();
+  const state = (r) => (r.starts_at > now ? ["ตั้งเวลาไว้", "#3E5C9A"] : r.ends_at && r.ends_at <= now ? ["หมดเวลาแล้ว", "#667085"] : ["กำลังแสดง", "#2F6F5E"]);
+  return (
+    <>
+      <div className="aa-conds"><span className="muted small">ส่งถึงทุกคน รายทีม หรือรายคน · ดูได้ว่าอ่านแล้วกี่คน</span>
+        {can && <button className="btn-primary" style={{ marginLeft: "auto" }} onClick={() => setEdit("new")}><Plus size={15} /> เขียนประกาศ</button>}</div>
+      {!rows ? <div className="card muted">กำลังโหลด…</div> : !rows.length ? <div className="card muted"><Megaphone size={16} style={{ verticalAlign: -3 }} /> ยังไม่มีประกาศ</div> : (
+        <div className="req-list">{rows.map((r) => {
+          const [lbl, color] = state(r); const st = stats[r.id];
+          return (
+            <div key={r.id} className="card req-card">
+              <div className="req-top">
+                <div>{r.pinned && <Pin size={13} style={{ verticalAlign: -2, marginRight: 4 }} />}{r.important && <AlertTriangle size={13} style={{ verticalAlign: -2, marginRight: 4, color: "#C1443B" }} />}<b>{r.title}</b></div>
+                <div className="row-actions">
+                  <span className="pill" style={{ background: color + "1A", color }}>{lbl}</span>
+                  {can && <><button className="icon-btn" aria-label={`แก้ไข ${r.title}`} onClick={() => setEdit(r)}><Pencil size={14} /></button>
+                    <button className="icon-btn danger" aria-label={`ลบ ${r.title}`} onClick={() => del(r)}><Trash2 size={14} /></button></>}
+                </div>
+              </div>
+              {r.body && <RichView html={r.body} />}
+              <div className="muted small">
+                ถึง {r.audience === "all" ? "พนักงานทุกคน" : r.audience === "teams" ? r.teams.map(teamName).join(", ") : `${r.employee_ids.length} คนที่เลือก`}
+                {" · "}เริ่ม {when(r.starts_at)}{r.ends_at ? ` ถึง ${when(r.ends_at)}` : ""} · โดย {r.created_by || "-"}
+                {st && <> · <b>อ่านแล้ว {st.readers} / {st.audience_size} คน</b></>}
+              </div>
+            </div>
+          );
+        })}</div>
+      )}
+      {edit && <Editor app={app} row={edit === "new" ? null : edit} onClose={() => setEdit(null)} onSaved={(m) => { setEdit(null); app.flash(m); load(); }} />}
+    </>
+  );
+}
