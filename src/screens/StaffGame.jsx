@@ -226,7 +226,12 @@ export function MyPerformance({ supabase, viewing = false, go }) {
           <li key={i}><span className={"exp-pts " + (l.points >= 0 ? "up" : "down")}>{l.points >= 0 ? <TrendingUp size={13} /> : <TrendingDown size={13} />} {l.points > 0 ? "+" : ""}{l.points}</span>
             <span className="exp-kind">{KIND[l.kind] || l.kind}</span><span className="exp-note">{l.note}</span><span className="muted small">{l.day.slice(8)}/{l.day.slice(5, 7)}</span></li>
         ))}</ul> : <p className="muted small">ยังไม่มีรายการ EXP · ระบบคำนวณทุกคืน</p>}
-        <p className="muted small" style={{ marginTop: 8 }}>EXP ได้จากยอดเทียบเป้า Conversion วินัยลีด คุณภาพการขาย และอัตราตีกลับ · ระบบคำนวณใหม่ทุกคืน</p>
+        {(g.returns_pending || []).length > 0 && <ul className="exp-list" style={{ marginTop: 8 }}>{g.returns_pending.map(r => (
+          <li key={r.month}><span className="exp-pts">รอตัดรอบ</span><span className="exp-kind">{KIND.returns}</span>
+            <span className="exp-note">ยอดขายเดือน {r.month.slice(5, 7)}/{r.month.slice(0, 4)} ตอนนี้ตีกลับ {r.rate == null ? "-" : Number(r.rate).toFixed(1) + "%"} ({r.returned}/{r.orders} ออเดอร์)</span>
+            <span className="muted small">ให้ EXP {r.settle_on.slice(8)}/{r.settle_on.slice(5, 7)}</span></li>
+        ))}</ul>}
+        <p className="muted small" style={{ marginTop: 8 }}>EXP ได้จากยอดเทียบเป้า Conversion วินัยลีด และคุณภาพการขาย ซึ่งคำนวณใหม่ทุกคืน · EXP จากอัตราตีกลับให้เดือนละครั้งเมื่อถึงวันตัดรอบ แล้วไม่เปลี่ยนอีก</p>
       </div>
     </div>
   );
