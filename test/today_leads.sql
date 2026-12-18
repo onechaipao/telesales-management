@@ -3,7 +3,7 @@
 begin;
 select set_config('request.headers', '{}', true);
 do $$ declare me uuid := 'e0000000-0000-0000-0000-000000000003'; t date := public._bkk_today(); rid uuid; lid uuid; j jsonb; r record; n int; begin
-  select id, lead_id into rid, lid from public.lead_rounds order by id limit 1;
+  select id, lead_id into rid, lid from public.lead_rounds where status <> 'closed' order by id limit 1;
   update public.lead_rounds set employee_id = me, status = 'assigned', assigned_at = coalesce(assigned_at, now()) where id = rid;
   delete from public.tls_daily where work_date in (t, t - 1);
   delete from public.roster where employee_id = me and date_trunc('month', work_date) = date_trunc('month', t);

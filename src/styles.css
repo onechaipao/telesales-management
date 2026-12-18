@@ -2042,3 +2042,47 @@ button.hero-stat { cursor:pointer; } button.hero-stat:hover { transform:translat
 .home-v2 .live-num { padding:10px 14px 10px 16px; }
 .home-v2 .live-nums.wow .live-num b { font-size:28px; }
 .home-v2 .live-ico { width:40px; height:40px; } .home-v2 .live-ico svg { width:20px; height:20px; }
+
+/* roster: ตัวย่อในช่อง + select โปร่งใสทับ (รายการเลือกแสดงชื่อเต็ม) */
+.rg-cell { position:relative; }
+.rg-cell .rg-code { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:700; pointer-events:none; white-space:nowrap; overflow:hidden; }
+.rg-cell select.rg-pick, .ts-root .rg-cell select.rg-pick { color:transparent; }
+.rg-cell select.rg-pick option, .rg-cell select.rg-pick optgroup { color:#1F2933; background:#fff; text-align:left; }
+/* roster stats */
+.rs-top, .rs-deep { margin-bottom:16px; }
+.rs-title { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:4px 0 10px; color:var(--ink); }
+.rs-kpis { display:grid; grid-template-columns:repeat(6, minmax(0,1fr)); gap:12px; margin-bottom:14px; }
+.rs-kpi { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:12px 14px 12px 18px; position:relative; overflow:hidden; box-shadow:var(--shadow-sm); display:flex; flex-direction:column; gap:2px; min-width:0; }
+.rs-kpi::before { content:""; position:absolute; left:0; top:0; bottom:0; width:4px; background:var(--rs-c); }
+.rs-kpi span { font-size:12px; color:var(--slate); }
+.rs-kpi b { font-size:26px; line-height:1.15; font-variant-numeric:tabular-nums; font-family:'IBM Plex Sans Thai',system-ui,sans-serif; }
+.rs-kpi i { font-style:normal; font-size:11.5px; color:var(--slate); }
+.rs-kpi.rs-bad b, .rs-bad-txt { color:#B42318; font-weight:700; }
+.rs-up { color:#B54708; } .rs-down { color:#027A48; }
+.rs-grid-21 { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:14px; margin-bottom:14px; }
+.rs-grid-3 { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:14px; margin-bottom:14px; }
+.rs-card { margin-bottom:0; display:flex; flex-direction:column; min-width:0; }
+.rs-head { display:flex; align-items:baseline; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:8px; }
+.rs-head h4 { margin:0; font-size:14.5px; }
+.rs-empty { padding:24px 0; text-align:center; }
+.rs-stack { display:flex; flex-direction:column; gap:14px; min-width:0; }
+.rs-bars { display:flex; flex-direction:column; gap:10px; }
+.rs-bars > div { display:grid; grid-template-columns:1fr auto; gap:4px 10px; font-size:12.5px; }
+.rs-bars b { font-variant-numeric:tabular-nums; }
+.rs-track { grid-column:1 / -1; height:8px; border-radius:6px; background:#F2F4F7; overflow:hidden; }
+.rs-track i { display:block; height:100%; border-radius:6px; min-width:2px; }
+.rs-chips { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; }
+.rs-chip { display:inline-flex; align-items:center; gap:5px; font-size:12px; padding:3px 9px; border-radius:999px; background:#F2F4F7; color:#344054; }
+.rs-chip i { width:8px; height:8px; border-radius:50%; display:inline-block; }
+.rs-deep > .rs-card { margin-top:0; }
+@media (max-width:1280px) { .rs-kpis { grid-template-columns:repeat(3, minmax(0,1fr)); } }
+@media (max-width:1100px) { .rs-grid-21, .rs-grid-3 { grid-template-columns:minmax(0,1fr); } }
+@media (max-width:700px) { .rs-kpis { grid-template-columns:repeat(2, minmax(0,1fr)); } }
+/* roster: กะปกติ (D) ซ่อนตัวย่อ (ช่องว่าง = วันทำงาน) · WO และลาครึ่งวันเห็นชัด */
+.rg-work:not(.rg-wo):not(.rg-half) .rg-code { color:transparent; }
+.rg-work:not(.rg-wo):not(.rg-half):hover .rg-code { color:#98A2B3; }
+.rgrid td.rg-cell.rg-wo:not([style]) { background:#C9EFE4 !important; }
+.rgrid td.rg-cell.rg-wo .rg-code, .rgrid td.rg-cell.rg-wo > span { color:#05603A; font-weight:800; }
+.rgrid td.rg-cell.rg-wo[style] .rg-code { color:inherit; }
+.rgrid td.rg-cell.rg-half:not([style]) { background:#FFF1CC !important; }
+.rgrid td.rg-cell.rg-half .rg-code, .rgrid td.rg-cell.rg-half > span { color:#93370D; font-weight:800; font-size:10px; }

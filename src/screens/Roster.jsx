@@ -6,6 +6,7 @@ import { scanRoster, remapRoster, applyDecisions, suggest } from "../lib/newItem
 import { readWorkbook, downloadXlsx } from "../lib/io";
 import { buildRosterAoa, parseRosterAoa, convertMasterSchedule, sheetAoa, chunk } from "../lib/parsers";
 import { fetchAll } from "../lib/db";
+import { useRosterStats, RosterStatsTop, RosterStatsDeep } from "../components/RosterStats";
 import { makeForecaster, DOW_DAYS } from "../lib/forecast";
 import { DayPanel, PersonPanel } from "../components/RosterPanels";
 
@@ -254,6 +255,13 @@ export default function Roster({ app }) {
     (rules.blocked_dates || []).length && `วันห้ามหยุด ${rules.blocked_dates.length} วัน`,
   ].filter(Boolean) : [];
 
+  // กราฟสถิติ: เห็นตามสิทธิ์ในบทบาท (ตั้งค่าได้ที่ ผู้ดูแลระบบ > บทบาทและสิทธิ์)
+  const showStats = !!app.perms.viewRosterStats;
+  const shownEmps = emps.filter((e) => matchEmp(e, eq)); // แถวที่เห็นในตาราง (ตัวเลขท้ายตารางนับจากแถวเหล่านี้)
+  const allEmps = employees.filter((e) => activeStatus.has(e.status) || hasRows.has(e.id));
+  const st = useRosterStats({ enabled: showStats, supabase: app.supabase, year, month, dates, rows, emps, allEmps, leaves, leaveBy, teams, rules, cellIssues, overOff, team, keyOf, fail: app.fail });
+  const teamLabel = team ? `ทีม ${teamBy[team]?.name || team}` : "ทุกทีม";
+
   return (
     <section>
       <PageHead title="ตารางวันหยุด" sub="ช่องว่างคือวันทำงาน กดที่ช่องเพื่อเลือกวันหยุดหรือการลา ระบบบันทึกทันที">
@@ -275,6 +283,8 @@ export default function Roster({ app }) {
         <Field label="ทีม"><select value={team} onChange={(e) => setTeam(e.target.value)}><option value="">ทุกทีม</option>{teams.map((t) => <option key={t.code} value={t.code}>{t.name}</option>)}</select></Field>
         <div className="legend">
                     {leaves.filter((l) => l.active).map((l) => <CodeChip key={l.code} code={l.code} color={l.color} title={l.name} small />)}
+                    {shiftBy.WO && <CodeChip code="WO" color={shiftBy.WO.color || "#C9EFE4"} title={shiftBy.WO.name || "ทำงานในวันหยุด"} small />}
+                    {halfLeaves.length > 0 && <CodeChip code={"½" + halfLeaves[0].code} color="#FFF1CC" title="ลาครึ่งวัน (ทำงานอีกครึ่งวัน)" small />}
         </div>
       </div>
       {ruleText.length > 0 && (
@@ -283,6 +293,7 @@ export default function Roster({ app }) {
           กติกา: {ruleText.join(" · ")} <span className="muted small">(แก้ได้ที่เมนู ตั้งค่า ลา / ทีม)</span>
         </div>
       )}
+      {showStats && <RosterStatsTop st={st} teamLabel={teamLabel} monthLabel={fmtMonth(year, month)} />}
       <div className="card no-pad" style={{ opacity: loading ? 0.6 : 1 }}>
         <div className="rgrid-wrap">
           <table className="rgrid">
@@ -311,17 +322,21 @@ export default function Roster({ app }) {
                       const v = valueOf(r);
                       const iss = cellIssues(d, e, r);
                       return (
-                        <td key={d} className={"rg-cell" + ([0, 6].includes(dowOf(d)) ? " wkend" : "") + (d === today ? " today" : "") + (r?.leave_code ? (leaveBy[r.leave_code]?.is_day_off ? " rg-off" : " rg-leave") : r?.shift_code ? " rg-work" : "") + (iss.length ? " rule-bad" : "")} title={iss.length ? iss.join("\n") : leaveBy[r?.leave_code]?.name || shiftBy[r?.shift_code]?.name} style={r?.leave_code && c && !leaveBy[r.leave_code]?.is_day_off ? { background: c, color: contrastText(c) } : undefined}>
+                        <td key={d} className={"rg-cell" + ([0, 6].includes(dowOf(d)) ? " wkend" : "") + (d === today ? " today" : "") + (r?.leave_code ? (leaveBy[r.leave_code]?.is_day_off ? " rg-off" : " rg-leave") : r?.shift_code ? " rg-work" + (r.shift_code === "WO" ? " rg-wo" : "") + (r.half_leave_code ? " rg-half" : "") : "") + (iss.length ? " rule-bad" : "")} title={iss.length ? iss.join("\n") : leaveBy[r?.leave_code]?.name || shiftBy[r?.shift_code]?.name} style={r?.leave_code && c && !leaveBy[r.leave_code]?.is_day_off ? { background: c, color: contrastText(c) } : r?.shift_code === "WO" && c ? { background: c, color: contrastText(c) } : undefined}>
                           {can ? (
-                            <select aria-label={`${e.emp_code} ${d}`} value={v} onChange={(ev) => setCell(d, e, ev.target.value)}>
-                              <option value=""></option>
-                              {shifts.filter((s) => s.active || v.startsWith("S:" + s.code + "|")).map((s) => <option key={s.code} value={"S:" + s.code + "|" + (s.default_work_mode || "OFFICE")}>{s.code}</option>)}
-                              {leaves.filter((l) => l.active || v === "L:" + l.code).map((l) => <option key={l.code} value={"L:" + l.code}>{l.code}</option>)}
+                            <>
+                            {/* ช่องปฏิทินแสดงแค่ตัวย่อ แต่รายการตอนเลือกแสดงชื่อเต็ม (select โปร่งใสวางทับตัวย่อ) */}
+                            <span className="rg-code" aria-hidden="true">{r ? (r.shift_code ? r.shift_code + (r.half_leave_code ? " ½" + r.half_leave_code : "") : r.leave_code) : ""}</span>
+                            <select className="rg-pick" aria-label={`${e.emp_code} ${d}`} title={r ? (r.shift_code ? `${r.shift_code} · ${shiftBy[r.shift_code]?.name || ""}${r.half_leave_code ? ` + ${leaveBy[r.half_leave_code]?.name || r.half_leave_code}ครึ่งวัน` : ""}` : `${r.leave_code} · ${leaveBy[r.leave_code]?.name || ""}`) : "ว่าง = วันทำงานปกติ"} value={v} onChange={(ev) => setCell(d, e, ev.target.value)}>
+                              <option value="">— ว่าง (วันทำงานปกติ)</option>
+                              <optgroup label="วันทำงาน (กะ)">{shifts.filter((s) => s.active || v.startsWith("S:" + s.code + "|")).map((s) => <option key={s.code} value={"S:" + s.code + "|" + (s.default_work_mode || "OFFICE")}>{s.code} · {s.name}</option>)}</optgroup>
+                              <optgroup label="วันหยุด / ลา">{leaves.filter((l) => l.active || v === "L:" + l.code).map((l) => <option key={l.code} value={"L:" + l.code}>{l.code} · {l.name}</option>)}</optgroup>
                               {(() => { const sc = r?.shift_code && r.shift_code !== "WO" ? r.shift_code : shifts.find((s) => s.active && s.code !== "WO")?.code; const base = sc ? "S:" + sc + "|" + (r?.shift_code === sc ? modeOfRow(r) : shiftBy[sc]?.default_work_mode || "OFFICE") : null;
-                                const opts = halfLeaves.map((l) => base && <option key={"h" + l.code} value={base + "|" + l.code}>½{l.code}</option>);
-                                if (r?.half_leave_code && !halfLeaves.some((l) => v === base + "|" + l.code)) opts.push(<option key="hcur" value={v}>½{r.half_leave_code}</option>);
-                                return opts; })()}
+                                const opts = halfLeaves.map((l) => base && <option key={"h" + l.code} value={base + "|" + l.code}>½{l.code} · {l.name}ครึ่งวัน (ทำงานกะ {sc} อีกครึ่งวัน)</option>);
+                                if (r?.half_leave_code && !halfLeaves.some((l) => v === base + "|" + l.code)) opts.push(<option key="hcur" value={v}>½{r.half_leave_code} · {leaveBy[r.half_leave_code]?.name || r.half_leave_code}ครึ่งวัน</option>);
+                                return opts.some(Boolean) ? <optgroup label="ลาครึ่งวัน">{opts}</optgroup> : null; })()}
                             </select>
+                            </>
                           ) : <span>{r ? (r.shift_code ? r.shift_code + (r.half_leave_code ? " ½" + r.half_leave_code : "") : r.leave_code) : ""}</span>}
                         </td>
                       );
@@ -333,16 +348,16 @@ export default function Roster({ app }) {
             </tbody>
             <tfoot>
               {/* แถวนับคนต่อกะ: กะหลักแสดงเสมอ · กะอื่น (เช่น WO ทำงานในวันหยุด) แสดงเฉพาะเดือนที่มี · ชื่อแถวบอกกะชัดเจน */}
-              {shifts.filter((s) => s.active).filter((s, i, all) => i === 0 || all.length === 1 || emps.some((e) => dates.some((d) => rows.get(keyOf(d, e.id))?.shift_code === s.code))).map((s, i, shown) => (
+              {shifts.filter((s) => s.active).filter((s, i, all) => i === 0 || all.length === 1 || shownEmps.some((e) => dates.some((d) => rows.get(keyOf(d, e.id))?.shift_code === s.code))).map((s, i, shown) => (
                 <tr key={s.code}>
                   <td className="rg-name"><span className="muted small">{shown.length > 1 ? `${s.code === "WO" ? "ทำงานในวันหยุด" : "คนทำงาน"} (${s.code})` : "คนทำงาน"}</span></td>
-                  {dates.map((d) => <td key={d} className="rg-count">{emps.filter((e) => rows.get(keyOf(d, e.id))?.shift_code === s.code).length || ""}</td>)}
+                  {dates.map((d) => <td key={d} className="rg-count">{shownEmps.filter((e) => rows.get(keyOf(d, e.id))?.shift_code === s.code).length || ""}</td>)}
                   <td colSpan={3} />
                 </tr>
               ))}
               <tr>
                 <td className="rg-name"><span className="muted small">หยุด / ลา</span></td>
-                {dates.map((d) => <td key={d} className="rg-count">{emps.filter((e) => rows.get(keyOf(d, e.id))?.leave_code).length || ""}</td>)}
+                {dates.map((d) => <td key={d} className="rg-count">{shownEmps.filter((e) => rows.get(keyOf(d, e.id))?.leave_code).length || ""}</td>)}
                 <td colSpan={3} />
               </tr>
             </tfoot>
@@ -350,6 +365,7 @@ export default function Roster({ app }) {
         </div>
         {!emps.length && <p className="muted small" style={{ padding: 16 }}>ยังไม่มีพนักงานในทีมนี้ — เพิ่มที่เมนู "พนักงาน"</p>}
       </div>
+      {showStats && <RosterStatsDeep st={st} leaveBy={leaveBy} />}
       {dayOpen && <DayPanel date={dayOpen} emps={emps} rows={rows} keyOf={keyOf} leaveBy={leaveBy} teamBy={teamBy} fc={fc} actualOf={actualOf} onClose={() => setDayOpen(null)} />}
       {empOpen && <PersonPanel emp={empOpen} dates={dates} rows={rows} keyOf={keyOf} leaveBy={leaveBy} teamBy={teamBy} fc={fc} actualOf={actualOf} onClose={() => setEmpOpen(null)} />}
       {bulk && <BulkFillModal employees={emps} shifts={shifts.filter((s) => s.active)} leaves={leaves.filter((l) => l.active)} year={year} month={month} onApply={applyBulk} onClose={() => setBulk(false)} />}

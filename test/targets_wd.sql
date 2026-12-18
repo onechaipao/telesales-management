@@ -70,3 +70,8 @@ do $$ begin
   if (select (public.game_get_setting('roster_check') ->> 'off_worked')) is null then raise exception 'FAIL roster_check setting'; end if;
   raise notice 'OK roster_check setting defaults %', public._setting('roster_check');
 end $$;
+do $$ begin
+  if exists (select 1 from public.roles where code <> 'STAFF' and not permissions ? 'viewRosterStats') then raise exception 'FAIL viewRosterStats not seeded'; end if;
+  if exists (select 1 from public.roles where code = 'STAFF' and permissions ? 'viewRosterStats') then raise exception 'FAIL viewRosterStats on STAFF'; end if;
+  raise notice 'OK viewRosterStats seeded on % supervisor roles', (select count(*) from public.roles where code <> 'STAFF');
+end $$;
