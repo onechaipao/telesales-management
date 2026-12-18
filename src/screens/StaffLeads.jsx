@@ -1,4 +1,6 @@
 // ลีดของฉัน (พนักงาน): ตารางเรียง/กรองได้ · วางแผนโทรเองได้ (☆) ระบบแค่เตือน · กดแถวเปิดป๊อปอัปบันทึกผล
+import { useStockLookup, stockOf } from "../lib/stock";
+import { StockBadge, StockThumb, StockCard } from "./Stock";
 // คอลัมน์และสิทธิ์มาจาก my_lead_fields (ซ่อน / ดูอย่างเดียว / แก้ได้) · บันทึกผ่าน lead_update_round ซึ่งตรวจสิทธิ์ซ้ำ
 import { useState, useEffect, useMemo, useCallback, Fragment } from "react";
 import { Star, ChevronLeft, ChevronRight, Save, Search } from "lucide-react";
@@ -49,6 +51,7 @@ export default function StaffLeads({ supabase }) {
     return true;
   }), [rows, q, only, stars, today]);
   const count = (fn) => (rows || []).filter(fn).length;
+  const stock = useStockLookup(supabase, [...new Set((rows || []).map((r) => r.vals.code).filter(Boolean))], [...new Set((rows || []).map((r) => r.vals.abprod).filter(Boolean))]);
   const toggleStar = (id) => setStars((s) => { const n = { ...s }; if (n[id]) delete n[id]; else n[id] = 1; saveStars(n); return n; });
 
   if (err) return <div className="banner-error">{err}</div>;
@@ -57,6 +60,8 @@ export default function StaffLeads({ supabase }) {
   const cols = [
     { key: "star", label: "☆", sortable: true, value: (r) => (stars[r.round_id] ? 1 : 0), render: (r) => <button className="icon-btn" aria-label={stars[r.round_id] ? "เอาออกจากแผน" : "ใส่ในแผนโทร"} aria-pressed={!!stars[r.round_id]} onClick={(e) => { e.stopPropagation(); toggleStar(r.round_id); }}><Star size={16} fill={stars[r.round_id] ? "#E2A400" : "none"} color={stars[r.round_id] ? "#E2A400" : "currentColor"} /></button> },
     { key: "order_no", label: "เลขออเดอร์", value: (r) => r.order_no, render: (r) => <span className="mono">{r.order_no}</span> },
+    { key: "_stock", label: "สต็อก", value: (r) => stockOf(stock, r.vals.code)?.available ?? -1e9, render: (r) => { const s = stockOf(stock, r.vals.code);
+      return r.vals.code ? <span className="stk-cell"><StockThumb src={s?.image} size={30} alt={r.vals.p} /><StockBadge s={s} compact /></span> : ""; } },
     ...fields.filter((f) => f.key !== "o").map((f) => ({ key: f.key, label: f.label, num: ["money", "number"].includes(f.kind), value: (r) => r.vals[f.key] ?? null,
       render: (r) => { const v = r.vals[f.key]; if (v == null) return f.key === "last" ? <span className="muted small">ยังไม่โทร</span> : ""; const c = f.kind === "list" && optColor(f.key, v);
         return c ? <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}><i style={{ width: 8, height: 8, borderRadius: 4, background: c, display: "inline-block" }} />{v}</span>
@@ -78,13 +83,13 @@ export default function StaffLeads({ supabase }) {
           initialSort={view === "open" ? { key: "cb", dir: 1 } : { key: "order_no", dir: -1 }} emptyText={view === "open" ? "ไม่มีลีดในมือ" : "ยังไม่มีลีดที่ปิดใน 30 วัน"} />
       </div>
       <p className="muted small">กดแถวเพื่อบันทึกผล · ☆ ใส่ลีดในแผนโทรของคุณเอง โทรตามลำดับที่สะดวกได้ · คอลัมน์ที่เห็นและแก้ได้ตั้งโดยผู้ดูแลระบบ</p>
-      {open && <LeadPopup supabase={supabase} fields={fields} F={F} list={list} roundId={open} setRoundId={setOpen} readOnly={view === "done"}
+      {open && <LeadPopup stock={stock} supabase={supabase} fields={fields} F={F} list={list} roundId={open} setRoundId={setOpen} readOnly={view === "done"}
         onSaved={load} onClose={() => setOpen(null)} />}
     </div>
   );
 }
 
-function LeadPopup({ supabase, fields, F, list, roundId, setRoundId, readOnly, onSaved, onClose }) {
+function LeadPopup({ stock, supabase, fields, F, list, roundId, setRoundId, readOnly, onSaved, onClose }) {
   const ix = list.findIndex((r) => r.round_id === roundId), row = list[ix];
   const [vals, setVals] = useState({});
   const [hist, setHist] = useState([]);
@@ -153,6 +158,10 @@ function LeadPopup({ supabase, fields, F, list, roundId, setRoundId, readOnly, o
             <button className="btn-primary" onClick={() => save(true)} disabled={busy}>{busy ? "กำลังบันทึก…" : "บันทึกแล้วไปลีดถัดไป"}</button></div>}
         </div>
         <div>
+          {(row.vals.code || row.vals.abprod) && <div className="stk-pop">
+            {row.vals.code && <StockCard s={stockOf(stock, row.vals.code)} label="สินค้าเดิมของลูกค้า" />}
+            {row.vals.abprod && <StockCard s={stockOf(stock, null, row.vals.abprod)} label="สินค้าที่เสนอขาย" />}
+          </div>}
           <div className="small" style={{ fontWeight: 600, marginBottom: 6 }}>ข้อมูลลีด</div>
           <dl style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 10px", margin: "0 0 14px", fontSize: 13 }}>
             {fields.filter((f) => f.access === "view" || readOnly).map((f) => row.vals[f.key] != null && <Fragment key={f.key}><dt className="muted">{f.label}</dt><dd style={{ margin: 0 }}>{fmtVal(f, row.vals[f.key])}</dd></Fragment>)}

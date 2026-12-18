@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react"
 import {
   LayoutDashboard, Users, CalendarDays, LayoutGrid, Upload, Store, Settings2, UserCog,
   LogOut, KeyRound, Eye, EyeOff, Save, AlertCircle, GitCompareArrows, Scale, TrendingUp, Microscope, Inbox, Megaphone, Coins, BookOpen, ShieldCheck,
-  FileSpreadsheet, Split, SlidersHorizontal, Columns3, Activity, ListChecks, MessageCircle, Award, Target,
+  FileSpreadsheet, Split, SlidersHorizontal, Columns3, Activity, ListChecks, MessageCircle, Award, Target, Package, ClipboardList,
 } from "lucide-react";
 import { supabase, isSupabaseConfigured, setViewAs } from "./supabaseClient";
 import { Modal, Field, NavItem } from "./ui";
@@ -34,6 +34,8 @@ const LeadFields = lazy(() => import("./screens/LeadFields"));
 const LevelAdmin = lazy(() => import("./screens/LevelAdmin"));
 const ChatAdmin = lazy(() => import("./screens/ChatAdmin"));
 const MissionAdmin = lazy(() => import("./screens/MissionAdmin"));
+const StockPage = lazy(() => import("./screens/Stock"));
+const DailyReport = lazy(() => import("./screens/DailyReport"));
 
 const APP_TITLE = "TSM · Telesales Management";
 const APP_SUB = "ระบบบริหารทีม Telesale";
@@ -305,6 +307,8 @@ export default function App() {
       { key: "roster", icon: CalendarDays, label: "ตารางวันหยุด" },
       ...(perms.manageLeads ? [{ key: "leadimport", icon: FileSpreadsheet, label: "นำเข้าลีด" }, { key: "leadalloc", icon: Split, label: "แบ่งลีด" }, { key: "leadtrack", icon: Activity, label: "ติดตามลีดวันนี้" }, { key: "leadlist", icon: ListChecks, label: "รายการลีด" }, { key: "leadrules", icon: SlidersHorizontal, label: "ตั้งค่าการแบ่งลีด" }] : []),
       ...(perms.manageUsers ? [{ key: "leadfields", icon: Columns3, label: "จัดการคอลัมน์ลีด" }] : []),
+      { key: "stock", icon: Package, label: "สต็อกสินค้า" },
+      { key: "daily", icon: ClipboardList, label: "รายงานประจำวัน" },
       { key: "requests", icon: Inbox, label: "คำขอพนักงาน", badge: pendingReq },
     ]],
     ...(perms.manageCommission ? [["ยอดและค่าตอบแทน", [{ key: "targets", icon: TrendingUp, label: "เป้าหมาย" }, { key: "commission", icon: Coins, label: "ค่าคอม" }]]] : []),
@@ -371,6 +375,8 @@ export default function App() {
         {tab === "leadlist" && perms.manageLeads && <LeadList app={app} />}
         {tab === "leadfields" && perms.manageUsers && <LeadFields app={app} />}
         {tab === "chat" && (perms.chatSup || perms.manageUsers) && <ChatAdmin app={app} />}
+        {tab === "stock" && <StockPage supabase={supabase} canImport={!!(perms.manageLeads || perms.manageSales || perms.manageUsers)} flash={flash} fail={fail} />}
+        {tab === "daily" && <DailyReport app={app} />}
         {tab === "missions" && (perms.assignMissions || perms.manageUsers) && <MissionAdmin app={app} />}
         {tab === "level" && perms.manageUsers && <LevelAdmin app={app} />}
         {tab === "employees" && <Employees app={app} />}

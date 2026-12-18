@@ -1,7 +1,7 @@
 import { VERSION_TEXT } from "../version";
 import TsmLogo from "../components/TsmLogo";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { Bell, MessageCircle, BarChart3, Users as UsersIcon, Eye, Settings, Copy, Check, LogOut, TrendingUp, CalendarDays, LayoutGrid, Inbox, KeyRound, ChevronLeft, ChevronRight, ShieldAlert, Send, X, Megaphone, Pin, AlertTriangle, Home as HomeIcon, Menu, BookOpen, PhoneCall, ShieldCheck } from "lucide-react";
+import { Bell, MessageCircle, BarChart3, Users as UsersIcon, Eye, Settings, Copy, Check, LogOut, TrendingUp, CalendarDays, LayoutGrid, Inbox, KeyRound, ChevronLeft, ChevronRight, ShieldAlert, Send, X, Megaphone, Pin, AlertTriangle, Home as HomeIcon, Menu, BookOpen, PhoneCall, ShieldCheck , Package } from "lucide-react";
 import {
   ComposedChart, LineChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ReferenceArea,
 } from "recharts";
@@ -12,6 +12,7 @@ import { RichView, textOf } from "../lib/richText";
 import ErrorBoundary from "../components/ErrorBoundary";
 import { MyPerformance, useLevelChange, LevelBanner } from "./StaffGame";
 import { MyCalendar } from "./StaffCalendar";
+import StockPage from "./Stock";
 import { SalesQuality } from "./StaffQuality";
 import { MyDeep } from "./StaffDeep";
 import { TeamFeed } from "./StaffTeam";
@@ -371,12 +372,12 @@ function NewsList({ news, onRead }) {
 /* ---------------- shell ---------------- */
 const SECTIONS = {
   home: [HomeIcon, "หน้าแรก"], leads: [PhoneCall, "ลีดของฉัน"], perf: [TrendingUp, "ผลงานของฉัน"], deep: [BarChart3, "วิเคราะห์เชิงลึก"], qa: [ShieldCheck, "คุณภาพการขาย"],
-  roster: [CalendarDays, "ปฏิทินของฉัน"], team: [UsersIcon, "ทีมของฉัน"], chat: [MessageCircle, "แชท"], req: [Inbox, "ขอลา / สลับวันหยุด"], kb: [BookOpen, "คลังความรู้"], news: [Megaphone, "ข่าวสาร"], acc: [Settings, "โปรไฟล์ / ตั้งค่า"],
+  roster: [CalendarDays, "ปฏิทินของฉัน"], team: [UsersIcon, "ทีมของฉัน"], chat: [MessageCircle, "แชท"], req: [Inbox, "ขอลา / สลับวันหยุด"], stock: [Package, "สต็อกสินค้า"], kb: [BookOpen, "คลังความรู้"], news: [Megaphone, "ข่าวสาร"], acc: [Settings, "โปรไฟล์ / ตั้งค่า"],
 };
 const SUBTITLE = {
   home: "ภาพรวมวันนี้และเดือนนี้", leads: "ลีดในมือ วางแผนโทรเอง กดแถวเพื่อบันทึกผล", qa: "ส่วนที่ดี ส่วนที่ต้องปรับปรุง และคำแนะนำ · จากระบบ QAM ทุกวัน 19:00", perf: "เลเวลอาชีพ ความท้าทาย ไต่อันดับ และคำแนะนำจากผลงาน", roster: "วันทำงาน วันหยุด ยอดรายวัน และนัดโทรกลับ",
   deep: "จุดแข็ง จุดอ่อน แนวโน้ม และอันดับในทีม", team: "ความเคลื่อนไหวในทีม ปรบมือ และส่งกำลังใจ", chat: "คุยกับทีม ปรึกษาซุป และแชทส่วนตัว",
-  pages: "เพจที่ได้รับมอบหมายในแต่ละวัน", req: "ยื่นและติดตามคำขอลา / สลับวันหยุด", kb: "สคริปต์ ข้อมูลสินค้า และวิธีทำงาน", news: "ประกาศจากหัวหน้าและผู้ดูแล", acc: "ข้อมูลของฉัน และการเปลี่ยนรหัสผ่าน",
+  stock: "สต็อกสินค้าในลีดของฉันและสต็อกทั้งหมด · ก่อนเสนอขายเช็กว่ายังมีของ", pages: "เพจที่ได้รับมอบหมายในแต่ละวัน", req: "ยื่นและติดตามคำขอลา / สลับวันหยุด", kb: "สคริปต์ ข้อมูลสินค้า และวิธีทำงาน", news: "ประกาศจากหัวหน้าและผู้ดูแล", acc: "ข้อมูลของฉัน และการเปลี่ยนรหัสผ่าน",
 };
 export default function StaffApp({ supabase, onLogout, viewAs = null }) {
   const [info, setInfo] = useState(null);
@@ -471,6 +472,7 @@ export default function StaffApp({ supabase, onLogout, viewAs = null }) {
               {tab === "chat" && (viewAs ? <div className="card muted">แชทไม่แสดงในมุมมองพนักงาน เพื่อความเป็นส่วนตัวของพนักงาน</div> : <Chat supabase={supabase} draft={chatDraft} onDraftUsed={() => setChatDraft(null)} />)}
               {tab === "req" && <MyRequests supabase={supabase} incoming={incoming} reloadIncoming={loadIncoming} />}
               {tab === "kb" && <Knowledge supabase={supabase} info={info} />}
+              {tab === "stock" && <StockPage supabase={supabase} staff />}
               {tab === "acc" && <Profile supabase={supabase} info={info} viewing={!!viewAs} />}
             </>}
           </ErrorBoundary></main>

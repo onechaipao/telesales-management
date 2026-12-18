@@ -1,4 +1,6 @@
 // รายการลีด (ผู้ใช้ภายใน): กรอง · เรียง · ดูประวัติทุกรอบ · ส่งออกเป็นไฟล์ 13 คอลัมน์แบบ Sup Assign เดิม
+import { useStockLookup, stockOf } from "../lib/stock";
+import { StockBadge } from "./Stock";
 import { useState, useEffect, useCallback, useMemo, Fragment } from "react";
 import * as XLSX from "xlsx";
 import { Download, Search, ChevronLeft, ChevronRight } from "lucide-react";
@@ -58,9 +60,11 @@ export default function LeadList({ app }) {
   const F = Object.fromEntries(fields.map((x) => [x.key, x]));
   const color = (k, v) => opts[k]?.find((o) => o.label === v)?.color;
   const dot = (k, v) => v ? <span style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><i style={{ width: 8, height: 8, borderRadius: 4, background: color(k, v) || "#C7CDD4", display: "inline-block" }} />{v}</span> : null;
+  const stock = useStockLookup(app.supabase, [...new Set((res?.rows || []).map((r) => r.vals.code).filter(Boolean))], []);
   const cols = [
     { key: "order_no", label: "เลขออเดอร์", value: (r) => r.order_no, render: (r) => <span className="mono">{r.order_no}</span> },
     { key: "p", label: "สินค้า", value: (r) => r.vals.p, render: (r) => <span title={r.vals.p}>{String(r.vals.p || "").slice(0, 32)}</span> },
+    { key: "_stock", label: "สต็อก", value: (r) => stockOf(stock, r.vals.code)?.available ?? -1e9, render: (r) => (r.vals.code ? <StockBadge s={stockOf(stock, r.vals.code)} compact /> : "") },
     { key: "team", label: "ทีม", value: (r) => r.team }, { key: "round_no", label: "รอบ", num: true, value: (r) => r.round_no },
     { key: "status", label: "สถานะ", value: (r) => r.status, render: (r) => STATUS[r.status] || r.status },
     { key: "nickname", label: "ผู้ถือ", value: (r) => r.emp_code || "", render: (r) => r.nickname || r.emp_code ? <><b>{r.nickname}</b> <span className="muted small">{r.emp_code}</span></> : "" },

@@ -1544,3 +1544,31 @@ th.num .th-sort { justify-content:flex-end; }
 .emp-stats { display:grid; gap:14px; margin-top:16px; }
 .emp-charts { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:14px; }
 .emp-charts h4 { margin:0 0 8px; }
+/* สต็อกสินค้า */
+.stk-thumb { border-radius:8px; object-fit:cover; background:#F2F4F7; border:1px solid #E4E7EC; flex-shrink:0; display:block; }
+.stk-thumb.empty { display:grid; place-items:center; color:#98A2B3; }
+.stk-badge { display:inline-block; font-size:12px; font-weight:700; padding:2px 9px; border-radius:99px; white-space:nowrap; }
+.stk-cell { display:inline-flex; align-items:center; gap:6px; }
+.stk-pop { display:grid; gap:8px; margin-bottom:14px; }
+.stk-card { display:flex; gap:10px; align-items:center; padding:10px; border-radius:12px; border:1px solid #E4E7EC; background:#FAFBFC; }
+.stk-card > div { display:grid; gap:2px; min-width:0; } .stk-card b { font-size:13.5px; }
+.stk-card-n { margin-left:auto; text-align:right; justify-items:end; }
+.stk-head { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
+.stk-top { display:grid; grid-template-columns:minmax(0,2fr) minmax(260px,1fr); gap:14px; align-items:start; }
+.stk-top .sx-tiles { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.stk-tile { text-align:left; cursor:pointer; font:inherit; } .stk-tile.on { outline:2px solid #0F766E; }
+.stk-sec { display:flex; gap:10px; align-items:center; flex-wrap:wrap; padding:14px 16px 10px; } .stk-sec h4 { margin:0; }
+.stk-search { display:inline-flex; align-items:center; gap:6px; flex:1 1 220px; } .stk-search input { flex:1; }
+.stk-tbl td { vertical-align:middle; }
+@media (max-width: 860px) { .stk-top { grid-template-columns:1fr; } }
+/* รายงานประจำวัน */
+.dr-top { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(280px,1fr); gap:14px; margin-bottom:14px; align-items:start; }
+.dr-top .sx-tiles { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.dr-tbl th, .dr-tbl td { white-space:nowrap; font-size:12.5px; padding:6px 8px; }
+.dr-tbl thead th { position:sticky; top:0; background:#F8FAFC; z-index:1; }
+.dr-tbl thead tr.dr-groups th { top:0; text-align:center; font-size:12px; } .dr-tbl thead tr:nth-child(2) th { top:28px; }
+.dr-tbl th.dr-lead { background:#EAF2FF; } .dr-tbl th.dr-tls { background:#E8F7FA; }
+.dr-total td { background:#ECFDF3; font-weight:700; } .dr-team td { font-weight:600; }
+.dr-t-A td:first-child { box-shadow:inset 3px 0 #2563EB; } .dr-t-B td:first-child { box-shadow:inset 3px 0 #16A34A; } .dr-t-C td:first-child { box-shadow:inset 3px 0 #EA580C; }
+.dr-off { color:#667085; } .dr-leave { color:#B42318; }
+@media (max-width: 960px) { .dr-top { grid-template-columns:1fr; } }
