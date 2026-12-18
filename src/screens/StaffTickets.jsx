@@ -37,27 +37,29 @@ export function TicketForm({ supabase, initial = [], onClose, onDone }) {
     onDone(data);
   };
   return (
-    <Modal title="เปิด Ticket ถึงหัวหน้า" onClose={() => !busy && onClose()}>
+    <Modal title="เปิด Ticket ถึงหัวหน้า" wide onClose={() => !busy && onClose()}>
       <div className="tkf">
         <label className="tkf-l"><span>หัวข้อ <span className="tkf-req">*</span></span>
           <input type="text" maxLength={150} value={f.subject} placeholder="เช่น ลูกค้าถามสถานะพัสดุ" aria-invalid={tried && !!errS} onChange={(e) => setF({ ...f, subject: e.target.value })} autoFocus />
           {tried && errS && <span className="tkf-err">{errS}</span>}</label>
+        <div className="tkf-row">
         <label className="tkf-l"><span>หมวดหมู่ปัญหา <span className="tkf-req">*</span></span>
           <select value={f.category} aria-invalid={tried && !!errC} onChange={(e) => setF({ ...f, category: e.target.value })}>
             <option value="">— เลือกหมวดหมู่ —</option>{cats.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select>
           {tried && errC && <span className="tkf-err">{errC}</span>}</label>
-        <div className="tkf-l">ความเร่งด่วน
+        <div className="tkf-l"><span>ความเร่งด่วน</span>
           <div className="seg" style={{ margin: 0 }}>{Object.entries(URG).map(([k, [l]]) =>
             <button key={k} type="button" className={"seg-btn" + (f.urgency === k ? " on" : "")} onClick={() => setF({ ...f, urgency: k })}>{l}</button>)}</div></div>
-        <div className="tkf-l">ออเดอร์ที่เกี่ยวข้อง <span className="muted">ไม่บังคับ</span>
+        </div>
+        <div className="tkf-l"><span>ออเดอร์ที่เกี่ยวข้อง <span className="muted">(ไม่บังคับ)</span></span>
           {docs.length > 0 && <div className="tkf-chips">{docs.map((o) => <span key={o.id} className="tkf-chip">{o.no}
             <button type="button" aria-label={`นำออเดอร์ ${o.no} ออก`} onClick={() => setDocs((l) => l.filter((x) => x.id !== o.id))}><X size={12} /></button></span>)}</div>}
           <div className="tkf-search"><Search size={14} /><input type="search" value={q} placeholder={all ? "ค้นเลขออเดอร์ของฉัน (90 วันล่าสุด)" : "กำลังโหลดออเดอร์…"} disabled={!all} onChange={(e) => setQ(e.target.value)} /></div>
           {q.trim() && all && <div className="tkf-hits">{hits.length ? hits.map((o) => <button key={o.id} type="button" onClick={() => { setDocs((l) => [...l, o]); setQ(""); }}><Plus size={13} /> {o.no}</button>)
             : <span className="muted small">ไม่พบออเดอร์นี้ในรายการของคุณ</span>}</div>}
         </div>
-        <label className="tkf-l">รายละเอียดถึงหัวหน้า <span className="muted">ไม่บังคับ</span>
-          <textarea rows={4} maxLength={2000} value={f.note} placeholder="เช่น ลูกค้าโทรตามของ ขอให้ช่วยประสานขนส่ง" onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
+        <label className="tkf-l"><span>รายละเอียดถึงหัวหน้า <span className="muted">(ไม่บังคับ)</span></span>
+          <textarea rows={3} maxLength={2000} value={f.note} placeholder="เช่น ลูกค้าโทรตามของ ขอให้ช่วยประสานขนส่ง" onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
         {msg && <p className="os-warn" style={{ margin: 0 }}>{msg}</p>}
         <div className="tkf-acts">
           <button type="button" className="btn-ghost" disabled={busy} onClick={onClose}>ยกเลิก</button>
