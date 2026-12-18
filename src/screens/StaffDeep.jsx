@@ -3,6 +3,7 @@ import { useState, useEffect, useMemo } from "react";
 import { ResponsiveContainer, ComposedChart, BarChart, Bar, Line, XAxis, YAxis, Tooltip, CartesianGrid, Cell, ReferenceLine } from "recharts";
 import { TrendingUp as Climb } from "lucide-react";
 import { thb, todayIso, addDays } from "../lib/helpers";
+import { MyLeadDeep } from "./LeadDeep";
 
 const METRICS = {
   orders_per_day: ["ออเดอร์ต่อวัน", (v) => (v == null ? "–" : (+v).toFixed(1)), "ปิดการขายได้กี่ออเดอร์ต่อวันทำงาน"],
@@ -23,6 +24,16 @@ const ADVICE = {
 const DOW = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
 
 export function MyDeep({ supabase }) {
+  const [view, setView] = useState("lead");
+  return (
+    <div className="sx-stack">
+      <div className="sx-row"><div className="seg">{[["lead", "การจัดการลีด (เรียลไทม์)"], ["perf", "ผลงานจากชีตยอดขาย"]].map(([v, l]) => <button key={v} type="button" className={"seg-btn" + (view === v ? " on" : "")} onClick={() => setView(v)}>{l}</button>)}</div></div>
+      {view === "lead" ? <MyLeadDeep supabase={supabase} /> : <MyPerfDeep supabase={supabase} />}
+    </div>
+  );
+}
+
+function MyPerfDeep({ supabase }) {
   const t = todayIso();
   const [range, setRange] = useState(30);
   const [cmp, setCmp] = useState(null);
