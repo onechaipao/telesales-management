@@ -99,12 +99,11 @@ export default function StaffOrderStatus({ supabase }) {
     [ST.rt[0], ST.rt[1], me.rt, a.a_rt, `ตีกลับ ${pc(adv.r.rt)}${t?.rt != null ? ` · ทีม ${pc(+t.rt)}` : ""}`],
     [ST.cn[0], ST.cn[1], me.cn, a.a_cn, `${pc(adv.r.cn)} ของออเดอร์${t?.cn != null ? ` · ทีม ${pc(+t.cn)}` : ""}`],
   ];
-  // แสดงเฉพาะข้อมูลที่มีในไฟล์ BC จริง (สถานะ · วันที่รับคืนจากใบ SR · จำนวนวัน) ไม่เดาสาเหตุรายออเดอร์
   const problem = (o) => {
-    const extra = o.rs ? <div className="muted small">หมายเหตุใน BC: {o.rs}</div> : null;
-    if (o.s === "tr") return <span>อยู่ระหว่างขนส่ง <b style={o.late ? { color: "#B42318" } : null}>{o.age} วัน</b> <span className="muted small">นับจาก{o.sd ? "วันจัดส่ง" : "วันสั่ง"}</span>{extra}</span>;
-    if (o.s === "rt") return <span>ตีกลับ · {o.rdt ? `รับคืน (SR) ${dshort(o.rdt)}` : <span className="muted">ยังไม่มีใบ SR</span>}{extra}</span>;
-    return <span>ยกเลิก{extra}</span>;
+    const extra = o.rs ? <div className="muted small">{o.rs}</div> : null;
+    if (o.s === "tr") return <span>ยังไม่ถึงลูกค้า · <b style={o.late ? { color: "#B42318" } : null}>{o.age} วัน</b>{o.late ? " เร่งประสานขนส่ง" : ""}{extra}</span>;
+    if (o.s === "rt") return <span>{o.rdt ? `ใบ SR ${dshort(o.rdt)}` : <span className="muted">ยังไม่มีใบ SR</span>}{extra}</span>;
+    return <span>ยกเลิกทั้งออเดอร์{extra}</span>;
   };
   const TONE = { warn: "#B8791F", bad: "#B42318", good: "#0E8A6A" };
 
@@ -141,7 +140,7 @@ export default function StaffOrderStatus({ supabase }) {
             { key: "d", label: "วันที่สั่งซื้อ", value: (o) => o.d + o.no, render: (o) => dshort(o.d) },
             { key: "no", label: "เลขออเดอร์", render: (o) => <b>{o.no}</b> },
             { key: "s", label: "สถานะ", value: (o) => o.s, render: (o) => <Badge s={o.s} /> },
-            { key: "p", label: "รายละเอียด", value: (o) => (o.s === "tr" ? 1000 + (o.age || 0) : o.s === "rt" ? 500 : 0), render: problem },
+            { key: "p", label: "ปัญหา", value: (o) => (o.s === "tr" ? 1000 + (o.age || 0) : o.s === "rt" ? 500 : 0), render: problem },
             { key: "bs", label: "สถานะใน BC" },
             { key: "amt", label: "ยอดเงิน", num: true, render: (o) => money(o.amt) },
           ]} />
