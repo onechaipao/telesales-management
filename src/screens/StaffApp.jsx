@@ -510,7 +510,7 @@ export default function StaffApp({ supabase, onLogout, viewAs = null }) {
               {view === "kb" && <Knowledge supabase={supabase} info={info} />}
               {view === "stock" && <StockPage supabase={supabase} staff />}
               {view === "promos" && <Promotions supabase={supabase} />}
-              {view === "arena" && <Arena supabase={supabase} viewing={!!viewAs} />}
+              {view === "arena" && <Arena supabase={supabase} viewing={!!viewAs} canDuel={sp.duelCreate !== false} />}
               {view === "acc" && <Profile supabase={supabase} info={info} viewing={!!viewAs} />}
             </>}
           </ErrorBoundary></main>

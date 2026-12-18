@@ -1,5 +1,5 @@
 -- v1.33.37 ท้าดวล: เลือกแหล่งข้อมูล "วัดจากลีด" (ค่าเริ่มต้น เรียลไทม์ ตัดสินเช้าวันถัดไป) หรือ "วัดจาก BC" (รอข้อมูลนำเข้าวันสุดท้าย 1–2 วัน)
--- ทุกความยาว (1 / 3 / 7 วัน) ใช้แหล่งเดียวกันตามที่เลือก · ตัววัดที่มีแหล่งเดียว (เช่น รับสาย, Conversion = BC · โทรลีด = ลีด) ใช้แหล่งนั้นเสมอ
+-- ทุกความยาว (1 / 3 / 7 วัน) ใช้แหล่งเดียวกันตามที่เลือก · v1.33.38: Conversion / รับสาย / โทรออก / วันถึงเป้า วัดจากลีดได้ด้วย · เหลือ BC อย่างเดียวคือชั่วโมงคุยสาย
 -- ดวลที่มีอยู่แล้ว: เดิม 1 วันนับจากลีด หลายวันนับจาก BC → คงผลแบบเดิม (ทำครั้งเดียวตอนเพิ่มคอลัมน์ รันซ้ำไม่ทับ)
 do $$ begin
   if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'duels' and column_name = 'source') then
@@ -16,33 +16,39 @@ create index if not exists idx_lead_events_round on public.lead_events(round_id,
 
 -- แหล่งข้อมูลจริงของตัววัด
 create or replace function public._duel_src(p_metric text, p_source text) returns text language sql immutable as $$
-  select case when p_metric in ('conversion', 'answered', 'called', 'days_hit', 'talk_hours', 'basket', 'per_hour') then 'bc'
-              when p_metric in ('orders', 'sales', 'pct_target') then case when p_source = 'bc' then 'bc' else 'lead' end
+  -- ชั่วโมงคุยสายมีเฉพาะใน BC · ลีดไม่มีฟิลด์นี้ · ตัววัดจากลีดล้วน (lead_* โทร โปร นัดโทรกลับ) BC ไม่มีข้อมูลรายลีด
+  select case when p_metric in ('talk_hours', 'per_hour') then 'bc'
+              when p_metric in ('orders', 'sales', 'pct_target', 'conversion', 'answered', 'called', 'days_hit', 'basket') then case when p_source = 'bc' then 'bc' else 'lead' end
               else 'lead' end
 $$;
 
 -- ออเดอร์ / ยอดขาย / เป้า จากลีดในช่วงวันที่ (ตรรกะเดียวกับ "วันนี้ (จากลีด)" บนหน้าแรก แต่คิดทั้งช่วงในครั้งเดียว เฉพาะคนที่ระบุ)
+drop function if exists public._lead_range_values(uuid[], date, date);
 create or replace function public._lead_range_values(p_emps uuid[], p_from date, p_to date)
-returns table (orders int, amt numeric, target numeric)
+returns table (orders int, amt numeric, target numeric, called int, contact int, days_hit int)
 language sql stable security definer set search_path = public as $$
   with lt as (select least(p_to, public._bkk_today()) d),
-  ev as (
-    select distinct on (ev.round_id, (ev.at at time zone 'Asia/Bangkok')::date) ev.round_id, ev.detail -> 'values' ->> 'last' lbl
+  ev as (  -- ผลโทรล่าสุดของแต่ละลีดในแต่ละวัน (เหมือนตัวเลข "วันนี้ (จากลีด)")
+    select distinct on (ev.round_id, (ev.at at time zone 'Asia/Bangkok')::date) ev.round_id, rr.employee_id emp,
+      (ev.at at time zone 'Asia/Bangkok')::date as dy, ev.detail -> 'values' ->> 'last' lbl
     from public.lead_events ev join public.lead_rounds rr on rr.id = ev.round_id
     where rr.employee_id = any(p_emps) and ev.kind = 'update' and ev.detail -> 'values' ? 'last'
       and ev.at >= (p_from::timestamp at time zone 'Asia/Bangkok') and ev.at < (((select d from lt) + 1)::timestamp at time zone 'Asia/Bangkok')
     order by ev.round_id, (ev.at at time zone 'Asia/Bangkok')::date, ev.at desc),
-  sold as (
-    select count(*)::int n, coalesce(sum(case when (rr.data ->> 'amt') ~ '^-?[0-9]+(\.[0-9]+)?$' then (rr.data ->> 'amt')::numeric end), 0) amt
-    from ev join public.lead_rounds rr on rr.id = ev.round_id
-    join public.lead_field_options o on o.field_key = 'last' and o.label = ev.lbl and coalesce((o.flags ->> 'needs_order')::boolean, false)
-    where not exists (select 1 from public.lead_sales s where s.round_id = ev.round_id and s.deleted_at is null)),
-  fs as (
-    select count(*)::int n, coalesce(sum(s.total), 0) amt from public.lead_sales s
-    where s.employee_id = any(p_emps) and s.deleted_at is null
-      and s.created_at >= (p_from::timestamp at time zone 'Asia/Bangkok') and s.created_at < (((select d from lt) + 1)::timestamp at time zone 'Asia/Bangkok'))
-  select (select n from sold) + (select n from fs), (select amt from sold) + (select amt from fs),
-    (select sum(t.target) from public.daily_targets t where t.employee_id = any(p_emps) and t.target > 0 and t.work_date between p_from and (select d from lt))
+  evx as (select ev.*, coalesce((o.flags ->> 'no_contact')::boolean, false) nc, coalesce((o.flags ->> 'needs_order')::boolean, false) sale
+          from ev left join public.lead_field_options o on o.field_key = 'last' and o.label = ev.lbl),
+  sold as (select x.emp, x.dy, count(*)::int n, coalesce(sum(case when (rr.data ->> 'amt') ~ '^-?[0-9]+(\.[0-9]+)?$' then (rr.data ->> 'amt')::numeric end), 0) amt
+           from evx x join public.lead_rounds rr on rr.id = x.round_id
+           where x.sale and not exists (select 1 from public.lead_sales s where s.round_id = x.round_id and s.deleted_at is null) group by 1, 2),
+  fs as (select s.employee_id emp, (s.created_at at time zone 'Asia/Bangkok')::date as dy, count(*)::int n, coalesce(sum(s.total), 0) amt from public.lead_sales s
+         where s.employee_id = any(p_emps) and s.deleted_at is null
+           and s.created_at >= (p_from::timestamp at time zone 'Asia/Bangkok') and s.created_at < (((select d from lt) + 1)::timestamp at time zone 'Asia/Bangkok') group by 1, 2),
+  dd as (select emp, dy, sum(n)::int n, sum(amt) amt from (select * from sold union all select * from fs) u group by 1, 2),
+  tg as (select t.employee_id emp, t.work_date as dy, t.target from public.daily_targets t
+         where t.employee_id = any(p_emps) and t.target > 0 and t.work_date between p_from and (select d from lt))
+  select coalesce((select sum(n) from dd), 0)::int, coalesce((select sum(amt) from dd), 0), (select sum(target) from tg),
+    (select count(*) from evx)::int, (select count(*) from evx where not nc)::int,
+    (select count(*) from tg join dd using (emp, dy) where dd.amt >= tg.target)::int
 $$;
 
 drop function if exists public._duel_avg(uuid[], text, date, date);
@@ -57,11 +63,13 @@ begin
     return (select count(*) from public.lead_sales s where s.deleted_at is null and s.employee_id = any(p_emps)
               and cardinality(s.promo_ids) > 0 and s.created_at >= t0 and s.created_at < t1);
   end if;
+  if p_metric in ('orders', 'sales', 'pct_target', 'conversion', 'answered', 'called', 'days_hit', 'basket') and src = 'lead' then
+    select * into r from public._lead_range_values(p_emps, p_from, p_to);
+    return case p_metric when 'orders' then r.orders when 'sales' then r.amt when 'pct_target' then round(r.amt / nullif(r.target, 0) * 100, 1)
+      when 'conversion' then round(r.orders * 100.0 / nullif(r.contact, 0), 1) when 'answered' then r.contact when 'called' then r.called
+      when 'days_hit' then r.days_hit else round(r.amt / nullif(r.orders, 0)) end;
+  end if;
   if p_metric in ('orders', 'sales', 'pct_target') then
-    if src = 'lead' then
-      select * into r from public._lead_range_values(p_emps, p_from, p_to);
-      return case p_metric when 'orders' then r.orders when 'sales' then r.amt else round(r.amt / nullif(r.target, 0) * 100, 1) end;
-    end if;
     select sum(d.sales) s, sum(d.orders) o, sum(t.target) filter (where d.sales is not null) tg into r
     from public.tls_daily d left join public.daily_targets t on t.employee_id = d.employee_id and t.work_date = d.work_date and t.target > 0
     where d.employee_id = any(p_emps) and d.work_date between p_from and least(p_to, public._bkk_today());

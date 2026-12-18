@@ -16,9 +16,9 @@ do $$ declare j jsonb; did uuid; c int; begin
   select count(distinct team) into c from public.arena_board('month') b; if c < 2 then raise exception 'FAIL board cross team %', c; end if;
   perform count(*) from public.arena_feed();
   perform public.kudos_send('e0000000-0000-0000-0000-000000000004', 'สู้ๆ ข้ามทีม');
-  perform pg_temp.fails($q$select public.duel_create('{"b_emp":"e0000000-0000-0000-0000-000000000004","metric":"sales"}')$q$, 'ใช้ท้าดวลไม่ได้');
+  perform pg_temp.fails($q$select public.duel_create('{"b_emp":"e0000000-0000-0000-0000-000000000004","metric":"sales"}')$q$, 'ท้าดวลไม่ได้');
   did := public.duel_create('{"b_emp":"e0000000-0000-0000-0000-000000000004","metric":"orders"}');
-  perform pg_temp.fails($q$select public.duel_create('{"kind":"team","a_team":"A","b_team":"C","metric":"orders"}')$q$, 'เฉพาะผู้ดูแลและหัวหน้า');
+  perform pg_temp.fails($q$select public.duel_create('{"kind":"team","a_team":"A","b_team":"C","metric":"orders"}')$q$, 'สิทธิ์เสนอท้าดวล');
   perform pg_temp.as_user('a0000000-0000-0000-0000-000000000004');   -- แอน รับคำท้า
   perform public.duel_respond(did, true);
   j := public.arena_duels(); if (select x ->> 'status' from jsonb_array_elements(j) x where (x ->> 'id')::uuid = did) <> 'active' then raise exception 'FAIL duel active %', j; end if;

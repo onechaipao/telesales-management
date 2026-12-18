@@ -364,7 +364,7 @@ export default function App() {
         {view === "stock" && <StockPage supabase={supabase} canImport={!!(perms.manageLeads || perms.manageSales || perms.manageUsers)} flash={flash} fail={fail} />}
         {view === "promos" && <Promotions supabase={supabase} canEdit={!!(perms.manageLeads || perms.manageSales || perms.manageUsers)} />}
         {view === "daily" && <DailyReport app={app} />}
-        {view === "arena" && <Arena supabase={supabase} admin={!!(perms.assignMissions || perms.manageUsers)} canSettings={!!perms.manageUsers} flash={flash} fail={fail} />}
+        {view === "arena" && <Arena supabase={supabase} admin={!!perms.manageDuels} canSettings={!!perms.manageUsers} flash={flash} fail={fail} />}
         {view === "missions" && (perms.assignMissions || perms.manageUsers) && <MissionAdmin app={app} />}
         {view === "level" && perms.manageUsers && <LevelAdmin app={app} />}
         {view === "employees" && <Employees app={app} />}
