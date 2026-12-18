@@ -33,3 +33,5 @@ out=$($DB -f roster_swap.sql 2>&1) || { echo "$out" | grep -E "FAIL|ERROR"; exit
 echo "$out" | grep -E "OK"
 out=$($DB -f stock.sql 2>&1) || { echo "$out" | grep -E "FAIL|ERROR"; exit 1; }
 echo "$out" | grep -E "OK"
+out=$($DB -f sales.sql 2>&1) || { echo "$out" | grep -E "FAIL|ERROR"; exit 1; }
+echo "$out" | grep -E "OK"

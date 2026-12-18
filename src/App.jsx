@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react"
 import {
   LayoutDashboard, Users, CalendarDays, LayoutGrid, Upload, Store, Settings2, UserCog,
   LogOut, KeyRound, Eye, EyeOff, Save, AlertCircle, GitCompareArrows, Scale, TrendingUp, Microscope, Inbox, Megaphone, Coins, BookOpen, ShieldCheck,
-  FileSpreadsheet, Split, SlidersHorizontal, Columns3, Activity, ListChecks, MessageCircle, Award, Target, Package, ClipboardList, ChevronDown,
+  FileSpreadsheet, Split, SlidersHorizontal, Columns3, Activity, ListChecks, MessageCircle, Award, Target, Package, ClipboardList, Gift, ChevronDown,
 } from "lucide-react";
 import { supabase, isSupabaseConfigured, setViewAs } from "./supabaseClient";
 import { Modal, Field, NavItem } from "./ui";
@@ -35,6 +35,7 @@ const LevelAdmin = lazy(() => import("./screens/LevelAdmin"));
 const ChatAdmin = lazy(() => import("./screens/ChatAdmin"));
 const MissionAdmin = lazy(() => import("./screens/MissionAdmin"));
 const StockPage = lazy(() => import("./screens/Stock"));
+const Promotions = lazy(() => import("./screens/Promotions"));
 const DailyReport = lazy(() => import("./screens/DailyReport"));
 
 const APP_TITLE = "TSM · Telesales Management";
@@ -310,7 +311,7 @@ export default function App() {
     ]],
     ["ลีดและสินค้า", [
       ...(perms.manageLeads ? [{ key: "leadimport", icon: FileSpreadsheet, label: "นำเข้าลีด" }, { key: "leadalloc", icon: Split, label: "แบ่งลีด" }, { key: "leadtrack", icon: Activity, label: "ติดตามลีดวันนี้" }, { key: "leadlist", icon: ListChecks, label: "รายการลีด" }] : []),
-      { key: "stock", icon: Package, label: "สต็อกสินค้า" },
+      { key: "stock", icon: Package, label: "สต็อกสินค้า" }, { key: "promos", icon: Gift, label: "โปรโมชั่น" },
       ...(perms.manageLeads ? [{ key: "leadrules", icon: SlidersHorizontal, label: "ตั้งค่าการแบ่งลีด" }] : []),
       ...(perms.manageUsers ? [{ key: "leadfields", icon: Columns3, label: "จัดการคอลัมน์ลีด" }] : []),
     ]],
@@ -376,6 +377,7 @@ export default function App() {
         {tab === "leadfields" && perms.manageUsers && <LeadFields app={app} />}
         {tab === "chat" && (perms.chatSup || perms.manageUsers) && <ChatAdmin app={app} />}
         {tab === "stock" && <StockPage supabase={supabase} canImport={!!(perms.manageLeads || perms.manageSales || perms.manageUsers)} flash={flash} fail={fail} />}
+        {tab === "promos" && <Promotions supabase={supabase} canEdit={!!(perms.manageLeads || perms.manageSales || perms.manageUsers)} />}
         {tab === "daily" && <DailyReport app={app} />}
         {tab === "missions" && (perms.assignMissions || perms.manageUsers) && <MissionAdmin app={app} />}
         {tab === "level" && perms.manageUsers && <LevelAdmin app={app} />}

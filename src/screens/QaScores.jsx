@@ -106,6 +106,11 @@ export default function QaScores({ app }) {
   }, [supabase, month, fail]);
   useEffect(() => { load(); }, [load]);
 
+  const syncBack = async () => {
+    setBusy(true); const { error } = await supabase.rpc("qam_sync_months", { p_months: 6 }); setBusy(false);
+    if (error) return fail("สั่งดึงข้อมูลไม่สำเร็จ: " + error.message);
+    flash("ขอข้อมูล 6 เดือนล่าสุดจาก QAM แล้ว จะเข้ามาภายในไม่กี่นาที (กดโหลดใหม่)");
+  };
   const syncNow = async () => {
     setBusy(true); const { error } = await supabase.rpc("qam_sync_now"); setBusy(false);
     if (error) return fail("สั่งดึงข้อมูลไม่สำเร็จ: " + error.message);
@@ -138,6 +143,7 @@ export default function QaScores({ app }) {
         <select value={team} onChange={(e) => setTeam(e.target.value)} aria-label="ทีม"><option value="">ทุกทีม</option>{teams.map((t) => <option key={t.code} value={t.code}>{t.name}</option>)}</select>
         <button className="btn-secondary" onClick={load}><RefreshCw size={14} /> โหลดใหม่</button>
         {canSync && status?.connected && <button className="btn-secondary" onClick={syncNow} disabled={busy}>ดึงข้อมูลตอนนี้</button>}
+        {canSync && status?.connected && <button className="btn-ghost" onClick={syncBack} disabled={busy}>ดึงย้อนหลัง 6 เดือน</button>}
         {perms.manageUsers && <button className="btn-secondary" onClick={() => setStaffSet(true)}><Eye size={14} /> สิ่งที่พนักงานเห็น</button>}
         {perms.manageUsers && <button className="btn-secondary" onClick={() => setConn(true)}><Link2 size={14} /> เชื่อม QAM</button>}
       </PageHead>

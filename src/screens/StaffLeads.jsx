@@ -1,6 +1,7 @@
 // ลีดของฉัน (พนักงาน): ตารางเรียง/กรองได้ · วางแผนโทรเองได้ (☆) ระบบแค่เตือน · กดแถวเปิดป๊อปอัปบันทึกผล
 import { useStockLookup, stockOf } from "../lib/stock";
 import { StockBadge, StockThumb, StockCard } from "./Stock";
+import LeadSales from "./LeadSales";
 // คอลัมน์และสิทธิ์มาจาก my_lead_fields (ซ่อน / ดูอย่างเดียว / แก้ได้) · บันทึกผ่าน lead_update_round ซึ่งตรวจสิทธิ์ซ้ำ
 import { useState, useEffect, useMemo, useCallback, Fragment } from "react";
 import { Star, ChevronLeft, ChevronRight, Save, Search } from "lucide-react";
@@ -11,7 +12,7 @@ import { thb, todayIso, fmtShort } from "../lib/helpers";
 const STAR_KEY = "tsm-lead-stars";
 const loadStars = () => { try { return JSON.parse(localStorage.getItem(STAR_KEY) || "{}"); } catch { return {}; } };
 const saveStars = (s) => { try { localStorage.setItem(STAR_KEY, JSON.stringify(s)); } catch { /* ไม่มีที่เก็บก็ใช้ในหน้านี้อย่างเดียว */ } };
-const KIND_LABEL = { assign: "ได้รับลีด", import: "นำเข้า", update: "บันทึกผล", move: "ย้ายผู้ถือ", unassign: "คืนเข้าคลัง", release: "ครบวันรอ เข้าคลัง", close: "ปิดรอบ" };
+const KIND_LABEL = { sale_add: "เพิ่มออเดอร์", sale_edit: "แก้ออเดอร์", sale_delete: "ลบออเดอร์", assign: "ได้รับลีด", import: "นำเข้า", update: "บันทึกผล", move: "ย้ายผู้ถือ", unassign: "คืนเข้าคลัง", release: "ครบวันรอ เข้าคลัง", close: "ปิดรอบ" };
 
 export function fmtVal(f, v) {
   if (v == null || v === "") return "";
@@ -22,6 +23,8 @@ export function fmtVal(f, v) {
 }
 
 export default function StaffLeads({ supabase }) {
+  const [me, setMe] = useState("");
+  useEffect(() => { supabase.rpc("my_info").then(({ data }) => { const x = Array.isArray(data) ? data[0] : data; if (x) setMe(`${x.emp_code} ${x.nickname || ""}`.trim()); }); }, [supabase]);
   const [fields, setFields] = useState(null);
   const [view, setView] = useState("open");
   const [rows, setRows] = useState(null);
@@ -83,19 +86,20 @@ export default function StaffLeads({ supabase }) {
           initialSort={view === "open" ? { key: "cb", dir: 1 } : { key: "order_no", dir: -1 }} emptyText={view === "open" ? "ไม่มีลีดในมือ" : "ยังไม่มีลีดที่ปิดใน 30 วัน"} />
       </div>
       <p className="muted small">กดแถวเพื่อบันทึกผล · ☆ ใส่ลีดในแผนโทรของคุณเอง โทรตามลำดับที่สะดวกได้ · คอลัมน์ที่เห็นและแก้ได้ตั้งโดยผู้ดูแลระบบ</p>
-      {open && <LeadPopup stock={stock} supabase={supabase} fields={fields} F={F} list={list} roundId={open} setRoundId={setOpen} readOnly={view === "done"}
+      {open && <LeadPopup me={me} stock={stock} supabase={supabase} fields={fields} F={F} list={list} roundId={open} setRoundId={setOpen} readOnly={view === "done"}
         onSaved={load} onClose={() => setOpen(null)} />}
     </div>
   );
 }
 
-function LeadPopup({ stock, supabase, fields, F, list, roundId, setRoundId, readOnly, onSaved, onClose }) {
+function LeadPopup({ me, stock, supabase, fields, F, list, roundId, setRoundId, readOnly, onSaved, onClose }) {
   const ix = list.findIndex((r) => r.round_id === roundId), row = list[ix];
   const [vals, setVals] = useState({});
   const [hist, setHist] = useState([]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
-  const editable = fields.filter((f) => f.access === "edit" && !readOnly);
+  // เลขออเดอร์ใหม่ / ยอดขาย / ข้อความปิดการขาย มาจาก "ออเดอร์ที่ขายได้" (ไม่ให้พิมพ์ทับ)
+  const editable = fields.filter((f) => f.access === "edit" && !readOnly && !["newo", "amt"].includes(f.key) && !(f.key === "note" && row?.vals.newo));
   useEffect(() => {
     if (!row) return;
     setVals(Object.fromEntries(editable.map((f) => [f.key, row.vals[f.key] ?? ""]))); setMsg("");
@@ -147,7 +151,9 @@ function LeadPopup({ stock, supabase, fields, F, list, roundId, setRoundId, read
               return <button key={o.label} type="button" aria-pressed={on} onClick={() => { setVals((v) => ({ ...v, last: o.label })); setMsg(""); }}
                 style={{ border: `1.5px solid ${o.color}`, background: on ? o.color : "#fff", color: on ? "#fff" : "inherit", borderRadius: 8, padding: "7px 10px", fontSize: 13, cursor: "pointer" }}>
                 <kbd style={{ opacity: 0.7, marginRight: 4 }}>{i + 1}</kbd>{o.label}</button>; })}</div></>}
-          {(needOrder || needCb) && <div className="banner-ok small" style={{ marginBottom: 10 }}>{needOrder ? "ผลนี้ต้องใส่ New Order และยอดขาย" : "ผลนี้ต้องใส่วันนัดโทรกลับ"}</div>}
+          {(needOrder || needCb) && <div className="banner-ok small" style={{ marginBottom: 10 }}>{needOrder ? "ผลนี้ต้องเพิ่มออเดอร์ที่ขายได้อย่างน้อย 1 ออเดอร์ (เลขออเดอร์ JST) ก่อนกดบันทึก" : "ผลนี้ต้องใส่วันนัดโทรกลับ"}</div>}
+          {(needOrder || row.vals.newo) && F.last && <LeadSales supabase={supabase} roundId={row.round_id} outcome={vals.last} readOnly={readOnly}
+            payOptions={(F.last.options || []).filter((o) => o.flags?.needs_order).map((o) => o.label)} me={me} origOrder={row.order_no} onChanged={onSaved} />}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0,1fr))", gap: 10 }}>
             {editable.filter((f) => f.key !== "last" && (f.key !== "cb" || needCb || vals.cb)).map((f) => <label key={f.key} className="field" style={{ gridColumn: f.kind === "text" ? "1 / -1" : undefined,
               outline: (needOrder && ["newo", "amt"].includes(f.key) && !vals[f.key]) || (needCb && f.key === "cb" && !vals.cb) ? "2px solid #E2A400" : undefined, borderRadius: 8 }}>{f.label}{input(f)}</label>)}
@@ -168,7 +174,7 @@ function LeadPopup({ stock, supabase, fields, F, list, roundId, setRoundId, read
           </dl>
           <div className="small" style={{ fontWeight: 600, marginBottom: 6 }}>ประวัติลีด</div>
           <ol style={{ listStyle: "none", padding: 0, margin: 0, fontSize: 12.5, display: "flex", flexDirection: "column", gap: 6 }}>
-            {hist.map((h, i) => <li key={i}><span className="muted">{new Date(h.at).toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" })}</span> · ทีม {h.team} รอบ {h.round_no} · {KIND_LABEL[h.kind] || h.kind}{h.outcome ? `: ${h.outcome}` : ""}{h.who ? ` · ${h.who}` : ""}</li>)}
+            {hist.map((h, i) => <li key={i}><span className="muted">{new Date(h.at).toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" })}</span> · ทีม {h.team} รอบ {h.round_no} · {KIND_LABEL[h.kind] || h.kind}{h.outcome ? `: ${h.outcome}` : ""}{h.detail && h.kind !== "update" ? ` · ${h.detail}` : h.detail && !h.outcome ? ` · ${h.detail}` : ""}{h.who ? ` · ${h.who}` : ""}</li>)}
             {!hist.length && <li className="muted">ยังไม่มีประวัติ</li>}
           </ol>
         </div>

@@ -1,7 +1,7 @@
 \set ON_ERROR_STOP 1
 create or replace function pg_temp.as_user(u text) returns void language sql as $$ select set_config('request.jwt.claim.sub', u, false) $$;
 select set_config('request.headers', '{}', false);
-update public.leads set data = data || '{"code": "SKU-TEST-1", "abprod": "สินค้าเสนอ"}' where id = (select id from public.leads order by id limit 1);
+update public.leads set data = data || '{"code": "SKU-TEST-1", "abprod": "สินค้าเสนอ"}' where id = (select lead_id from public.lead_rounds where status = 'assigned' order by id limit 1);
 set role authenticated;
 do $$ declare j jsonb; begin
   perform pg_temp.as_user('a0000000-0000-0000-0000-000000000001');
