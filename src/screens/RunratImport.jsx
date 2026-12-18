@@ -1,7 +1,7 @@
 // TSM: ดึงข้อมูลจากชีต Runrat ตรวจก่อนนำเข้า และรายการรอตรวจ
 import { useState, useEffect, useCallback, useMemo } from "react";
 import * as XLSX from "xlsx";
-import { RefreshCw, Upload, AlertTriangle, CheckCircle2, ExternalLink, Info, XCircle, Save, Download, Trash2, Undo2 } from "lucide-react";
+import { RefreshCw, Upload, AlertTriangle, CheckCircle2, ExternalLink, Info, XCircle, Save, Download, Trash2, Undo2, ChevronDown, ChevronRight } from "lucide-react";
 import { FileButton, Seg } from "../ui";
 import { thb, money, fmtDate, todayIso } from "../lib/helpers";
 import { fetchAll } from "../lib/db";
@@ -363,6 +363,7 @@ export function FlagReview({ app, refreshKey }) {
   const [list, setList] = useState([]);
   const [notes, setNotes] = useState({});
   const [src, setSrc] = useState(null);
+  const [open, setOpen] = useState(false); // พับไว้เป็นค่าเริ่ม · เปิดแล้วเลื่อนในกรอบ หัวตารางติดอยู่ด้านบน
   const load = useCallback(async () => {
     const { data } = await fetchAll(() => app.supabase.from("tls_flags").select("*").eq("status", "open").order("work_date", { ascending: false }).order("id"));
     setList(data || []);
@@ -379,15 +380,17 @@ export function FlagReview({ app, refreshKey }) {
   const empBy = new Map(app.m.employees.map((e) => [e.emp_code, e]));
   return (
     <div className="card">
-      <h4>รอตรวจ {groups.length ? `(${groups.length} แถว)` : ""}</h4>
-      {!groups.length ? <p className="muted"><CheckCircle2 size={14} style={{ verticalAlign: -2, color: "var(--jade)" }} /> ไม่มีแถวที่รอตรวจ</p> : (
-        <table className="rp-tbl"><thead><tr><th>วันที่</th><th>พนักงาน</th><th>เหตุผล</th><th>หมายเหตุ</th><th></th></tr></thead>
+      {!groups.length ? <><h4>รอตรวจ</h4><p className="muted"><CheckCircle2 size={14} style={{ verticalAlign: -2, color: "var(--jade)" }} /> ไม่มีแถวที่รอตรวจ</p></> : <>
+        <h4 style={{ margin: 0 }}><button type="button" className="flag-toggle" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+          {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />} รอตรวจ ({groups.length} แถว)
+          <span className="muted small" style={{ fontWeight: 400 }}>{open ? "กดเพื่อพับเก็บ" : "กดเพื่อเปิดดูและยืนยัน"}</span></button></h4>
+        {open && <div className="flag-scroll"><table className="rp-tbl"><thead><tr><th>วันที่</th><th>พนักงาน</th><th>เหตุผล</th><th>หมายเหตุ</th><th></th></tr></thead>
           <tbody>{groups.map((fs) => { const f = fs[0], k = f.work_date + f.emp_code; return (
             <tr key={k}><td>{fmtDate(f.work_date)}{src && f.sheet_line ? <> · <a className="btn-link small" href={cellUrl(src, f.sheet_line)} target="_blank" rel="noreferrer">แถว {f.sheet_line} <ExternalLink size={11} /></a></> : null}</td>
               <td>{f.emp_code} {empBy.get(f.emp_code)?.nickname}</td><td>{fs.map((x) => x.message).join(" · ")}</td>
               <td><input value={notes[k] || ""} onChange={(e) => setNotes({ ...notes, [k]: e.target.value })} placeholder="เช่น OT, ลูกค้ารายใหญ่" style={{ width: 160 }} /></td>
-              <td>{app.perms.manageSales && <button className="btn-secondary" onClick={() => confirm(fs)}><CheckCircle2 size={14} /> ยืนยันว่าถูกต้อง</button>}</td></tr>); })}</tbody></table>
-      )}
+              <td>{app.perms.manageSales && <button className="btn-secondary" onClick={() => confirm(fs)}><CheckCircle2 size={14} /> ยืนยันว่าถูกต้อง</button>}</td></tr>); })}</tbody></table></div>}
+      </>}
     </div>
   );
 }

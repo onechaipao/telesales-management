@@ -1850,3 +1850,10 @@ button.hype-card { cursor:pointer; } button.hype-card:hover { border-color:#99F6
   .staff-root :is(.challenge-grid, .deep-issues, .staff-rank-grid):has(> :nth-child(5):last-child, > :nth-child(6):last-child, > :nth-child(9):last-child) { grid-template-columns:repeat(3,minmax(0,1fr)); }
   .staff-root :is(.challenge-grid, .deep-issues, .staff-rank-grid):has(> :nth-child(7):last-child, > :nth-child(8):last-child) { grid-template-columns:repeat(4,minmax(0,1fr)); }
 }
+
+/* v1.33.8 รอตรวจ (หน้านำเข้าข้อมูล): พับได้ · เปิดแล้วสูงไม่เกิน ~9 แถว เลื่อนในกรอบ หัวตารางติดด้านบน */
+.flag-toggle { display:flex; align-items:center; gap:8px; width:100%; background:none; border:0; padding:2px 0; font:inherit; font-weight:600; color:inherit; cursor:pointer; text-align:left; }
+.flag-toggle .muted { margin-left:auto; }
+.flag-scroll { max-height:520px; overflow:auto; margin-top:10px; border:1px solid var(--border); border-radius:10px; }
+.flag-scroll .rp-tbl { margin:0; }
+.flag-scroll .rp-tbl thead th { position:sticky; top:0; z-index:1; background:#fff; box-shadow:0 1px 0 var(--border); }
