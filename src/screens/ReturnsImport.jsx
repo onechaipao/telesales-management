@@ -1,5 +1,5 @@
 // นำเข้าข้อมูลตีกลับรายเดือนจาก BC (การ์ดในหน้า นำเข้าข้อมูล)
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { findHeader, statusSummary, aggregate, ROLE_LABEL } from "../lib/bcReturns";
 import * as XLSX from "xlsx";
 import { Upload, Download } from "lucide-react";
@@ -54,6 +54,9 @@ export function ReturnsDailyImport({ supabase, flash, fail }) {
   const [sts, setSts] = useState([]);
   const [dmy, setDmy] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [known, setKnown] = useState(null);
+  const [rng, setRng] = useState({ from: "", to: "" });
+  useEffect(() => { supabase.from("employees").select("emp_code").then(({ data }) => setKnown(new Set((data || []).map((x) => String(x.emp_code || "").toUpperCase())))); }, [supabase]);
   const read = async (f) => {
     const wb = XLSX.read(await f.arrayBuffer(), { type: "array" });
     const a = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: "", raw: true });
@@ -62,19 +65,23 @@ export function ReturnsDailyImport({ supabase, flash, fail }) {
     setAoa(a); setH(h); setSts(statusSummary(a, h));
   };
   const setCol = (k, v) => { const h = { ...H, idx: { ...H.idx, [k]: +v } }; setH(h); if (k === "status" || k === "docNo") setSts(statusSummary(aoa, h)); };
-  const agg = useMemo(() => (aoa && H ? aggregate(aoa, H, { roles: new Map(sts.map((s) => [s.status, s.role])), dmy }) : null), [aoa, H, sts, dmy]);
+  const agg = useMemo(() => (aoa && H ? aggregate(aoa, H, { roles: new Map(sts.map((s) => [s.status, s.role])), dmy, known }) : null), [aoa, H, sts, dmy, known]);
+  useEffect(() => { setRng({ from: agg?.from || "", to: agg?.to || "" }); }, [agg?.from, agg?.to]);
+  const unk = useMemo(() => new Set((agg?.unknown || []).map((u) => u.emp)), [agg]);
   const byEmp = useMemo(() => { const m = new Map(); for (const r of agg?.rows || []) { const o = m.get(r.emp_code) || { emp: r.emp_code, sold: 0, ret: 0, sa: 0, ra: 0, pe: 0, pa: 0, ca: 0, cn: 0 }; o.sold += r.sold_orders; o.ret += r.returned_orders; o.sa += r.sold_amount; o.ra += r.returned_amount; o.pe += r.pending_orders; o.pa += r.pending_amount; o.cn += r.cancelled_orders; o.ca += r.cancelled_amount; m.set(r.emp_code, o); } return [...m.values()].sort((a, b) => b.sold - a.sold); }, [agg]);
   const setRole = (s, role) => setSts((xs) => xs.map((x) => (x.status === s ? { ...x, role } : x)));
-  const tot = useMemo(() => byEmp.reduce((t, r) => ({ sold: t.sold + r.sold, ret: t.ret + r.ret, sa: t.sa + r.sa, ra: t.ra + r.ra, pe: t.pe + r.pe, pa: t.pa + r.pa, cn: t.cn + r.cn, ca: t.ca + r.ca }), { sold: 0, ret: 0, sa: 0, ra: 0, pe: 0, pa: 0, cn: 0, ca: 0 }), [byEmp]);
+  const tot = useMemo(() => byEmp.filter((r) => !unk.has(r.emp)).reduce((t, r) => ({ sold: t.sold + r.sold, ret: t.ret + r.ret, sa: t.sa + r.sa, ra: t.ra + r.ra, pe: t.pe + r.pe, pa: t.pa + r.pa, cn: t.cn + r.cn, ca: t.ca + r.ca }), { sold: 0, ret: 0, sa: 0, ra: 0, pe: 0, pa: 0, cn: 0, ca: 0 }), [byEmp, unk]);
+  const rngOk = rng.from && rng.to && rng.from <= (agg?.from || rng.from) && rng.to >= (agg?.to || rng.to);
   const pc = (a, b) => (b ? ((a / b) * 100).toFixed(1) + "%" : "–"); const bt = (v) => Math.round(v).toLocaleString();
   const commit = async () => {
-    setBusy(true); const { data, error } = await supabase.rpc("returns_daily_import", { p_from: agg.from, p_to: agg.to, p_rows: agg.rows }); setBusy(false);
+    setBusy(true); const { data, error } = await supabase.rpc("returns_daily_import", { p_from: rng.from, p_to: rng.to, p_rows: agg.rows.filter((r) => !unk.has(r.emp_code)) }); setBusy(false);
     if (error) { fail("นำเข้าไม่สำเร็จ: " + errText(error)); return; }
-    flash(`นำเข้าแล้ว ${data.saved} แถว (${agg.from} ถึง ${agg.to})${data.unknown?.length ? ` · ไม่พบรหัส: ${data.unknown.join(", ")}` : ""}`); setAoa(null); setH(null);
+    const ms = (data.months_synced || []).map((m) => String(m).slice(0, 7));
+    flash(`นำเข้าแล้ว ${data.saved} แถว (${rng.from} ถึง ${rng.to}) · แทนที่เฉพาะทีม ${(data.teams || []).join(", ")}${ms.length ? ` · ข้อมูลครบทั้งเดือน ${ms.join(", ")} จึงอัปเดตตีกลับรายเดือนด้วย` : " · ยังไม่ครบทั้งเดือน ตีกลับรายเดือนเดิมยังไม่ถูกเปลี่ยน"}`); setAoa(null); setH(null);
   };
   return (
     <div className="card"><h4>นำเข้าตีกลับรายวันจาก BC (ไฟล์ Sales Lines)</h4>
-      <p className="muted small">เปิดวิว "TSM ตีกลับรายวัน" ในหน้า Sales Lines ของ BC → ตั้งช่วง Order Date → Open in Excel แล้วอัปโหลดที่นี่ · นับเฉพาะ Document Type = Order (ข้าม Return Order ที่เป็นเอกสารคืน) · เลขเอกสารไม่ซ้ำ + Amount Including VAT ต่อวันที่สั่งซื้อต่อพนักงาน (รหัสจาก Dim Salesperson Name) · Delivered = ส่งสำเร็จ · Return = ตีกลับ · Cancelled = ไม่นับ · Question = รอสรุป (แยกแสดง ไม่อยู่ในตัวหาร) · อัตราตีกลับ = ตีกลับ ÷ (ส่งสำเร็จ + ตีกลับ) · นำเข้าซ้ำช่วงวันเดิม = แทนที่ และรวมเป็นรายเดือนให้อัตโนมัติ</p>
+      <p className="muted small">เปิดวิว "TSM ตีกลับรายวัน" ในหน้า Sales Lines ของ BC → ตั้งช่วง Order Date → Open in Excel แล้วอัปโหลดที่นี่ · นับเฉพาะ Document Type = Order (ข้าม Return Order ที่เป็นเอกสารคืน) · เลขเอกสารไม่ซ้ำ + Amount Including VAT ต่อวันที่สั่งซื้อต่อพนักงาน (รหัสจาก Dim Salesperson Name) · Delivered = ส่งสำเร็จ · Return = ตีกลับ · Cancelled = ไม่นับ · Question = รอสรุป (แยกแสดง ไม่อยู่ในตัวหาร) · อัตราตีกลับ = ตีกลับ ÷ (ส่งสำเร็จ + ตีกลับ) · ออเดอร์ที่มีคนขาย 2 คน นับให้ทั้งสองคน ตามบรรทัดของแต่ละคน · บรรทัดที่ยกเลิกไม่นับเป็นยอดขาย · นำเข้าซ้ำ = แทนที่ทุกวันในช่วงที่เลือก เฉพาะทีมที่อยู่ในไฟล์ · รวมเป็นตีกลับรายเดือนเฉพาะเดือนที่นำเข้ารายวันครบทุกวัน</p>
       <label className="btn-secondary" style={{ cursor: "pointer", display: "inline-flex", gap: 6, alignItems: "center" }}><Upload size={15} /> เลือกไฟล์ Sales Lines<input type="file" accept=".xlsx,.xls,.csv" hidden onChange={(e) => e.target.files[0] && read(e.target.files[0])} /></label>
       {H && agg && <>
         <div className="grid-2" style={{ marginTop: 10 }}>
@@ -88,11 +95,19 @@ export function ReturnsDailyImport({ supabase, flash, fail }) {
               <tbody>{sts.map((s) => <tr key={s.status}><td>{s.status}</td><td className="num">{s.docs}</td><td><select value={s.role} onChange={(e) => setRole(s.status, e.target.value)}>{Object.entries(ROLE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></td></tr>)}</tbody></table>
           </div>
         </div>
-        <p className="small" style={{ margin: "8px 0" }}>ช่วงวันที่สั่งซื้อ {agg.from || "—"} ถึง {agg.to || "—"} · ขาย {tot.sold} ออเดอร์ {bt(tot.sa)} บาท · ตีกลับ {tot.ret} ออเดอร์ {bt(tot.ra)} บาท ({pc(tot.ret, tot.sold)} ของออเดอร์ · {pc(tot.ra, tot.sa)} ของยอดเงิน) · รอสรุป {tot.pe} ออเดอร์ {bt(tot.pa)} บาท
+        <div className="small" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 10 }}>
+          <b>ช่วง Order Date ที่จะแทนที่</b><input type="date" value={rng.from} onChange={(e) => setRng((r) => ({ ...r, from: e.target.value }))} /> ถึง <input type="date" value={rng.to} onChange={(e) => setRng((r) => ({ ...r, to: e.target.value }))} />
+          <span className="muted">ตั้งให้ตรงกับช่วงที่กรองใน BC (ไฟล์มีวันที่ {agg.from || "—"} ถึง {agg.to || "—"})</span>
+          {!rngOk && <span style={{ color: "#C1443B" }}>ช่วงต้องครอบคลุมวันที่ในไฟล์ทั้งหมด</span>}
+        </div>
+        {agg.unknown.length > 0 && <div className="card" style={{ margin: "8px 0", borderColor: "#B8791F" }}><b className="small">รหัสที่ไม่มีใน TSM {agg.unknown.length} รหัส จะไม่ถูกนำเข้า</b> <span className="muted small">(เช่น แอดมินแชทหรือคนนอกแผนก Telesale)</span>
+          <div className="small">{agg.unknown.slice(0, 30).map((u) => `${u.emp} (${u.orders} ออเดอร์ ${bt(u.amount)} บาท)`).join(" · ")}{agg.unknown.length > 30 ? " …" : ""}</div></div>}
+        {agg.shared.length > 0 && <p className="small muted" style={{ margin: "6px 0" }}>ออเดอร์ที่มีคนขาย 2 คนขึ้นไป {agg.shared.length} ออเดอร์ นับให้ทุกคนตามบรรทัดของตัวเอง เช่น {agg.shared.slice(0, 5).map((x) => `${x.no} (${x.emps.join(" + ")})`).join(" · ")}</p>}
+        <p className="small" style={{ margin: "8px 0" }}>เฉพาะพนักงานที่มีใน TSM · ขาย {tot.sold} ออเดอร์ {bt(tot.sa)} บาท · ตีกลับ {tot.ret} ออเดอร์ {bt(tot.ra)} บาท ({pc(tot.ret, tot.sold)} ของออเดอร์ · {pc(tot.ra, tot.sa)} ของยอดเงิน) · รอสรุป {tot.pe} ออเดอร์ {bt(tot.pa)} บาท
           {(agg.bad.noDate || agg.bad.noEmp || agg.bad.notOrder) ? <span className="muted"> · ข้าม: ไม่มีวันที่ {agg.bad.noDate} · ไม่มีรหัสพนักงาน {agg.bad.noEmp} · ไม่ใช่ Order {agg.bad.notOrder} บรรทัด</span> : null}</p>
         <table className="rp-tbl"><thead><tr><th>รหัสพนักงาน</th><th className="num">ขาย (ออเดอร์)</th><th className="num">ขาย (บาท)</th><th className="num">ตีกลับ (ออเดอร์)</th><th className="num">ตีกลับ (บาท)</th><th className="num">% ตีกลับ ออเดอร์</th><th className="num">% ตีกลับ บาท</th><th className="num">สุทธิ (ออเดอร์)</th><th className="num">สุทธิ (บาท)</th><th className="num">รอสรุป</th><th className="num">รอสรุป (บาท)</th><th className="num">ยกเลิก</th></tr></thead>
-          <tbody>{[{ ...tot, emp: "รวม" }, ...byEmp.slice(0, 200)].map((r) => <tr key={r.emp} style={r.emp === "รวม" ? { fontWeight: 600 } : undefined}><td>{r.emp}</td><td className="num">{r.sold}</td><td className="num">{bt(r.sa)}</td><td className="num">{r.ret}</td><td className="num">{bt(r.ra)}</td><td className="num">{pc(r.ret, r.sold)}</td><td className="num">{pc(r.ra, r.sa)}</td><td className="num">{r.sold - r.ret}</td><td className="num">{bt(r.sa - r.ra)}</td><td className="num">{r.pe}</td><td className="num">{bt(r.pa)}</td><td className="num">{r.cn}</td></tr>)}</tbody></table>
-        <button className="btn-primary" style={{ marginTop: 10 }} disabled={busy || !agg.rows.length} onClick={commit}>นำเข้า {agg.rows.length} แถว (รายวันรายคน)</button>
+          <tbody>{[{ ...tot, emp: "รวม" }, ...byEmp.slice(0, 200)].map((r) => <tr key={r.emp} style={r.emp === "รวม" ? { fontWeight: 600 } : unk.has(r.emp) ? { opacity: 0.5 } : undefined}><td>{r.emp}{unk.has(r.emp) ? " (ไม่มีใน TSM)" : ""}</td><td className="num">{r.sold}</td><td className="num">{bt(r.sa)}</td><td className="num">{r.ret}</td><td className="num">{bt(r.ra)}</td><td className="num">{pc(r.ret, r.sold)}</td><td className="num">{pc(r.ra, r.sa)}</td><td className="num">{r.sold - r.ret}</td><td className="num">{bt(r.sa - r.ra)}</td><td className="num">{r.pe}</td><td className="num">{bt(r.pa)}</td><td className="num">{r.cn}</td></tr>)}</tbody></table>
+        <button className="btn-primary" style={{ marginTop: 10 }} disabled={busy || !rngOk || !agg.rows.some((r) => !unk.has(r.emp_code))} onClick={commit}>นำเข้า {agg.rows.filter((r) => !unk.has(r.emp_code)).length} แถว (รายวันรายคน)</button>
       </>}
     </div>
   );

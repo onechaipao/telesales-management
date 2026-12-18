@@ -22,16 +22,24 @@ begin
   -- นำเข้าซ้ำ = แทนที่ช่วงนั้น
   j := public.returns_daily_import('2026-07-01', '2026-07-01', '[{"emp_code":"CTLS_0002","d":"2026-07-01","sold_orders":4,"sold_amount":4000,"returned_orders":1,"returned_amount":900}]');
   if (select sold_orders from public.bc_return_daily where order_date = '2026-07-01' and employee_id = 'e0000000-0000-0000-0000-000000000003') <> 4 then raise exception 'FAIL replace'; end if;
-  if exists (select 1 from public.bc_return_daily where order_date = '2026-07-01' and employee_id = 'e0000000-0000-0000-0000-000000000004') then raise exception 'FAIL replace range'; end if;
+  -- แทนที่เฉพาะทีมที่อยู่ในไฟล์ (ทีม C) · ทีม A วันเดียวกันต้องยังอยู่
+  if not exists (select 1 from public.bc_return_daily where order_date = '2026-07-01' and employee_id = 'e0000000-0000-0000-0000-000000000004') then raise exception 'FAIL other team wiped'; end if;
+  if j -> 'teams' <> '["C"]' then raise exception 'FAIL teams %', j; end if;
   if (select orders from public.bc_returns where month = '2026-07-01' and employee_id = 'e0000000-0000-0000-0000-000000000003') <> 12 then raise exception 'FAIL resync'; end if;
+  -- นำเข้าไม่ครบเดือน: ข้อมูลรายเดือนเดิมต้องไม่ถูกทับ
+  insert into public.bc_returns (month, employee_id, orders, returned) values ('2026-08-01', 'e0000000-0000-0000-0000-000000000003', 300, 21)
+    on conflict (month, employee_id) do update set orders = 300, returned = 21;
+  j := public.returns_daily_import('2026-08-01', '2026-08-07', '[{"emp_code":"CTLS_0002","d":"2026-08-03","sold_orders":7,"sold_amount":7000,"returned_orders":1,"returned_amount":500}]');
+  if j -> 'months_synced' <> '[]' or (select orders from public.bc_returns where month = '2026-08-01' and employee_id = 'e0000000-0000-0000-0000-000000000003') <> 300 then raise exception 'FAIL partial month overwrote monthly %', j; end if;
   perform public.returns_daily_import('2026-07-01', '2026-07-31', rows);
   j := public.returns_daily_stats('2026-07-01', '2026-07-31');
   if j ->> 'scope' <> 'team' or jsonb_array_length(j -> 'people') < 2 or (select sum((x ->> 'ret')::int) from jsonb_array_elements(j -> 'days') x) <> 3 then raise exception 'FAIL admin stats %', j; end if;
   if (select sum((x ->> 'pend')::int) from jsonb_array_elements(j -> 'days') x) <> 2 or (select sum((x ->> 'canc_amt')::numeric) from jsonb_array_elements(j -> 'days') x) <> 50 then raise exception 'FAIL pending/cancelled %', j -> 'days'; end if;
+  if jsonb_array_length(j -> 'matrix') <> 3 or (j -> 'people' -> 0 ->> 'emp_code') is null then raise exception 'FAIL matrix %', j -> 'matrix'; end if;
   -- พนักงาน: ของตัวเองเท่านั้น ไม่มียอดเงินคนอื่น
   perform pg_temp.as_user('a0000000-0000-0000-0000-000000000003');
   j := public.returns_daily_stats('2026-07-01', '2026-07-31', null, 'e0000000-0000-0000-0000-000000000004');
-  if j ->> 'scope' <> 'me' or jsonb_array_length(j -> 'people') <> 0 or (select sum((x ->> 'sold')::int) from jsonb_array_elements(j -> 'days') x) <> 18 then raise exception 'FAIL staff stats %', j; end if;
+  if j ->> 'scope' <> 'me' or jsonb_array_length(j -> 'people') <> 0 or jsonb_array_length(j -> 'matrix') <> 0 or (select sum((x ->> 'sold')::int) from jsonb_array_elements(j -> 'days') x) <> 18 then raise exception 'FAIL staff stats %', j; end if;
   if (j -> 'team_cmp') ? 'sold_amt' or (j -> 'team_cmp') ? 'rate_amt' is not true or (j -> 'team_cmp' ->> 'n') is null then raise exception 'FAIL team_cmp %', j -> 'team_cmp'; end if;
-  raise notice 'OK returns daily: import/replace/monthly sync, staff own only, team rate no baht';
+  raise notice 'OK returns daily: import/replace by team/monthly sync only full months, matrix admin only, staff own only, team rate no baht';
 end $$;

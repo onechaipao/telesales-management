@@ -3,7 +3,7 @@
 -- กติกา (ตกลงกับผู้ใช้ 18 ธ.ค. ตรวจกับข้อมูลจริง 1 ธ.ค.): นับเฉพาะ Document Type = Order (ตัดเอกสาร Return Order/SR ที่ซ้ำกับออเดอร์ตีกลับ)
 --   นับเลขเอกสารไม่ซ้ำ + รวม Amount Including VAT ตาม Order Management Status: Delivered = ส่งสำเร็จ · Return = ตีกลับ · Cancelled = ยกเลิก (ไม่นับ) · Question = รอสรุป (ไม่อยู่ในตัวหาร)
 --   sold = Delivered + Return (ตัวหาร) · % ตีกลับ = Return ÷ (Delivered + Return) ทั้งแบบจำนวนออเดอร์และยอดเงิน
--- นำเข้าซ้ำช่วงวันเดิม = แทนที่ช่วงนั้น · ทุกครั้งที่นำเข้า ระบบรวมยอดรายเดือนลง bc_returns ให้ด้วย (อันดับ/EXP/กราฟรายเดือนเดิมใช้ต่อได้)
+-- นำเข้าซ้ำช่วงวันเดิม = แทนที่ช่วงนั้นเฉพาะทีมที่อยู่ในไฟล์ · รวมเป็นรายเดือน (bc_returns ที่ EXP, อันดับ, สถิติลีด ใช้) เฉพาะเดือนที่นำเข้ารายวันครบทุกวัน
 create table if not exists public.bc_return_daily (
   order_date date not null,
   employee_id uuid not null references public.employees(id) on delete cascade,
@@ -27,15 +27,30 @@ drop policy if exists bc_return_daily_select on public.bc_return_daily;
 create policy bc_return_daily_select on public.bc_return_daily for select using ((select public._lead_internal()) or employee_id = (select public.my_employee()));
 grant select on public.bc_return_daily to authenticated;
 
+-- วันที่นำเข้าแล้ว (ต่อทีม) ใช้ตัดสินว่าเดือนไหนข้อมูลรายวันครบทั้งเดือน จึงรวมเป็นรายเดือนแทนข้อมูลรายเดือนเดิม
+create table if not exists public.bc_return_daily_cover (
+  order_date date not null, team text not null, imported_at timestamptz not null default now(), imported_by uuid default auth.uid(),
+  primary key (order_date, team));
+alter table public.bc_return_daily_cover enable row level security;
+drop policy if exists bc_return_daily_cover_select on public.bc_return_daily_cover;
+create policy bc_return_daily_cover_select on public.bc_return_daily_cover for select using ((select public._lead_internal()));
+grant select on public.bc_return_daily_cover to authenticated;
+
 -- p_rows = [{"emp_code":"CTLS_0001","d":"2026-07-01","sold_orders":10,"sold_amount":12000,"returned_orders":1,"returned_amount":990,"pending_orders":0,"pending_amount":0,"cancelled_orders":0,"cancelled_amount":0}, …]
+-- แทนที่เฉพาะช่วงวันที่ p_from..p_to ของทีมที่มีพนักงานอยู่ในไฟล์ (ทีมอื่นไม่ถูกแตะ) · รหัสที่ไม่มีใน TSM ข้ามและแจ้งกลับ
+-- รวมเป็นรายเดือน (bc_returns) เฉพาะเดือนที่นำเข้ารายวันครบทุกวันของทีมนั้น เดือนที่ยังไม่ครบใช้ข้อมูลรายเดือนเดิมต่อ
 create or replace function public.returns_daily_import(p_from date, p_to date, p_rows jsonb)
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare ok int := 0; miss text[] := '{}'; r jsonb; e uuid; d date; months date[];
+declare ok int := 0; miss text[] := '{}'; r jsonb; e uuid; d date; teams text[]; months date[]; synced date[] := '{}'; mo date; tm text;
 begin
   if not (public.has_perm('manageSales') or public.has_perm('manageUsers')) then raise exception 'ไม่มีสิทธิ์นำเข้าข้อมูลตีกลับ'; end if;
   if p_from is null or p_to is null or p_to < p_from or p_to - p_from > 400 then raise exception 'ช่วงวันที่ไม่ถูกต้อง'; end if;
   if jsonb_typeof(p_rows) <> 'array' or jsonb_array_length(p_rows) = 0 then raise exception 'ไม่มีแถวข้อมูล'; end if;
-  delete from public.bc_return_daily where order_date between p_from and p_to;
+  select array_agg(distinct x.team) into teams from public.employees x
+   where x.team is not null and upper(x.emp_code) in (select upper(trim(j ->> 'emp_code')) from jsonb_array_elements(p_rows) j);
+  if teams is null then raise exception 'ไม่พบรหัสพนักงานในไฟล์ที่ตรงกับระบบ TSM'; end if;
+  delete from public.bc_return_daily x using public.employees em
+   where em.id = x.employee_id and x.order_date between p_from and p_to and em.team = any(teams);
   for r in select * from jsonb_array_elements(p_rows) loop
     d := (r ->> 'd')::date;
     if d is null or d < p_from or d > p_to then continue; end if;
@@ -53,15 +68,26 @@ begin
       cancelled_orders = public.bc_return_daily.cancelled_orders + excluded.cancelled_orders, cancelled_amount = public.bc_return_daily.cancelled_amount + excluded.cancelled_amount, updated_at = now(), updated_by = auth.uid();
     ok := ok + 1;
   end loop;
-  -- รวมเป็นรายเดือนลง bc_returns เฉพาะเดือนที่นำเข้า (ทั้งเดือนจากข้อมูลรายวันที่มีอยู่)
+  insert into public.bc_return_daily_cover (order_date, team)
+  select g::date, t from generate_series(p_from, p_to, interval '1 day') g, unnest(teams) t
+  on conflict (order_date, team) do update set imported_at = now(), imported_by = auth.uid();
+  -- รวมเป็นรายเดือนเฉพาะทีม × เดือนที่ข้อมูลรายวันครบทุกวัน
   select array_agg(distinct date_trunc('month', g)::date) into months from generate_series(p_from, p_to, interval '1 day') g;
-  delete from public.bc_returns b where b.month = any(months)
-    and exists (select 1 from public.bc_return_daily x where date_trunc('month', x.order_date)::date = b.month);
-  insert into public.bc_returns (month, employee_id, orders, returned)
-  select date_trunc('month', x.order_date)::date, x.employee_id, sum(x.sold_orders), sum(x.returned_orders)
-  from public.bc_return_daily x where date_trunc('month', x.order_date)::date = any(months) group by 1, 2
-  on conflict (month, employee_id) do update set orders = excluded.orders, returned = excluded.returned, updated_at = now();
-  return jsonb_build_object('from', p_from, 'to', p_to, 'saved', ok, 'unknown', to_jsonb(miss));
+  foreach mo in array months loop
+    foreach tm in array teams loop
+      if (select count(*) from public.bc_return_daily_cover c where c.team = tm and c.order_date between mo and (mo + interval '1 month - 1 day')::date)
+         = extract(day from (mo + interval '1 month - 1 day'))::int then
+        delete from public.bc_returns b using public.employees em where em.id = b.employee_id and b.month = mo and em.team = tm;
+        insert into public.bc_returns (month, employee_id, orders, returned)
+        select mo, x.employee_id, sum(x.sold_orders), sum(x.returned_orders) from public.bc_return_daily x join public.employees em on em.id = x.employee_id
+         where em.team = tm and x.order_date between mo and (mo + interval '1 month - 1 day')::date group by x.employee_id
+        on conflict (month, employee_id) do update set orders = excluded.orders, returned = excluded.returned, updated_at = now();
+        synced := synced || mo;
+      end if;
+    end loop;
+  end loop;
+  return jsonb_build_object('from', p_from, 'to', p_to, 'saved', ok, 'unknown', to_jsonb(miss), 'teams', to_jsonb(teams),
+    'months_synced', (select coalesce(jsonb_agg(distinct m), '[]'::jsonb) from unnest(synced) m));
 end; $$;
 
 -- สถิติตีกลับรายวัน: ช่วงที่เลือก (เริ่มต้นเดือนของ p_from เพื่อคิดสะสมเดือน) · พนักงาน = ของตัวเอง + ค่ากลางทีมเป็น % (ไม่มียอดเงินคนอื่น)
@@ -88,10 +114,13 @@ begin
         select order_date d, sum(sold_orders) so, sum(sold_amount) sa, sum(returned_orders) ro, sum(returned_amount) ra,
                sum(pending_orders) po, sum(pending_amount) pa, sum(cancelled_orders) co, sum(cancelled_amount) ca
         from public.bc_return_daily where employee_id = any(emps) and order_date between f and p_to group by 1) x), '[]'::jsonb),
-    'people', case when staff then '[]'::jsonb else coalesce((select jsonb_agg(jsonb_build_object('employee_id', x.employee_id, 'nickname', coalesce(nullif(e.nickname, ''), e.emp_code), 'team', e.team,
+    'people', case when staff then '[]'::jsonb else coalesce((select jsonb_agg(jsonb_build_object('employee_id', x.employee_id, 'nickname', coalesce(nullif(e.nickname, ''), e.emp_code), 'emp_code', e.emp_code, 'team', e.team,
         'sold', x.so, 'sold_amt', x.sa, 'ret', x.ro, 'ret_amt', x.ra, 'pend', x.po, 'pend_amt', x.pa)) from (
         select employee_id, sum(sold_orders) so, sum(sold_amount) sa, sum(returned_orders) ro, sum(returned_amount) ra, sum(pending_orders) po, sum(pending_amount) pa
         from public.bc_return_daily where employee_id = any(emps) and order_date between p_from and p_to group by 1) x join public.employees e on e.id = x.employee_id), '[]'::jsonb) end,
+    -- ผู้ดูแล: ตารางพนักงาน × วันที่สั่งซื้อ (ตารางสี)
+    'matrix', case when staff then '[]'::jsonb else coalesce((select jsonb_agg(jsonb_build_object('e', x.employee_id, 'd', x.order_date, 'so', x.sold_orders, 'sa', x.sold_amount, 'ro', x.returned_orders, 'ra', x.returned_amount) order by x.order_date)
+        from public.bc_return_daily x where x.employee_id = any(emps) and x.order_date between p_from and p_to and (x.sold_orders > 0 or x.returned_orders > 0)), '[]'::jsonb) end,
     -- พนักงาน: ค่ากลางอัตราตีกลับของคนในทีมเดียวกัน (เฉพาะ % ไม่มียอดเงิน)
     'team_cmp', case when not staff then null else (
         with z as (select x.employee_id, sum(x.returned_orders)::numeric / sum(x.sold_orders) rt, sum(x.returned_amount) / nullif(sum(x.sold_amount), 0) rta from public.bc_return_daily x join public.employees e on e.id = x.employee_id

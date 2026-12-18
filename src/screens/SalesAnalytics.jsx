@@ -322,6 +322,7 @@ export default function SalesAnalytics({ supabase, from, to, team = null, emp = 
         </Card>}
       </div>
       <ReturnsDaily rd={rd} from={from} to={to} staff={staff} />
+      {!staff && isTeam && <ReturnsHeatmap rd={rd} from={from} to={to} onPick={nested ? null : setPick} />}
       {isTeam && A.people.length > 0 && <div className="card" style={{ marginTop: 12 }}><h4>สถิติรายคน <span className="muted small">กดหัวคอลัมน์เพื่อเรียง · กดแถวเพื่อดูการวิเคราะห์ของคนนั้น</span></h4>
         <SortTable rows={A.people} rowKey={(p) => p.id} onRowClick={(p) => setPick(p.id)} initialSort={{ key: "sales", dir: -1 }} minWidth={1320} columns={[
           { key: "name", label: "พนักงาน", render: (p) => <span><b>{p.name}</b> <span className="muted small">{p.team}</span></span> },
@@ -376,6 +377,57 @@ export function returnsDailyStats(rd, from, to) {
   const fresh = rows.filter((x) => x.fresh), settled = rows.filter((x) => !x.fresh);
   const ss = sum(settled.map((x) => x.sold)), sr = sum(settled.map((x) => x.ret)), ssa = sum(settled.map((x) => x.sa)), sra = sum(settled.map((x) => x.ra));
   return { rows, sold, ret, sa, ra, pe, pa, cn, ca, rate: ratio(ret, sold), amtRate: ratio(ra, sa), net: sold - ret, netAmt: sa - ra, settledAmtRate: ratio(sra, ssa), sd: sd(rates), reg, dow, worst, lastD, freshN: fresh.length, settledRate: ratio(sr, ss) };
+}
+
+// ตารางสี พนักงาน × วันที่สั่งซื้อ (ผู้ดูแลเท่านั้น) · ช่อง = % ตีกลับตามจำนวนออเดอร์ · ชี้ช่องเห็นออเดอร์และยอดเงิน
+const heatBg = (r) => (r == null ? "transparent" : `rgba(193, 68, 59, ${Math.min(0.08 + (r / 30) * 0.85, 0.93).toFixed(2)})`);
+function ReturnsHeatmap({ rd, from, to, onPick }) {
+  const [sort, setSort] = useState({ k: "rate", dir: -1 });
+  const H = useMemo(() => {
+    const cells = (rd?.matrix || []).filter((c) => c.d >= from && c.d <= to);
+    if (!cells.length) return null;
+    const days = [...new Set(cells.map((c) => c.d))].sort();
+    const lastD = rd.last_date;
+    const ppl = new Map((rd.people || []).map((p) => [p.employee_id, p]));
+    const rows = new Map(); const col = new Map();
+    for (const c of cells) {
+      const r = rows.get(c.e) || { id: c.e, p: ppl.get(c.e), by: {}, so: 0, ro: 0, sa: 0, ra: 0 };
+      r.by[c.d] = c; r.so += +c.so; r.ro += +c.ro; r.sa += +c.sa; r.ra += +c.ra; rows.set(c.e, r);
+      const t = col.get(c.d) || { so: 0, ro: 0, sa: 0, ra: 0 }; t.so += +c.so; t.ro += +c.ro; t.sa += +c.sa; t.ra += +c.ra; col.set(c.d, t);
+    }
+    const list = [...rows.values()].map((r) => ({ ...r, name: r.p ? `${r.p.emp_code || ""} ${r.p.nickname || ""}`.trim() : "—", rate: r.so ? (r.ro / r.so) * 100 : null }));
+    const tot = [...col.values()].reduce((a, t) => ({ so: a.so + t.so, ro: a.ro + t.ro, sa: a.sa + t.sa, ra: a.ra + t.ra }), { so: 0, ro: 0, sa: 0, ra: 0 });
+    return { days, list, col, tot, fresh: (d) => lastD && (new Date(lastD) - new Date(d)) / 864e5 < 14 };
+  }, [rd, from, to]);
+  if (!H) return null;
+  const val = (r) => (sort.k === "name" ? r.name : sort.k === "so" ? r.so : sort.k === "ro" ? r.ro : sort.k === "ra" ? r.ra : sort.k.startsWith("d:") ? (r.by[sort.k.slice(2)]?.so ? (r.by[sort.k.slice(2)].ro / r.by[sort.k.slice(2)].so) * 100 : null) : r.rate);
+  const rows = [...H.list].sort((a, b) => { const x = val(a), y = val(b); if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1; return (x < y ? -1 : x > y ? 1 : 0) * sort.dir; });
+  const th = (k, label, extra) => <th key={k} className={k === "name" ? undefined : "num"} style={{ whiteSpace: "nowrap", position: k === "name" ? "sticky" : undefined, left: 0, background: "var(--surface, #fff)", ...extra }}>
+    <button type="button" className={"th-sort" + (sort.k === k ? " on" : "")} onClick={() => setSort((s) => (s.k === k ? { k, dir: -s.dir } : { k, dir: k === "name" ? 1 : -1 }))}>{label}</button></th>;
+  const tip = (who, d, c) => `${who} · ${d}\nขาย ${thb(+c.so)} ออเดอร์ · ${money(+c.sa)}\nตีกลับ ${thb(+c.ro)} ออเดอร์ · ${money(+c.ra)}\n% ตีกลับ ${c.so ? ((c.ro / c.so) * 100).toFixed(1) : "—"}% ของออเดอร์ · ${c.sa ? ((c.ra / c.sa) * 100).toFixed(1) : "—"}% ของยอดเงิน`;
+  const cell = (c, who, d, bold) => { const r = c && +c.so ? (c.ro / c.so) * 100 : null;
+    return <td key={d} className="num" title={c ? tip(who, d, c) : undefined} style={{ background: heatBg(r), color: r != null && r > 20 ? "#fff" : undefined, fontWeight: bold ? 600 : undefined, padding: "3px 6px" }}>{r == null ? "" : `${Math.round(r)}%`}</td>; };
+  return (
+    <div className="card" style={{ marginTop: 12 }}>
+      <h4>ตารางสี % ตีกลับ พนักงาน × วันที่สั่งซื้อ <span className="muted small">ยิ่งแดงยิ่งตีกลับมาก · ชี้ช่องเพื่อดูจำนวนออเดอร์และยอดเงิน · กดหัวคอลัมน์เพื่อเรียง{onPick ? " · กดชื่อเพื่อดูการวิเคราะห์ของคนนั้น" : ""} · วันที่มี * ยังไม่นิ่ง</span></h4>
+      <div className="preview-scroll">
+        <table className="tbl sort-tbl" style={{ fontSize: 12, minWidth: 260 + H.days.length * 52 }}>
+          <thead><tr>{th("name", "พนักงาน")}{H.days.map((d) => th("d:" + d, `${dl(d)}${H.fresh(d) ? "*" : ""}`))}{th("rate", "รวมช่วง")}{th("so", "ขาย")}{th("ro", "ตีกลับ")}{th("ra", "ตีกลับ (บาท)")}</tr></thead>
+          <tbody>
+            {rows.map((r) => <tr key={r.id} className={onPick ? "row-click" : undefined} onClick={onPick ? () => onPick(r.id) : undefined}>
+              <td style={{ whiteSpace: "nowrap", position: "sticky", left: 0, background: "var(--surface, #fff)" }}>{r.name}</td>
+              {H.days.map((d) => cell(r.by[d], r.name, dl(d)))}
+              {cell({ so: r.so, ro: r.ro, sa: r.sa, ra: r.ra }, r.name, "ทั้งช่วง", true)}
+              <td className="num">{thb(r.so)}</td><td className="num">{thb(r.ro)}</td><td className="num">{money(r.ra)}</td>
+            </tr>)}
+            <tr style={{ fontWeight: 600 }}><td style={{ position: "sticky", left: 0, background: "var(--surface, #fff)" }}>ทีมรวม</td>
+              {H.days.map((d) => cell(H.col.get(d), "ทีมรวม", dl(d), true))}{cell(H.tot, "ทีมรวม", "ทั้งช่วง", true)}
+              <td className="num">{thb(H.tot.so)}</td><td className="num">{thb(H.tot.ro)}</td><td className="num">{money(H.tot.ra)}</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
 }
 
 function ReturnsDaily({ rd, from, to, staff }) {

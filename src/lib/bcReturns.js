@@ -49,35 +49,44 @@ export function statusSummary(aoa, H) {
   for (const r of aoa.slice(H.row + 1)) { const no = String(r[H.idx.docNo] ?? "").trim(); if (!no) continue; const st = String(r[H.idx.status] ?? "").trim() || "(ว่าง)"; (m.get(st) || m.set(st, new Set()).get(st)).add(no); }
   return [...m].map(([s, set]) => ({ status: s, docs: set.size, role: defaultRole(s) })).sort((a, b) => b.docs - a.docs);
 }
-// รวมเป็นรายวันรายคน · roles = Map(สถานะ → sold|ret|pend|cancel) · เอกสารที่มีหลายสถานะ ใช้ลำดับ ตีกลับ > ส่งสำเร็จ > รอสรุป > ยกเลิก
+// รวมเป็นรายวันรายคน · roles = Map(สถานะ → sold|ret|pend|cancel)
+// ออเดอร์ที่มีคนขาย 2 คน (เช่น แอดมินแชท + TLS) นับให้ทั้งสองคน คนละส่วนตามบรรทัดของตัวเอง
+// จำนวนออเดอร์ใช้ลำดับ ตีกลับ > ส่งสำเร็จ > รอสรุป > ยกเลิก · ยอดเงินคิดตามสถานะของแต่ละบรรทัด (บรรทัดที่ยกเลิกไม่นับเป็นยอดขาย)
 const RANK = { ret: 4, sold: 3, pend: 2, cancel: 1 };
-export function aggregate(aoa, H, { roles, dmy = true }) {
-  const docs = new Map(); const bad = { noDate: 0, noEmp: 0, notOrder: 0 };
+export function aggregate(aoa, H, { roles, dmy = true, known = null }) {
+  const docs = new Map(); const bad = { noDate: 0, noEmp: 0, notOrder: 0 }; const empsOf = new Map();
   for (const r of aoa.slice(H.row + 1)) {
     const no = String(r[H.idx.docNo] ?? "").trim(); if (!no) continue;
     const type = H.idx.docType >= 0 ? String(r[H.idx.docType] ?? "").trim() : "Order";
     if (type && !/^(order|ใบสั่งขาย)$/i.test(type)) { bad.notOrder++; continue; }
     const st = String(r[H.idx.status] ?? "").trim() || "(ว่าง)";
     const role = roles.get(st) || defaultRole(st);
-    const d = docs.get(no) || { no, d: null, emp: "", amt: 0, role: null };
-    d.d ||= toIso(r[H.idx.orderDate], dmy); d.emp ||= H.idx.emp >= 0 ? empCode(r[H.idx.emp]) : "";
-    d.amt += H.idx.amount >= 0 ? num(r[H.idx.amount]) : 0;
+    const emp = H.idx.emp >= 0 ? empCode(r[H.idx.emp]) : "";
+    const k = no + "|" + emp;
+    const d = docs.get(k) || { no, d: null, emp, amt: { sold: 0, ret: 0, pend: 0, cancel: 0 }, role: null };
+    d.d ||= toIso(r[H.idx.orderDate], dmy);
+    d.amt[role] += H.idx.amount >= 0 ? num(r[H.idx.amount]) : 0;
     if (!d.role || RANK[role] > RANK[d.role]) d.role = role;
-    docs.set(no, d);
+    docs.set(k, d);
+    if (emp) (empsOf.get(no) || empsOf.set(no, new Set()).get(no)).add(emp);
   }
-  const out = new Map(); let from = null, to = null;
+  const out = new Map(); let from = null, to = null; const unknown = new Map();
   for (const d of docs.values()) {
     if (!d.d) { bad.noDate++; continue; } if (!d.emp) { bad.noEmp++; continue; }
     const k = d.d + "|" + d.emp;
     const o = out.get(k) || { emp_code: d.emp, d: d.d, sold_orders: 0, sold_amount: 0, returned_orders: 0, returned_amount: 0, pending_orders: 0, pending_amount: 0, cancelled_orders: 0, cancelled_amount: 0 };
-    if (d.role === "sold" || d.role === "ret") { o.sold_orders++; o.sold_amount += d.amt; }
-    if (d.role === "ret") { o.returned_orders++; o.returned_amount += d.amt; }
-    if (d.role === "pend") { o.pending_orders++; o.pending_amount += d.amt; }
-    if (d.role === "cancel") { o.cancelled_orders++; o.cancelled_amount += d.amt; }
+    if (d.role === "sold" || d.role === "ret") o.sold_orders++;
+    if (d.role === "ret") o.returned_orders++;
+    if (d.role === "pend") o.pending_orders++;
+    if (d.role === "cancel") o.cancelled_orders++;
+    o.sold_amount += d.amt.sold + d.amt.ret; o.returned_amount += d.amt.ret; o.pending_amount += d.amt.pend; o.cancelled_amount += d.amt.cancel;
     out.set(k, o); if (!from || d.d < from) from = d.d; if (!to || d.d > to) to = d.d;
+    if (known && !known.has(d.emp)) { const u = unknown.get(d.emp) || { emp: d.emp, orders: 0, amount: 0 }; if (d.role === "sold" || d.role === "ret") { u.orders++; u.amount += d.amt.sold + d.amt.ret; } unknown.set(d.emp, u); }
   }
   const r2 = (v) => Math.round(v * 100) / 100;
   const rows = [...out.values()].map((o) => ({ ...o, sold_amount: r2(o.sold_amount), returned_amount: r2(o.returned_amount), pending_amount: r2(o.pending_amount), cancelled_amount: r2(o.cancelled_amount) }))
     .sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : a.emp_code < b.emp_code ? -1 : 1));
-  return { rows, from, to, docs: docs.size, bad };
+  const shared = [...empsOf].filter(([, s]) => s.size > 1).map(([no, s]) => ({ no, emps: [...s] }));
+  const days = [...new Set(rows.map((r) => r.d))].sort();
+  return { rows, from, to, days, docs: new Set([...docs.values()].map((d) => d.no)).size, bad, shared, unknown: [...unknown.values()].sort((a, b) => b.orders - a.orders) };
 }
