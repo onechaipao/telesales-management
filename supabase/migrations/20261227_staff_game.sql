@@ -417,6 +417,7 @@ end; $$;
 -- กระดานอันดับในทีม: ชื่อทุกคน · ไม่มียอดขาย (Gross Sales) และไม่มีเลเวล/ยศ
 -- p_period = 'day' | 'month' · QA และตีกลับมีเฉพาะรายเดือน
 -- ---------------------------------------------------------------------------
+drop function if exists public.my_leaderboard(text, date);  -- v1.33.3 เปลี่ยนคอลัมน์ผลลัพธ์ (ติดตั้งซ้ำได้)
 create or replace function public.my_leaderboard(p_period text, p_date date default null)
 returns table (nickname text, emp_code text, is_me boolean, orders bigint, pct_target numeric, conversion numeric, qa_score numeric, return_rate numeric)
 language plpgsql stable security definer set search_path = public as $$

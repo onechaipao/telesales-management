@@ -13,7 +13,7 @@ const tm = (t) => (t ? new Date(t).toLocaleTimeString("th-TH", { hour: "2-digit"
 const ago = (t) => { if (!t) return "ยังไม่มี"; const m = Math.round((Date.now() - new Date(t)) / 60000); return m < 1 ? "เมื่อสักครู่" : m < 60 ? `${m} นาทีที่แล้ว` : `${Math.floor(m / 60)} ชม. ${m % 60} นาทีที่แล้ว`; };
 const KIND_ICON = { warn: AlertTriangle, improve: Lightbulb, good: CheckCircle2 };
 const KIND_TXT = { warn: "ต้องทำตอนนี้", improve: "จุดที่ควรพัฒนา", good: "จุดแข็ง" };
-const PERIOD_KEYS = ["calls_per_day", "contact_rate", "conv", "close_rate", "call_cover", "orders_per_day", "fc_med_min", "fc_1h_pct", "attempts", "recall_gap_h", "cb_kept_pct", "upt", "promo_share", "return_rate"];
+const PERIOD_KEYS = ["calls_per_day", "contact_rate", "conv", "close_rate", "call_cover", "orders_per_day", "fc_med_min", "fc_1h_pct", "attempts", "recall_gap_h", "cb_kept_pct", "upt", "promo_share", "return_rate", "return_rate_amt"];
 
 // โหลด + รีเฟรชอัตโนมัติทุก 60 วินาที (หยุดตอนแท็บถูกซ่อน)
 export function useLeadStats(supabase, rpc, args, deps) {

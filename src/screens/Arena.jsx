@@ -12,7 +12,7 @@ export const TEAM_COLOR = { A: "#2563EB", B: "#16A34A", C: "#EA580C", SCM: "#933
 const tc = (t) => TEAM_COLOR[t] || "#64748B";
 const TeamDot = ({ t }) => <i className="ar-dot" style={{ background: tc(t) }} aria-hidden="true" />;
 const p1 = (v) => (v == null ? "–" : `${Number(v).toFixed(1)}%`);
-const BOARD_METRICS = [["orders", "ออเดอร์", (v) => v ?? "–", false], ["pct_target", "% เป้า", p1, false], ["conversion", "Conversion", p1, false], ["qa_score", "QA", p1, false], ["return_rate", "ตีกลับ", p1, true], ["level", "เลเวลอาชีพ", (v) => (v ? `Lv.${v}` : "–"), false]];
+const BOARD_METRICS = [["orders", "ออเดอร์", (v) => v ?? "–", false], ["pct_target", "% เป้า", p1, false], ["conversion", "Conversion", p1, false], ["qa_score", "QA", p1, false], ["return_rate", "ตีกลับ % ออเดอร์", p1, true], ["return_rate_amt", "ตีกลับ % ยอดเงิน", p1, true], ["level", "เลเวลอาชีพ", (v) => (v ? `Lv.${v}` : "–"), false]];
 const DUEL_PERIODS = [["วันนี้", 0, 0], ["พรุ่งนี้", 1, 1], ["3 วัน", 0, 2], ["7 วัน", 0, 6]];
 const bkk = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
 const plus = (d, n) => new Date(new Date(d + "T00:00:00Z").getTime() + n * 864e5).toISOString().slice(0, 10);
@@ -80,7 +80,7 @@ function Board({ supabase }) {
         <div className="seg">{[["day", "วันนี้"], ["week", "สัปดาห์"], ["month", "เดือน"]].map(([k, l]) => <button key={k} className={"seg-btn" + (period === k ? " on" : "")} onClick={() => setPeriod(k)}>{l}</button>)}</div>
         {meAll >= 0 && <span className="ar-mine">คุณอันดับ <b>#{meAll + 1}</b> จาก {(rows || []).filter((r) => r[metric] != null).length} คน</span>}</div>
       <div className="ar-filters">
-        <div className="seg">{BOARD_METRICS.filter((m) => period === "month" || !["qa_score", "return_rate"].includes(m[0])).map(([k, l]) => <button key={k} className={"seg-btn" + (metric === k ? " on" : "")} onClick={() => setMetric(k)}>{l}</button>)}</div>
+        <div className="seg">{BOARD_METRICS.filter((m) => period === "month" || !["qa_score", "return_rate", "return_rate_amt"].includes(m[0])).map(([k, l]) => <button key={k} className={"seg-btn" + (metric === k ? " on" : "")} onClick={() => setMetric(k)}>{l}</button>)}</div>
         <div className="chip-row">{["", ...teams].map((t) => <button key={t || "all"} className={"chip" + (team === t ? " chip-on" : "")} onClick={() => setTeam(t)}>{t ? <><TeamDot t={t} /> ทีม {t}</> : "ทุกทีม"}</button>)}</div>
       </div>
       {!rows ? <p className="muted">กำลังโหลด…</p> : !list.length ? <p className="muted small">ยังไม่มีข้อมูลในช่วงนี้</p> : <>

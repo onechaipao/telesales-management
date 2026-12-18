@@ -3,7 +3,8 @@
 -- v_returns_month = ตีกลับรายเดือนรายคน: เดือน × ทีมที่เคยนำเข้ารายวัน ใช้ผลรวมรายวัน (เดือนที่ยังไม่จบ = ถึงวันที่นำเข้า)
 --                    เดือนเก่าที่ไม่เคยนำเข้ารายวัน ใช้ bc_returns เดิม
 -- อ่านผ่านฟังก์ชัน security definer เท่านั้น (ไม่เปิดให้ผู้ใช้อ่านตรง)
-create or replace view public.v_returns_month as
+drop view if exists public.v_returns_month;  -- เปลี่ยนคอลัมน์ได้ (ติดตั้งซ้ำได้)
+create view public.v_returns_month as
   with cov as (select distinct date_trunc('month', c.order_date)::date m, c.team from public.bc_return_daily_cover c)
   select date_trunc('month', x.order_date)::date as month, x.employee_id, sum(x.sold_orders)::int as orders, sum(x.returned_orders)::int as returned
     from public.bc_return_daily x group by 1, 2

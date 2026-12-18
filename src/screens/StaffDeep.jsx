@@ -104,7 +104,8 @@ const BOARD = [
   ["pct_target", "% เทียบเป้า", (v) => (v == null ? "–" : `${(+v).toFixed(0)}%`), true],
   ["conversion", "Conversion", (v) => (v == null ? "–" : `${(+v).toFixed(1)}%`), true],
   ["qa_score", "คะแนน QA", (v) => (v == null ? "–" : `${(+v).toFixed(1)}%`), true],
-  ["return_rate", "อัตราตีกลับ", (v) => (v == null ? "–" : `${(+v).toFixed(1)}%`), false],
+  ["return_rate", "ตีกลับ % ออเดอร์", (v) => (v == null ? "–" : `${(+v).toFixed(1)}%`), false],
+  ["return_rate_amt", "ตีกลับ % ยอดเงิน", (v) => (v == null ? "–" : `${(+v).toFixed(1)}%`), false],
 ];
 
 export function Leaderboard({ supabase, podium = false }) {
@@ -113,7 +114,7 @@ export function Leaderboard({ supabase, podium = false }) {
   const [rows, setRows] = useState(null);
   const [err, setErr] = useState("");
   useEffect(() => { setRows(null); supabase.rpc("my_leaderboard", { p_period: period }).then(({ data, error }) => (error ? setErr(error.message) : setRows(data || []))); }, [period]);
-  const def = BOARD.find((b) => b[0] === key), monthOnly = key === "qa_score" || key === "return_rate";
+  const def = BOARD.find((b) => b[0] === key), monthOnly = key === "qa_score" || key === "return_rate" || key === "return_rate_amt";
   const list = (rows || []).filter((r) => r[key] != null).sort((a, b) => (def[3] ? b[key] - a[key] : a[key] - b[key]));
   const noData = (rows || []).filter((r) => r[key] == null);
   const meI = list.findIndex((r) => r.is_me), ahead = meI > 0 ? list[meI - 1] : null;
@@ -142,7 +143,7 @@ export function Leaderboard({ supabase, podium = false }) {
           {noData.length > 0 && list.length > 0 && <li className="muted small board-nodata">ยังไม่มีข้อมูล: {noData.map((r) => r.nickname).join(", ")}</li>}
         </ol></>
       )}
-      <p className="muted small">กระดานนี้ไม่แสดงยอดขายของแต่ละคน{key === "return_rate" ? " · ตีกลับยิ่งต่ำยิ่งดี" : ""}</p>
+      <p className="muted small">กระดานนี้ไม่แสดงยอดขายของแต่ละคน{key.startsWith("return_rate") ? " · ตีกลับยิ่งต่ำยิ่งดี" : ""}</p>
     </div>
   );
 }

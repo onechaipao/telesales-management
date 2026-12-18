@@ -175,6 +175,7 @@ begin
 end; $$;
 
 -- อันดับทั้งบริษัท (รายวัน / สัปดาห์ / เดือน) ไม่มียอดบาท
+drop function if exists public.arena_board(text, date);  -- v1.33.3 เปลี่ยนคอลัมน์ผลลัพธ์ (ติดตั้งซ้ำได้)
 create or replace function public.arena_board(p_period text default 'month', p_date date default null)
 returns table (nickname text, emp_code text, team text, is_me boolean, orders bigint, pct_target numeric, conversion numeric, qa_score numeric, return_rate numeric, level int, rank text)
 language plpgsql stable security definer set search_path = public as $$

@@ -82,7 +82,9 @@ export function analyze(data, { staff, people: peopleIn, rd } = {}) {
   const rTalk = corr(cells.map((c) => +c.h || 0), cellS), rCalls = corr(cells.map((c) => +c.c || 0), cellS);
   const scatterCells = cells.slice(-600).map((c) => ({ x: +c.c || 0, y: +c.o || 0, h: +(+c.h || 0).toFixed(1) }));
   // ตีกลับรายเดือน
-  const ret = (data.returns || []).map((r) => ({ m: mlabel(r.m), orders: +r.orders || 0, returned: +r.returned || 0, rate: r.orders ? +((r.returned / r.orders) * 100).toFixed(2) : null }));
+  // % ตามออเดอร์ และ % ตามยอดเงิน (เดือนเก่าที่มีแต่ข้อมูลรายเดือนไม่มียอดเงิน = null แสดง "—")
+  const ret = (data.returns || []).map((r) => ({ m: mlabel(r.m), orders: +r.orders || 0, returned: +r.returned || 0, rate: r.orders ? +((r.returned / r.orders) * 100).toFixed(2) : null,
+    sa: r.sold_amount == null ? null : +r.sold_amount, ra: r.returned_amount == null ? null : +r.returned_amount, rateAmt: +r.sold_amount ? +((r.returned_amount / r.sold_amount) * 100).toFixed(2) : null }));
   const retR = ret.filter((r) => r.rate != null);
   const retTrend = retR.length >= 3 ? linreg(retR.map((r) => r.rate)).b : null;
   // ค่าคอม
@@ -92,7 +94,7 @@ export function analyze(data, { staff, people: peopleIn, rd } = {}) {
   if (!staff && peopleIn?.length) {
     const byE = {};
     for (const c of cells) (byE[c.e] ||= []).push(c);
-    const retP = Object.fromEntries((data.returns_people || []).map((r) => [r.employee_id, r]));
+    const retP = Object.fromEntries((data.returns_people || []).map((r) => [r.employee_id, { orders: +r.orders || 0, returned: +r.returned || 0, sa: r.sold_amount == null ? null : +r.sold_amount, ra: r.returned_amount == null ? null : +r.returned_amount }]));
     for (const r of rd?.people || []) retP[r.employee_id] = { orders: +r.sold || 0, returned: +r.ret || 0, sa: +r.sold_amt || 0, ra: +r.ret_amt || 0 }; // ตีกลับรายวันแม่นกว่ารายเดือน
     const comP = Object.fromEntries((data.commission_people || []).map((r) => [r.employee_id, r]));
     people = peopleIn.map((p) => {
@@ -155,8 +157,8 @@ export function analyze(data, { staff, people: peopleIn, rd } = {}) {
   if (retR.length) {
     const last = retR[retR.length - 1], avg = mean(retR.map((r) => r.rate));
     if (retTrend != null && retTrend > 0.15) add("risk", `อัตราตีกลับมีแนวโน้มขึ้นราว ${retTrend.toFixed(2)} จุดต่อเดือน (ล่าสุด ${last.rate}%) ควรตรวจคำยืนยันที่อยู่และการแจ้งรายละเอียดสินค้าก่อนปิดการขาย`);
-    else if (last.rate > avg * 1.3 && last.rate > 2) add("bad", `อัตราตีกลับเดือนล่าสุด ${last.rate}% สูงกว่าค่าเฉลี่ย 12 เดือน (${avg.toFixed(1)}%)`);
-    else add("good", `อัตราตีกลับเดือนล่าสุด ${last.rate}% ไม่สูงกว่าค่าเฉลี่ย 12 เดือน (${avg.toFixed(1)}%)`);
+    else if (last.rate > avg * 1.3 && last.rate > 2) add("bad", `อัตราตีกลับเดือนล่าสุด ${last.rate}% ของออเดอร์${last.rateAmt != null ? ` (${last.rateAmt}% ของยอดเงิน)` : ""} สูงกว่าค่าเฉลี่ย 12 เดือน (${avg.toFixed(1)}%)`);
+    else add("good", `อัตราตีกลับเดือนล่าสุด ${last.rate}% ของออเดอร์${last.rateAmt != null ? ` (${last.rateAmt}% ของยอดเงิน)` : ""} ไม่สูงกว่าค่าเฉลี่ย 12 เดือน (${avg.toFixed(1)}%)`);
   }
   const lastCom = com[com.length - 1];
   if (lastCom?.next_tier != null && lastCom.remaining_shifts > 0) {
@@ -207,7 +209,7 @@ export default function SalesAnalytics({ supabase, from, to, team = null, emp = 
     { k: "วันดีที่สุด / แย่ที่สุด", v: `${best.label} · ${worst.label}`, s: `${money(best.sales)} / ${money(worst.sales)}` },
     { k: "ออเดอร์ · ปิดการขาย", v: `${thb(tot.orders)} · ${pct(ratio(tot.orders, tot.answered))}`, s: `ออเดอร์ ÷ รับสาย · ต่อสาย ${pct(ratio(tot.orders, tot.calls))}` },
     { k: "ยอดต่อออเดอร์", v: money(ratio(S.total, tot.orders)), s: `ชั่วโมงคุยรวม ${thb(Math.round(tot.talk))}` },
-    { k: "อัตราตีกลับล่าสุด", v: lastRet ? `${lastRet.rate}%` : "—", s: lastRet ? `${lastRet.m} · ${thb(lastRet.returned)}/${thb(lastRet.orders)}` : "ยังไม่มีไฟล์ตีกลับ" },
+    { k: "อัตราตีกลับล่าสุด", v: lastRet ? `${lastRet.rate}% ออเดอร์ · ${lastRet.rateAmt == null ? "—" : `${lastRet.rateAmt}%`} บาท` : "—", s: lastRet ? `${lastRet.m} · ${thb(lastRet.returned)}/${thb(lastRet.orders)} ออเดอร์${lastRet.sa != null ? ` · ${money(lastRet.ra)}/${money(lastRet.sa)}` : ""}` : "ยังไม่มีไฟล์ตีกลับ" },
     { k: "ค่าคอมคาดการณ์", v: lastCom && data.has_plans ? money(lastCom.projected_commission) : "—", s: !data.has_plans ? "ยังไม่ได้ตั้งแผนค่าคอม" : lastCom ? `${lastCom.label} · ได้แล้ว ${money(lastCom.commission)}` : "" },
   ];
   const trendData = [...A.trend, ...A.fc];
@@ -283,12 +285,13 @@ export default function SalesAnalytics({ supabase, from, to, team = null, emp = 
             <Tooltip cursor={{ strokeDasharray: "3 3" }} /><Scatter data={A.scatterCells} fill={C.blue} fillOpacity={0.45} />
           </ScatterChart></ResponsiveContainer>
         </Card>
-        <Card title="แนวโน้มอัตราตีกลับ (12 เดือน)" note={A.ret.length ? `จากไฟล์ตีกลับที่นำเข้า · ${A.retTrend == null ? "ข้อมูลไม่ถึง 3 เดือน ยังบอกแนวโน้มไม่ได้" : `แนวโน้ม ${A.retTrend > 0 ? "+" : ""}${A.retTrend.toFixed(2)} จุดต่อเดือน`}` : "ยังไม่มีข้อมูลตีกลับ ต้องนำเข้าไฟล์ตีกลับรายเดือนก่อน (หน้านำเข้าตีกลับ)"}>
+        <Card title="แนวโน้มอัตราตีกลับ (12 เดือน)" note={A.ret.length ? `จากไฟล์ตีกลับที่นำเข้า · เส้นม่วง = % ตามยอดเงิน (เดือนเก่าที่นำเข้าแบบรายเดือนไม่มียอดเงิน) · ${A.retTrend == null ? "ข้อมูลไม่ถึง 3 เดือน ยังบอกแนวโน้มไม่ได้" : `แนวโน้ม ${A.retTrend > 0 ? "+" : ""}${A.retTrend.toFixed(2)} จุดต่อเดือน`}` : "ยังไม่มีข้อมูลตีกลับ ต้องนำเข้าไฟล์ตีกลับจาก BC ก่อน (หน้านำเข้า)"}>
           {A.ret.length ? <ResponsiveContainer width="100%" height={240}><ComposedChart data={A.ret}>{GRID}
             <XAxis dataKey="m" tick={{ fontSize: 11 }} /><YAxis yAxisId="o" tick={{ fontSize: 11 }} width={40} /><YAxis yAxisId="r" orientation="right" tickFormatter={(v) => `${v}%`} tick={{ fontSize: 11 }} width={40} />
-            <Tooltip formatter={(v, n) => (n === "อัตราตีกลับ" ? `${v}%` : thb(v))} /><Legend wrapperStyle={{ fontSize: 12 }} />
+            <Tooltip formatter={(v, n) => (String(n).startsWith("อัตราตีกลับ") ? `${v}%` : thb(v))} /><Legend wrapperStyle={{ fontSize: 12 }} />
             <Bar yAxisId="o" dataKey="orders" name="ออเดอร์" fill="#E4EAF2" /><Bar yAxisId="o" dataKey="returned" name="ตีกลับ" fill={C.amber} />
-            <Line yAxisId="r" dataKey="rate" name="อัตราตีกลับ" stroke={C.red} strokeWidth={2} />
+            <Line yAxisId="r" dataKey="rate" name="อัตราตีกลับ (ออเดอร์)" stroke={C.red} strokeWidth={2} />
+            <Line yAxisId="r" dataKey="rateAmt" name="อัตราตีกลับ (บาท)" stroke={C.purple} strokeWidth={2} />
           </ComposedChart></ResponsiveContainer> : <p className="muted">—</p>}
         </Card>
         <Card title="ค่าคอมมิชชันประมาณการ" note={!data.has_plans ? "ยังไม่มีแผนค่าคอมที่เปิดใช้ ผู้ดูแลต้องตั้งแผนในหน้าค่าคอมก่อน ระบบจึงจะคำนวณได้" : `คำนวณจากแผนค่าคอมที่ตั้งไว้ · คาดการณ์ = ยอดเฉลี่ยต่อวัน × กะที่เหลือในเดือน${lastCom?.next_tier != null ? ` · ขั้นถัดไป ${money(lastCom.next_tier)} ได้ค่าคอม ${money(lastCom.next_tier_commission)}` : ""}`}>
@@ -379,10 +382,12 @@ export function returnsDailyStats(rd, from, to) {
   return { rows, sold, ret, sa, ra, pe, pa, cn, ca, rate: ratio(ret, sold), amtRate: ratio(ra, sa), net: sold - ret, netAmt: sa - ra, settledAmtRate: ratio(sra, ssa), sd: sd(rates), reg, dow, worst, lastD, freshN: fresh.length, settledRate: ratio(sr, ss) };
 }
 
-// ตารางสี พนักงาน × วันที่สั่งซื้อ (ผู้ดูแลเท่านั้น) · ช่อง = % ตีกลับตามจำนวนออเดอร์ · ชี้ช่องเห็นออเดอร์และยอดเงิน
+// ตารางสี พนักงาน × วันที่สั่งซื้อ (ผู้ดูแลเท่านั้น) · ช่อง = % ตีกลับตามออเดอร์ หรือตามยอดเงิน (สลับได้) · ชี้ช่องเห็นทั้งสองแบบ
 const heatBg = (r) => (r == null ? "transparent" : `rgba(193, 68, 59, ${Math.min(0.08 + (r / 30) * 0.85, 0.93).toFixed(2)})`);
 function ReturnsHeatmap({ rd, from, to, onPick }) {
   const [sort, setSort] = useState({ k: "rate", dir: -1 });
+  const [by, setBy] = useState("o"); // o = % ตามออเดอร์ · a = % ตามยอดเงิน
+  const rt = (c) => (!c ? null : by === "a" ? (+c.sa ? (c.ra / c.sa) * 100 : null) : (+c.so ? (c.ro / c.so) * 100 : null));
   const H = useMemo(() => {
     const cells = (rd?.matrix || []).filter((c) => c.d >= from && c.d <= to);
     if (!cells.length) return null;
@@ -395,21 +400,22 @@ function ReturnsHeatmap({ rd, from, to, onPick }) {
       r.by[c.d] = c; r.so += +c.so; r.ro += +c.ro; r.sa += +c.sa; r.ra += +c.ra; rows.set(c.e, r);
       const t = col.get(c.d) || { so: 0, ro: 0, sa: 0, ra: 0 }; t.so += +c.so; t.ro += +c.ro; t.sa += +c.sa; t.ra += +c.ra; col.set(c.d, t);
     }
-    const list = [...rows.values()].map((r) => ({ ...r, name: r.p ? `${r.p.emp_code || ""} ${r.p.nickname || ""}`.trim() : "—", rate: r.so ? (r.ro / r.so) * 100 : null }));
+    const list = [...rows.values()].map((r) => ({ ...r, name: r.p ? `${r.p.emp_code || ""} ${r.p.nickname || ""}`.trim() : "—" }));
     const tot = [...col.values()].reduce((a, t) => ({ so: a.so + t.so, ro: a.ro + t.ro, sa: a.sa + t.sa, ra: a.ra + t.ra }), { so: 0, ro: 0, sa: 0, ra: 0 });
     return { days, list, col, tot, fresh: (d) => lastD && (new Date(lastD) - new Date(d)) / 864e5 < 14 };
   }, [rd, from, to]);
   if (!H) return null;
-  const val = (r) => (sort.k === "name" ? r.name : sort.k === "so" ? r.so : sort.k === "ro" ? r.ro : sort.k === "ra" ? r.ra : sort.k.startsWith("d:") ? (r.by[sort.k.slice(2)]?.so ? (r.by[sort.k.slice(2)].ro / r.by[sort.k.slice(2)].so) * 100 : null) : r.rate);
+  const val = (r) => (sort.k === "name" ? r.name : sort.k === "so" ? r.so : sort.k === "ro" ? r.ro : sort.k === "ra" ? r.ra : sort.k.startsWith("d:") ? rt(r.by[sort.k.slice(2)]) : rt(r));
   const rows = [...H.list].sort((a, b) => { const x = val(a), y = val(b); if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1; return (x < y ? -1 : x > y ? 1 : 0) * sort.dir; });
   const th = (k, label, extra) => <th key={k} className={k === "name" ? undefined : "num"} style={{ whiteSpace: "nowrap", position: k === "name" ? "sticky" : undefined, left: 0, background: "var(--surface, #fff)", ...extra }}>
     <button type="button" className={"th-sort" + (sort.k === k ? " on" : "")} onClick={() => setSort((s) => (s.k === k ? { k, dir: -s.dir } : { k, dir: k === "name" ? 1 : -1 }))}>{label}</button></th>;
   const tip = (who, d, c) => `${who} · ${d}\nขาย ${thb(+c.so)} ออเดอร์ · ${money(+c.sa)}\nตีกลับ ${thb(+c.ro)} ออเดอร์ · ${money(+c.ra)}\n% ตีกลับ ${c.so ? ((c.ro / c.so) * 100).toFixed(1) : "—"}% ของออเดอร์ · ${c.sa ? ((c.ra / c.sa) * 100).toFixed(1) : "—"}% ของยอดเงิน`;
-  const cell = (c, who, d, bold) => { const r = c && +c.so ? (c.ro / c.so) * 100 : null;
+  const cell = (c, who, d, bold) => { const r = rt(c);
     return <td key={d} className="num" title={c ? tip(who, d, c) : undefined} style={{ background: heatBg(r), color: r != null && r > 20 ? "#fff" : undefined, fontWeight: bold ? 600 : undefined, padding: "3px 6px" }}>{r == null ? "" : `${Math.round(r)}%`}</td>; };
   return (
     <div className="card" style={{ marginTop: 12 }}>
-      <h4>ตารางสี % ตีกลับ พนักงาน × วันที่สั่งซื้อ <span className="muted small">ยิ่งแดงยิ่งตีกลับมาก · ชี้ช่องเพื่อดูจำนวนออเดอร์และยอดเงิน · กดหัวคอลัมน์เพื่อเรียง{onPick ? " · กดชื่อเพื่อดูการวิเคราะห์ของคนนั้น" : ""} · วันที่มี * ยังไม่นิ่ง</span></h4>
+      <h4 style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>ตารางสี % ตีกลับ พนักงาน × วันที่สั่งซื้อ
+        <span className="seg" style={{ margin: 0 }}>{[["o", "% ออเดอร์"], ["a", "% ยอดเงิน"]].map(([k, l]) => <button key={k} type="button" className={"seg-btn" + (by === k ? " on" : "")} onClick={() => setBy(k)}>{l}</button>)}</span> <span className="muted small">ยิ่งแดงยิ่งตีกลับมาก · ชี้ช่องเพื่อดูจำนวนออเดอร์และยอดเงิน · กดหัวคอลัมน์เพื่อเรียง{onPick ? " · กดชื่อเพื่อดูการวิเคราะห์ของคนนั้น" : ""} · วันที่มี * ยังไม่นิ่ง</span></h4>
       <div className="preview-scroll">
         <table className="tbl sort-tbl" style={{ fontSize: 12, minWidth: 260 + H.days.length * 52 }}>
           <thead><tr>{th("name", "พนักงาน")}{H.days.map((d) => th("d:" + d, `${dl(d)}${H.fresh(d) ? "*" : ""}`))}{th("rate", "รวมช่วง")}{th("so", "ขาย")}{th("ro", "ตีกลับ")}{th("ra", "ตีกลับ (บาท)")}</tr></thead>

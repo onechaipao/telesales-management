@@ -16,7 +16,8 @@ export const LEAD_METRICS = {
   cb_kept_pct: { label: "โทรกลับตามนัด", hi: true, fmt: (v) => pc(v), hint: "นัดโทรกลับที่โทรภายในวันนัด" },
   upt: { label: "ชิ้นต่อออเดอร์", hi: true, fmt: (v) => fx(v, 2), hint: "จำนวนชิ้นเฉลี่ยต่อออเดอร์" },
   promo_share: { label: "ออเดอร์ที่ใช้โปร", hi: true, fmt: (v) => pc(v), hint: "ออเดอร์ที่ใช้โปรโมชั่น ÷ ออเดอร์ทั้งหมด" },
-  return_rate: { label: "อัตราตีกลับ", hi: false, fmt: (v) => pc(v, 2), hint: "ออเดอร์ตีกลับเดือนล่าสุด (จาก BC)" },
+  return_rate: { label: "ตีกลับ % ออเดอร์", hi: false, fmt: (v) => pc(v, 2), hint: "ออเดอร์ตีกลับ ÷ ออเดอร์ที่ขาย เดือนล่าสุด (จาก BC)" },
+  return_rate_amt: { label: "ตีกลับ % ยอดเงิน", hi: false, fmt: (v) => pc(v, 2), hint: "ยอดเงินที่ตีกลับ ÷ ยอดขาย เดือนล่าสุด (จาก BC) · เดือนที่นำเข้าแบบรายเดือนเก่าไม่มียอดเงิน" },
 };
 const fx = (v, d) => (v == null || v === "" ? "–" : (+v).toFixed(d));
 const pc = (v, d = 1) => (v == null || v === "" ? "–" : `${(+v).toFixed(d)}%`);
