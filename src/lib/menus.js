@@ -23,14 +23,15 @@ export const canSee = (perms, key, need) => need === "fixed" || (!(perms?.hideMe
 // เมนูพับได้: กลุ่มของหน้าที่เปิดอยู่เปิดเอง (กดหัวข้อเพื่อพับได้) · เปิดกลุ่มอื่นได้ทีละกลุ่มเพื่อให้พอดีจอโดยไม่ต้องเลื่อน
 // จำกลุ่มที่เปิดดูล่าสุดไว้ในเครื่อง แยกตามผู้ใช้
 export function useNavFold(storeKey, groups, tab) {
-  const read = () => { try { return localStorage.getItem(storeKey) || null; } catch { return null; } };
-  const [peek, setPeekRaw] = useState(read);
+  // จำว่าแต่ละกลุ่มเปิดไว้หรือไม่ แยกต่อคน · เปิดได้หลายกลุ่มพร้อมกัน · กลุ่มของหน้าที่อยู่กางเองเสมอ
+  const read = () => { try { const v = JSON.parse(localStorage.getItem(storeKey) || "{}"); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; } };
+  const [open, setOpenRaw] = useState(read);
   const [foldHere, setFoldHere] = useState(false);
-  useEffect(() => { setPeekRaw(read()); }, [storeKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setOpenRaw(read()); }, [storeKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setFoldHere(false); }, [tab]);
   const here = groups.find(([, items]) => items.some((k) => k === tab))?.[0];
-  const setPeek = (g) => { setPeekRaw(g); try { if (g) localStorage.setItem(storeKey, g); else localStorage.removeItem(storeKey); } catch { /* ใช้งานต่อได้แม้เก็บไม่ได้ */ } };
-  const isOpen = (g) => (g === here ? !foldHere : peek === g);
-  const toggle = (g) => { if (g === here) setFoldHere(!foldHere); else setPeek(peek === g ? null : g); };
+  const save = (next) => { setOpenRaw(next); try { localStorage.setItem(storeKey, JSON.stringify(next)); } catch { /* ใช้งานต่อได้แม้เก็บไม่ได้ */ } };
+  const isOpen = (g) => (g === here ? !foldHere : open[g] === true);
+  const toggle = (g) => { if (g === here) setFoldHere(!foldHere); else save({ ...open, [g]: !open[g] }); };
   return { isOpen, toggle, here };
 }
