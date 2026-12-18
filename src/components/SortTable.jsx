@@ -1,12 +1,12 @@
 // ตารางที่กดหัวคอลัมน์เพื่อเรียงได้ (กดซ้ำ = สลับมาก→น้อย / น้อย→มาก) · ใช้ร่วมกันทุกหน้า
-// columns: [{ key, label, num?, value?(row) → ค่าที่ใช้เรียง, render?(row) → สิ่งที่แสดง, title?, sortable? (ค่าเริ่ม true), style? }]
+// limit: แสดงแค่ N แถวแรกหลังเรียงแล้ว · columns: [{ key, label, num?, value?(row) → ค่าที่ใช้เรียง, render?(row) → สิ่งที่แสดง, title?, sortable? (ค่าเริ่ม true), style? }]
 import { useState, useMemo } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 
 const nil = (v) => v == null || v === "" || (typeof v === "number" && !Number.isFinite(v));
 const cmp = (a, b) => (typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), "th"));
 
-export default function SortTable({ columns, rows, rowKey = (r) => r.id, initialSort, onRowClick, selectedKey, rowStyle, emptyText = "ไม่มีข้อมูล", minWidth, caption }) {
+export default function SortTable({ columns, rows, rowKey = (r) => r.id, initialSort, onRowClick, selectedKey, rowStyle, emptyText = "ไม่มีข้อมูล", minWidth, caption, limit }) {
   const [sort, setSort] = useState(initialSort || null); // { key, dir: 1 | -1 }
   const sorted = useMemo(() => {
     if (!sort) return rows;
@@ -35,7 +35,7 @@ export default function SortTable({ columns, rows, rowKey = (r) => r.id, initial
           </th>;
         })}</tr></thead>
         <tbody>
-          {sorted.map((r, i) => {
+          {(limit ? sorted.slice(0, limit) : sorted).map((r, i) => {
             const k = rowKey(r);
             return <tr key={k} className={(onRowClick ? "row-click" : "") + (selectedKey === k ? " row-on" : "")} style={rowStyle?.(r)}
               onClick={onRowClick ? () => onRowClick(r) : undefined} tabIndex={onRowClick ? 0 : undefined}
@@ -46,6 +46,7 @@ export default function SortTable({ columns, rows, rowKey = (r) => r.id, initial
           {!sorted.length && <tr><td colSpan={columns.length} className="muted">{emptyText}</td></tr>}
         </tbody>
       </table>
+      {limit && sorted.length > limit && <p className="muted small" style={{ padding: 10 }}>แสดง {limit} รายการแรกจาก {sorted.length} · ค้นหาหรือกรองเพื่อหาที่ต้องการ</p>}
     </div>
   );
 }
