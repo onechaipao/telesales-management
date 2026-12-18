@@ -5054,15 +5054,15 @@ end; $$;
 create or replace function public.my_qa_detail(p_month date default null)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare me uuid := public.my_employee(); m date := date_trunc('month', coalesce(p_month, public._bkk_today()))::date; tm text;
-        st jsonb := public._setting('qa_staff'); v jsonb; crit jsonb; team jsonb; q record;
+        st jsonb := public._setting('qa_staff'); v jsonb; crit jsonb; v_team jsonb; q record;
 begin
   if me is null then raise exception 'สำหรับบัญชีพนักงานเท่านั้น'; end if;
-  select team into tm from public.employees where id = me;
+  select e.team into tm from public.employees e where e.id = me;
   select * into q from public.qam_people where employee_id = me and month = m limit 1;
   if q is null then return null; end if;
   v := q.staff_view;
   if coalesce((st ->> 'show_team_avg')::boolean, true) then
-    select coalesce(jsonb_object_agg(code, a), '{}'::jsonb) into team from (
+    select coalesce(jsonb_object_agg(code, a), '{}'::jsonb) into v_team from (
       select c ->> 'code' code, round(avg((c ->> 'avg')::numeric), 2) a
       from public.qam_people p join public.employees e on e.id = p.employee_id, jsonb_array_elements(coalesce(p.staff_view -> 'criteria', '[]'::jsonb)) c
       where p.month = m and e.team = tm and c ->> 'avg' is not null group by 1) z;
@@ -5070,7 +5070,7 @@ begin
   crit := case when coalesce((st ->> 'show_criteria')::boolean, true) and coalesce((v ->> 'evaluations')::int, 0) >= coalesce((st ->> 'min_cases')::int, 0)
                then coalesce(v -> 'criteria', '[]'::jsonb) else null end;
   return jsonb_build_object('month', m, 'fetched_at', q.fetched_at, 'settings', st, 'advice', public._setting('qa_advice'),
-    'view', v - 'criteria' - 'team' - 'growth', 'criteria', crit, 'team_avg', team,
+    'view', v - 'criteria' - 'team' - 'growth', 'criteria', crit, 'team_avg', v_team,
     'criteria_hidden', case when crit is null then coalesce((v ->> 'evaluations')::int, 0) end);
 end; $$;
 
@@ -5781,3 +5781,27 @@ grant execute on function public.mission_suggest(uuid[], text, text, date, date,
 -- สิทธิ์ใหม่ในบทบาท: assignMissions · ผู้ดูแลระบบและซุปได้เป็นค่าเริ่มต้น
 update public.roles set permissions = permissions || '{"assignMissions": true}'::jsonb where code in ('ADMIN', 'SUP') and not permissions ? 'assignMissions';
 update public.roles set permissions = permissions || '{"assignMissions": false}'::jsonb where not permissions ? 'assignMissions';
+
+-- ----- migration 20261229_fix_qa_detail -----
+create or replace function public.my_qa_detail(p_month date default null)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare me uuid := public.my_employee(); m date := date_trunc('month', coalesce(p_month, public._bkk_today()))::date; tm text;
+        st jsonb := public._setting('qa_staff'); v jsonb; crit jsonb; v_team jsonb; q record;
+begin
+  if me is null then raise exception 'สำหรับบัญชีพนักงานเท่านั้น'; end if;
+  select e.team into tm from public.employees e where e.id = me;
+  select * into q from public.qam_people where employee_id = me and month = m limit 1;
+  if q is null then return null; end if;
+  v := q.staff_view;
+  if coalesce((st ->> 'show_team_avg')::boolean, true) then
+    select coalesce(jsonb_object_agg(code, a), '{}'::jsonb) into v_team from (
+      select c ->> 'code' code, round(avg((c ->> 'avg')::numeric), 2) a
+      from public.qam_people p join public.employees e on e.id = p.employee_id, jsonb_array_elements(coalesce(p.staff_view -> 'criteria', '[]'::jsonb)) c
+      where p.month = m and e.team = tm and c ->> 'avg' is not null group by 1) z;
+  end if;
+  crit := case when coalesce((st ->> 'show_criteria')::boolean, true) and coalesce((v ->> 'evaluations')::int, 0) >= coalesce((st ->> 'min_cases')::int, 0)
+               then coalesce(v -> 'criteria', '[]'::jsonb) else null end;
+  return jsonb_build_object('month', m, 'fetched_at', q.fetched_at, 'settings', st, 'advice', public._setting('qa_advice'),
+    'view', v - 'criteria' - 'team' - 'growth', 'criteria', crit, 'team_avg', v_team,
+    'criteria_hidden', case when crit is null then coalesce((v ->> 'evaluations')::int, 0) end);
+end; $$;

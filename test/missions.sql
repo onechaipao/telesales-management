@@ -105,3 +105,16 @@ do $$ declare e uuid; called int; sold int; v jsonb; p text; begin
   if p is not null and public._mission_value(array[e], 'lead_sold', current_date - 30, current_date, jsonb_build_object('product', p)) < 1 then raise exception 'FAIL product match'; end if;
   raise notice 'OK mission lead metrics: called %, sold %, product filter', called, sold;
 end $$;
+-- หน้าคุณภาพการขาย: my_qa_detail ต้องรันได้ (เคยพัง: column "team" ambiguous)
+insert into public.qam_people (emp_code, employee_id, month, staff_view, fetched_at)
+values ('CTLS_TEST', 'e0000000-0000-0000-0000-000000000003', date_trunc('month', current_date)::date,
+        '{"evaluations": 26, "qa_score": 0.52, "criteria": [{"code": "C1", "avg": 2.54}], "team": {"staff": 30}}', now())
+on conflict do nothing;
+set role authenticated;
+do $$ declare j jsonb; begin
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000003');
+  j := public.my_qa_detail(null);
+  if j is null or j -> 'criteria' -> 0 ->> 'code' <> 'C1' or (j -> 'team_avg' ->> 'C1')::numeric <> 2.54 then raise exception 'FAIL my_qa_detail %', j; end if;
+  raise notice 'OK my_qa_detail';
+end $$;
+reset role;
