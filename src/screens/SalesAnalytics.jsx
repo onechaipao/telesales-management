@@ -6,7 +6,7 @@ import { ResponsiveContainer, ComposedChart, BarChart, ScatterChart, Scatter, Li
 import { TrendingUp, TrendingDown, AlertTriangle, Lightbulb, ThumbsUp, ThumbsDown } from "lucide-react";
 import { Modal } from "../ui";
 import SortTable from "../components/SortTable";
-import { thb, fmtDMY } from "../lib/helpers";
+import { thb, fmtDMY, fmtDM, tipDate } from "../lib/helpers";
 import { sum, mean, median, sd, cv, linreg, corr, histogram, rolling, quantile, corrWord, cvWord } from "../lib/salesStats";
 
 const C = { blue: "#3E7CB1", amber: "#B8791F", green: "#0E8A6A", red: "#C1443B", gray: "#667085", purple: "#6A4CE2", light: "#C9D7E8" };
@@ -15,7 +15,7 @@ const money = (v) => (v == null || !Number.isFinite(v) ? "—" : `฿${thb(Math.
 const pct = (v, d = 1) => (v == null || !Number.isFinite(v) ? "—" : `${(v * 100).toFixed(d)}%`);
 const sgn = (v, d = 1) => (v == null || !Number.isFinite(v) ? "—" : `${v > 0 ? "+" : ""}${(v * 100).toFixed(d)}%`);
 const kfmt = (v) => (Math.abs(v) >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : Math.abs(v) >= 1000 ? `${Math.round(v / 1000)}k` : `${Math.round(v)}`);
-const dl = fmtDMY;
+const dl = fmtDM;
 const DOW = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
 const DOWF = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"];
 const MON = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
@@ -221,7 +221,7 @@ export default function SalesAnalytics({ supabase, from, to, team = null, emp = 
         <Card wide title="แนวโน้มยอดขายรายวัน" note={`แท่ง = ยอดขายจริง · เส้นทึบ = ค่าเฉลี่ยเคลื่อนที่ 7 วันทำงาน · แถบ = ±1 ส่วนเบี่ยงเบน · เส้นประ = แนวโน้มเชิงเส้น (R² ${S.reg.r2.toFixed(2)}) ต่อไปอีก 5 วันทำงานเป็นค่าคาดการณ์`}>
           <ResponsiveContainer width="100%" height={300}><ComposedChart data={trendData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>{GRID}
             <XAxis dataKey="label" tick={{ fontSize: 11 }} minTickGap={12} /><YAxis tickFormatter={kfmt} tick={{ fontSize: 11 }} width={44} />
-            <Tooltip formatter={(v, n) => (Array.isArray(v) ? `${money(v[0])} – ${money(v[1])}` : money(v))} />
+            <Tooltip labelFormatter={tipDate} formatter={(v, n) => (Array.isArray(v) ? `${money(v[0])} – ${money(v[1])}` : money(v))} />
             <Area dataKey="band" name="±1σ" fill={C.light} stroke="none" fillOpacity={0.6} />
             <Bar dataKey="sales" name="ยอดขาย" fill={C.blue} radius={[3, 3, 0, 0]}>{trendData.map((d, i) => <Cell key={i} fill={d.ph ? C.amber : C.blue} />)}</Bar>
             <Line dataKey="ma" name="เฉลี่ย 7 วัน" stroke={C.green} strokeWidth={2} dot={false} />
@@ -246,14 +246,14 @@ export default function SalesAnalytics({ supabase, from, to, team = null, emp = 
         <Card title="ความผันผวน (CV เคลื่อนที่ 7 วันทำงาน)" note="เส้นสูง = ช่วงที่ยอดแกว่งมาก · เส้นประ = 25% (สม่ำเสมอ) และ 50% (ผันผวนสูง)">
           <ResponsiveContainer width="100%" height={240}><ComposedChart data={A.trend}>{GRID}
             <XAxis dataKey="label" tick={{ fontSize: 11 }} minTickGap={12} /><YAxis tickFormatter={(v) => `${v}%`} tick={{ fontSize: 11 }} width={40} />
-            <Tooltip formatter={(v) => `${v}%`} /><ReferenceLine y={25} stroke={C.green} strokeDasharray="4 4" /><ReferenceLine y={50} stroke={C.red} strokeDasharray="4 4" />
+            <Tooltip labelFormatter={tipDate} formatter={(v) => `${v}%`} /><ReferenceLine y={25} stroke={C.green} strokeDasharray="4 4" /><ReferenceLine y={50} stroke={C.red} strokeDasharray="4 4" />
             <Line dataKey="cv" name="CV" stroke={C.amber} strokeWidth={2} dot={false} connectNulls />
           </ComposedChart></ResponsiveContainer>
         </Card>
         <Card title="วันลา วันหยุด กับยอดขาย" note={`แท่ง = ยอดขาย (สีส้ม = วันหยุดนักขัตฤกษ์) · เส้นแดง = จำนวนคนลา · สหสัมพันธ์คนลากับยอด: ${corrWord(A.rLeave)}${A.rLeave != null ? ` (r ${A.rLeave.toFixed(2)})` : ""}`}>
           <ResponsiveContainer width="100%" height={240}><ComposedChart data={A.trend}>{GRID}
             <XAxis dataKey="label" tick={{ fontSize: 11 }} minTickGap={12} /><YAxis yAxisId="s" tickFormatter={kfmt} tick={{ fontSize: 11 }} width={44} /><YAxis yAxisId="l" orientation="right" allowDecimals={false} tick={{ fontSize: 11 }} width={28} />
-            <Tooltip formatter={(v, n) => (n === "คนลา" || n === "คนทำงาน" ? v : money(v))} />
+            <Tooltip labelFormatter={tipDate} formatter={(v, n) => (n === "คนลา" || n === "คนทำงาน" ? v : money(v))} />
             <Bar yAxisId="s" dataKey="sales" name="ยอดขาย" radius={[3, 3, 0, 0]}>{A.trend.map((d, i) => <Cell key={i} fill={d.ph ? C.amber : C.light} />)}</Bar>
             <Line yAxisId="l" dataKey="leave" name="คนลา" stroke={C.red} strokeWidth={2} dot={false} />
             {isTeam && <Line yAxisId="l" dataKey="people" name="คนทำงาน" stroke={C.gray} strokeDasharray="3 3" dot={false} />}
@@ -268,7 +268,7 @@ export default function SalesAnalytics({ supabase, from, to, team = null, emp = 
         <Card title="กรวยการขายรายสัปดาห์" note="ติดต่อได้ ÷ โทร · ปิดการขาย = ออเดอร์ ÷ รับสาย · ออเดอร์ต่อสาย (แกนขวา = ยอดขายรายสัปดาห์)">
           <ResponsiveContainer width="100%" height={260}><ComposedChart data={A.weeks.map((w) => ({ ...w, c1: w.contactR == null ? null : +(w.contactR * 100).toFixed(1), c2: w.conv == null ? null : +(w.conv * 100).toFixed(1), c3: w.perCall == null ? null : +(w.perCall * 100).toFixed(1) }))}>{GRID}
             <XAxis dataKey="label" tick={{ fontSize: 11 }} /><YAxis yAxisId="r" tickFormatter={(v) => `${v}%`} tick={{ fontSize: 11 }} width={40} /><YAxis yAxisId="s" orientation="right" tickFormatter={kfmt} tick={{ fontSize: 11 }} width={44} />
-            <Tooltip formatter={(v, n) => (n === "ยอดขาย" ? money(v) : `${v}%`)} /><Legend wrapperStyle={{ fontSize: 12 }} />
+            <Tooltip labelFormatter={tipDate} formatter={(v, n) => (n === "ยอดขาย" ? money(v) : `${v}%`)} /><Legend wrapperStyle={{ fontSize: 12 }} />
             <Bar yAxisId="s" dataKey="sales" name="ยอดขาย" fill="#E4EAF2" radius={[3, 3, 0, 0]} />
             <Line yAxisId="r" dataKey="c1" name="ติดต่อได้" stroke={C.blue} strokeWidth={2} /><Line yAxisId="r" dataKey="c2" name="ปิดการขาย" stroke={C.green} strokeWidth={2} /><Line yAxisId="r" dataKey="c3" name="ออเดอร์ต่อสาย" stroke={C.amber} strokeWidth={2} />
           </ComposedChart></ResponsiveContainer>
@@ -276,7 +276,7 @@ export default function SalesAnalytics({ supabase, from, to, team = null, emp = 
         <Card title="การเปลี่ยนแปลงรายสัปดาห์" note="ยอดขายเทียบสัปดาห์ก่อน (สัปดาห์แรกและสัปดาห์ที่วันทำงานไม่ครบอาจคลาดเคลื่อน)">
           <ResponsiveContainer width="100%" height={260}><BarChart data={A.weeks.map((w) => ({ label: w.label, wow: w.wow == null ? null : +(w.wow * 100).toFixed(1), days: w.days }))}>{GRID}
             <XAxis dataKey="label" tick={{ fontSize: 11 }} /><YAxis tickFormatter={(v) => `${v}%`} tick={{ fontSize: 11 }} width={44} /><ReferenceLine y={0} stroke="#9AA3AE" />
-            <Tooltip formatter={(v) => `${v}%`} /><Bar dataKey="wow" name="เทียบสัปดาห์ก่อน" radius={[3, 3, 0, 0]}>{A.weeks.map((w, i) => <Cell key={i} fill={(w.wow || 0) >= 0 ? C.green : C.red} />)}</Bar>
+            <Tooltip labelFormatter={tipDate} formatter={(v) => `${v}%`} /><Bar dataKey="wow" name="เทียบสัปดาห์ก่อน" radius={[3, 3, 0, 0]}>{A.weeks.map((w, i) => <Cell key={i} fill={(w.wow || 0) >= 0 ? C.green : C.red} />)}</Bar>
           </BarChart></ResponsiveContainer>
         </Card>
         <Card title="สายที่โทร × ออเดอร์ (รายคนรายวัน)" note={`จุดใหญ่ = ชั่วโมงคุยมาก · สายกับยอด: ${corrWord(A.rCalls)}${A.rCalls != null ? ` (r ${A.rCalls.toFixed(2)})` : ""} · ชั่วโมงคุยกับยอด: ${corrWord(A.rTalk)}${A.rTalk != null ? ` (r ${A.rTalk.toFixed(2)})` : ""}`}>
@@ -296,7 +296,7 @@ export default function SalesAnalytics({ supabase, from, to, team = null, emp = 
         </Card>
         <Card title="ค่าคอมมิชชันประมาณการ" note={!data.has_plans ? "ยังไม่มีแผนค่าคอมที่เปิดใช้ ผู้ดูแลต้องตั้งแผนในหน้าค่าคอมก่อน ระบบจึงจะคำนวณได้" : `คำนวณจากแผนค่าคอมที่ตั้งไว้ · คาดการณ์ = ยอดเฉลี่ยต่อวัน × กะที่เหลือในเดือน${lastCom?.next_tier != null ? ` · ขั้นถัดไป ${money(lastCom.next_tier)} ได้ค่าคอม ${money(lastCom.next_tier_commission)}` : ""}`}>
           {data.has_plans && A.com.length ? <ResponsiveContainer width="100%" height={240}><BarChart data={A.com}>{GRID}
-            <XAxis dataKey="label" tick={{ fontSize: 11 }} /><YAxis tickFormatter={kfmt} tick={{ fontSize: 11 }} width={44} /><Tooltip formatter={(v) => money(v)} /><Legend wrapperStyle={{ fontSize: 12 }} />
+            <XAxis dataKey="label" tick={{ fontSize: 11 }} /><YAxis tickFormatter={kfmt} tick={{ fontSize: 11 }} width={44} /><Tooltip labelFormatter={tipDate} formatter={(v) => money(v)} /><Legend wrapperStyle={{ fontSize: 12 }} />
             <Bar dataKey="commission" name="ได้แล้ว" fill={C.green} radius={[3, 3, 0, 0]} /><Bar dataKey="projected_commission" name="คาดการณ์สิ้นเดือน" fill={C.light} radius={[3, 3, 0, 0]} />
           </BarChart></ResponsiveContainer> : <p className="muted">—</p>}
         </Card>
@@ -426,7 +426,7 @@ function ReturnsHeatmap({ rd, from, to, onPick, solo = false, kind = "ret" }) {
   const val = (r) => (sort.k === "name" ? r.name : sort.k === "all" ? allO(r) : HK.includes(sort.k) ? r[sort.k] : sort.k.startsWith("d:") ? rt(r.by[sort.k.slice(2)]) : rt(r));
   const rows = [...H.list].sort((a, b) => { const x = val(a), y = val(b); if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1; return (x < y ? -1 : x > y ? 1 : 0) * sort.dir; });
   const th = (k, label, extra) => <th key={k} className={k === "name" ? undefined : "num"} style={{ whiteSpace: "nowrap", position: k === "name" ? "sticky" : undefined, left: 0, background: "var(--surface, #fff)", ...extra }}>
-    <button type="button" className={"th-sort" + (sort.k === k ? " on" : "")} onClick={() => setSort((s) => (s.k === k ? { k, dir: -s.dir } : { k, dir: k === "name" ? 1 : -1 }))}>{label}</button></th>;
+    <button type="button" title={k.startsWith("d:") ? fmtDMY(k.slice(2)) : undefined} className={"th-sort" + (sort.k === k ? " on" : "")} onClick={() => setSort((s) => (s.k === k ? { k, dir: -s.dir } : { k, dir: k === "name" ? 1 : -1 }))}>{label}</button></th>;
   const cell = (c, who, d, bold) => { const r = rt(c);
     return <td key={d} className="num" title={c ? `${who} · ${d}\n${K.tip(c)}` : undefined} style={{ background: heatBg(r), color: r != null && r > 20 ? "#fff" : undefined, fontWeight: bold ? 600 : undefined, padding: "3px 6px" }}>{r == null ? "" : `${Math.round(r)}%`}</td>; };
   const tail = (r) => K.cols.map(([k, , f]) => <td key={k} className="num">{f(r)}</td>);
@@ -435,16 +435,16 @@ function ReturnsHeatmap({ rd, from, to, onPick, solo = false, kind = "ret" }) {
       <h4 style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>{solo ? K.solo : K.team}
         <span className="seg" style={{ margin: 0 }}>{[["o", "% ออเดอร์"], ["a", "% ยอดเงิน"]].map(([k, l]) => <button key={k} type="button" className={"seg-btn" + (by === k ? " on" : "")} onClick={() => setBy(k)}>{l}</button>)}</span> <span className="muted small">{K.hint} · ชี้ช่องเพื่อดูทั้งจำนวนและยอดเงิน · วันที่มี * = ภายใน 14 วันล่าสุด ตัวเลขยังไม่นิ่ง{!solo && onPick ? " · กดแถวเพื่อดูรายคน" : ""}</span></h4>
       <div className="preview-scroll">
-        <table className="tbl sort-tbl" style={{ fontSize: 12, minWidth: 260 + H.days.length * 76 }}>
+        <table className="tbl sort-tbl" style={{ fontSize: 12, minWidth: 260 + H.days.length * 52 }}>
           <thead><tr>{th("name", "พนักงาน")}{H.days.map((d) => th("d:" + d, `${dl(d)}${H.fresh(d) ? "*" : ""}`))}{th("rate", "รวมช่วง")}{K.cols.map(([k, l]) => th(k, l))}</tr></thead>
           <tbody>
             {rows.map((r) => <tr key={r.id} className={onPick ? "row-click" : undefined} onClick={onPick ? () => onPick(r.id) : undefined}>
               <td style={{ whiteSpace: "nowrap", position: "sticky", left: 0, background: "var(--surface, #fff)" }}>{r.name}</td>
-              {H.days.map((d) => cell(r.by[d], r.name, dl(d)))}
+              {H.days.map((d) => cell(r.by[d], r.name, fmtDMY(d)))}
               {cell(r, r.name, "ทั้งช่วง", true)}{tail(r)}
             </tr>)}
             {!solo && <tr style={{ fontWeight: 600 }}><td style={{ position: "sticky", left: 0, background: "var(--surface, #fff)" }}>ทีมรวม</td>
-              {H.days.map((d) => cell(H.col.get(d), "ทีมรวม", dl(d), true))}{cell(H.tot, "ทีมรวม", "ทั้งช่วง", true)}{tail(H.tot)}</tr>}
+              {H.days.map((d) => cell(H.col.get(d), "ทีมรวม", fmtDMY(d), true))}{cell(H.tot, "ทีมรวม", "ทั้งช่วง", true)}{tail(H.tot)}</tr>}
           </tbody>
         </table>
       </div>
@@ -469,13 +469,13 @@ function ReturnsDaily({ rd, from, to, staff }) {
   const hi = [...R.dow].filter((x) => x.sold >= 10).sort((a, b) => b.rate - a.rate);
   if (hi.length >= 3 && hi[0].rate > (R.rate || 0) * 100 * 1.3) ins.push(`ออเดอร์ที่สั่งวัน${hi[0].f}ตีกลับสูงสุด (${hi[0].rate}%) เทียบเฉลี่ย ${pct(R.rate)} ควรดูว่าวันนั้นขายสินค้าหรือโปรอะไรเป็นพิเศษ`);
   if (R.amtRate != null && R.rate != null && R.amtRate > R.rate * 1.2) ins.push(`ยอดเงินที่ตีกลับ (${pct(R.amtRate)}) สูงกว่าสัดส่วนออเดอร์ (${pct(R.rate)}) แปลว่าออเดอร์ราคาสูงตีกลับบ่อยกว่า`);
-  if (R.freshN) ins.push(`ออเดอร์ ${R.freshN} วันล่าสุด (นับจากข้อมูลวันที่ ${R.lastD ? dl(R.lastD) : "—"}) ยังตีกลับไม่ครบ ตัวเลขช่วงนี้อาจต่ำกว่าจริง อัตราของช่วงที่ปิดแล้วคือ ${pct(R.settledRate)} ของออเดอร์ และ ${pct(R.settledAmtRate)} ของยอดเงิน`);
+  if (R.freshN) ins.push(`ออเดอร์ ${R.freshN} วันล่าสุด (นับจากข้อมูลวันที่ ${R.lastD ? fmtDMY(R.lastD) : "—"}) ยังตีกลับไม่ครบ ตัวเลขช่วงนี้อาจต่ำกว่าจริง อัตราของช่วงที่ปิดแล้วคือ ${pct(R.settledRate)} ของออเดอร์ และ ${pct(R.settledAmtRate)} ของยอดเงิน`);
   if (R.pe) ins.push(`ยังมีออเดอร์สถานะอยู่ระหว่างขนส่ง ${thb(R.pe)} ออเดอร์ ${money(R.pa)} ที่ยังไม่อยู่ในตัวหาร เมื่อของถึงลูกค้าหรือตีกลับแล้ว นำเข้าช่วงวันเดิมซ้ำ ตัวเลขจะอัปเดตเอง`);
   if (staff && tc?.n && tc.rate != null && R.rate != null) ins.push(R.rate <= tc.rate ? `อัตราตีกลับของคุณ ${pct(R.rate)} ต่ำกว่าหรือเท่ากับค่ากลางทีม (${pct(tc.rate)})` : `อัตราตีกลับของคุณ ${pct(R.rate)} สูงกว่าค่ากลางทีม (${pct(tc.rate)}) ลองยืนยันชื่อ ที่อยู่ และเวลารับของกับลูกค้าทุกครั้ง`);
   const last = R.rows[R.rows.length - 1];
   return (
     <div style={{ marginTop: 12 }}>
-      <h4 style={{ margin: "4px 0 8px" }}>ตีกลับรายวันจาก BC <span className="muted small">นับตามวันที่สั่งซื้อ · ข้อมูลถึง {R.lastD ? dl(R.lastD) : "—"}</span></h4>
+      <h4 style={{ margin: "4px 0 8px" }}>ตีกลับรายวันจาก BC <span className="muted small">นับตามวันที่สั่งซื้อ · ข้อมูลถึง {R.lastD ? fmtDMY(R.lastD) : "—"}</span></h4>
       <Tiles items={[
         { k: "ขาย (ส่งสำเร็จ + ตีกลับ)", v: `${thb(R.sold)} ออเดอร์`, s: money(R.sa) },
         { k: "ตีกลับ", v: `${thb(R.ret)} ออเดอร์ · ${money(R.ra)}`, s: `${pct(R.rate)} ของออเดอร์ · ${pct(R.amtRate)} ของยอดเงิน`, c: C.red },
@@ -493,7 +493,7 @@ function ReturnsDaily({ rd, from, to, staff }) {
           note="แท่งเขียว = ขายสำเร็จ · แท่งส้ม = ตีกลับ · เส้นแดง = % ตีกลับสะสมตั้งแต่ต้นเดือน · แท่งจาง = วันที่ยังไม่นิ่ง (ภายใน 14 วันจากข้อมูลล่าสุด) อาจถูกตีกลับเพิ่ม">
           <ResponsiveContainer width="100%" height={300}><ComposedChart data={bars} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>{GRID}
             <XAxis dataKey="label" tick={{ fontSize: 11 }} minTickGap={12} /><YAxis yAxisId="o" tick={{ fontSize: 11 }} width={by === "a" ? 64 : 40} tickFormatter={(v) => thb(v)} /><YAxis yAxisId="r" orientation="right" tickFormatter={(v) => `${v}%`} tick={{ fontSize: 11 }} width={40} />
-            <Tooltip formatter={(v, n) => (n.includes("%") ? `${v}%` : by === "a" ? money(v) : `${thb(v)} ออเดอร์`)} labelFormatter={(l, p) => `${l}${p?.[0]?.payload?.fresh ? " (ยังไม่นิ่ง)" : ""}`} /><Legend wrapperStyle={{ fontSize: 12 }} />
+            <Tooltip formatter={(v, n) => (n.includes("%") ? `${v}%` : by === "a" ? money(v) : `${thb(v)} ออเดอร์`)} labelFormatter={tipDate} /><Legend wrapperStyle={{ fontSize: 12 }} />
             <Bar yAxisId="o" dataKey="ok" name="ขายสำเร็จ" stackId="s" fill={C.green}>{bars.map((x) => <Cell key={x.d} fillOpacity={x.fresh ? 0.35 : 1} />)}</Bar>
             <Bar yAxisId="o" dataKey="rt" name="ตีกลับ" stackId="s" fill={C.amber}>{bars.map((x) => <Cell key={x.d} fillOpacity={x.fresh ? 0.35 : 1} />)}</Bar>
             <Line yAxisId="r" dataKey="cum" name="% ตีกลับสะสมเดือน" stroke={C.red} strokeWidth={2} dot={false} connectNulls />
@@ -501,7 +501,7 @@ function ReturnsDaily({ rd, from, to, staff }) {
         </Card> : <Card wide title="อัตราตีกลับรายวัน และสะสม" note="แท่ง = ออเดอร์ที่ขาย / ตีกลับ · เส้นแดง = % ตีกลับของวันนั้น (ออเดอร์) · เส้นม่วง = % ตีกลับของวันนั้น (บาท) · เส้นเขียว = % สะสมในเดือน · เส้นประ = % สะสม 30 วันย้อนหลัง">
           <ResponsiveContainer width="100%" height={300}><ComposedChart data={R.rows} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>{GRID}
             <XAxis dataKey="label" tick={{ fontSize: 11 }} minTickGap={12} /><YAxis yAxisId="o" tick={{ fontSize: 11 }} width={40} /><YAxis yAxisId="r" orientation="right" tickFormatter={(v) => `${v}%`} tick={{ fontSize: 11 }} width={40} />
-            <Tooltip formatter={(v, n) => (n.includes("%") ? `${v}%` : thb(v))} /><Legend wrapperStyle={{ fontSize: 12 }} />
+            <Tooltip labelFormatter={tipDate} formatter={(v, n) => (n.includes("%") ? `${v}%` : thb(v))} /><Legend wrapperStyle={{ fontSize: 12 }} />
             <Bar yAxisId="o" dataKey="sold" name="ขาย" fill="#E4EAF2" /><Bar yAxisId="o" dataKey="ret" name="ตีกลับ" fill={C.amber} />
             <Line yAxisId="r" dataKey="rate" name="% ตีกลับรายวัน (ออเดอร์)" stroke={C.red} dot={false} connectNulls />
             <Line yAxisId="r" dataKey="rateAmt" name="% ตีกลับรายวัน (บาท)" stroke={C.purple} dot={false} connectNulls />
@@ -518,7 +518,7 @@ function ReturnsDaily({ rd, from, to, staff }) {
         </Card>
         <Card title="ยอดเงินขายสุทธิ หลังหักตีกลับ" note="แท่งเขียว = ยอดที่ไม่ถูกตีกลับ · แท่งส้ม = ยอดที่ตีกลับ (ราคารวม VAT ตามไฟล์ BC)">
           <ResponsiveContainer width="100%" height={240}><BarChart data={R.rows.map((x) => ({ label: x.label, net: Math.round(x.sa - x.ra), ra: Math.round(x.ra) }))}>{GRID}
-            <XAxis dataKey="label" tick={{ fontSize: 11 }} minTickGap={12} /><YAxis tickFormatter={kfmt} tick={{ fontSize: 11 }} width={44} /><Tooltip formatter={(v) => money(v)} />
+            <XAxis dataKey="label" tick={{ fontSize: 11 }} minTickGap={12} /><YAxis tickFormatter={kfmt} tick={{ fontSize: 11 }} width={44} /><Tooltip labelFormatter={tipDate} formatter={(v) => money(v)} />
             <Bar dataKey="net" name="สุทธิ" stackId="a" fill={C.green} /><Bar dataKey="ra" name="ตีกลับ" stackId="a" fill={C.amber} />
           </BarChart></ResponsiveContainer>
         </Card>
@@ -590,7 +590,7 @@ export function OrderStatus({ rd, from, to, staff, isTeam, onPick }) {
   const cbars = D.days.map(({ x, s }) => ({ label: x.label, fresh: x.fresh, n: cb === "a" ? s.a.cn : s.o.cn, r: (cb === "a" ? s.pa : s.po).cn == null ? null : +(((cb === "a" ? s.pa : s.po).cn) * 100).toFixed(2) }));
   return (
     <div style={{ marginTop: 16 }}>
-      <h4 style={{ margin: "4px 0 8px" }}>สถานะออเดอร์จาก BC <span className="muted small">นับตามวันที่สั่งซื้อ · สัดส่วนเทียบออเดอร์ทั้งหมดรวมยกเลิก · ข้อมูลถึง {R.lastD ? dl(R.lastD) : "—"}</span></h4>
+      <h4 style={{ margin: "4px 0 8px" }}>สถานะออเดอร์จาก BC <span className="muted small">นับตามวันที่สั่งซื้อ · สัดส่วนเทียบออเดอร์ทั้งหมดรวมยกเลิก · ข้อมูลถึง {R.lastD ? fmtDMY(R.lastD) : "—"}</span></h4>
       <Tiles items={[
         { k: "ออเดอร์ทั้งหมด", v: `${thb(T.to)} ออเดอร์`, s: money(T.ta) },
         ...ST.map(([k, l, c]) => ({ k: l, v: `${thb(T.o[k])} ออเดอร์ · ${money(T.a[k])}`, s: `${pct(T.po[k])} ของออเดอร์ · ${pct(T.pa[k])} ของยอดเงิน`, c })),
@@ -600,7 +600,7 @@ export function OrderStatus({ rd, from, to, staff, isTeam, onPick }) {
           note="เขียว = จัดส่งสำเร็จ · ฟ้า = อยู่ระหว่างขนส่ง · ส้ม = ตีกลับ · เทา = ยกเลิก · แท่งจาง = ภายใน 14 วันล่าสุด ยังมีของอยู่ระหว่างขนส่ง ตัวเลขยังเปลี่ยนได้">
           <ResponsiveContainer width="100%" height={300}><BarChart data={bars} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>{GRID}
             <XAxis dataKey="label" tick={{ fontSize: 11 }} minTickGap={12} /><YAxis tick={{ fontSize: 11 }} width={amt && !pctMode ? 56 : 44} domain={pctMode ? [0, 100] : undefined} tickFormatter={(v) => (pctMode ? `${v}%` : amt ? kfmt(v) : thb(v))} />
-            <Tooltip formatter={(v) => fmt(v)} labelFormatter={(l, p) => `${l}${p?.[0]?.payload?.fresh ? " (ยังไม่นิ่ง)" : ""}`} /><Legend wrapperStyle={{ fontSize: 12 }} />
+            <Tooltip formatter={(v) => fmt(v)} labelFormatter={tipDate} /><Legend wrapperStyle={{ fontSize: 12 }} />
             {ST.map(([k, l, c]) => <Bar key={k} dataKey={k} name={l} stackId="s" fill={c}>{bars.map((x) => <Cell key={x.d} fillOpacity={x.fresh ? 0.45 : 1} />)}</Bar>)}
           </BarChart></ResponsiveContainer>
         </Card>
@@ -625,7 +625,7 @@ export function OrderStatus({ rd, from, to, staff, isTeam, onPick }) {
         <Card wide title={ttl("ยกเลิกรายวัน", segs([["o", "ออเดอร์"], ["a", "บาท"]], cb, setCb))} note="แท่งเทา = ยกเลิก · เส้นแดง = % ยกเลิกของวันนั้น เทียบออเดอร์ทั้งหมด (รวมยกเลิก)">
           <ResponsiveContainer width="100%" height={260}><ComposedChart data={cbars} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>{GRID}
             <XAxis dataKey="label" tick={{ fontSize: 11 }} minTickGap={12} /><YAxis yAxisId="n" tick={{ fontSize: 11 }} width={cb === "a" ? 56 : 40} tickFormatter={(v) => (cb === "a" ? kfmt(v) : thb(v))} /><YAxis yAxisId="r" orientation="right" tickFormatter={(v) => `${v}%`} tick={{ fontSize: 11 }} width={40} />
-            <Tooltip formatter={(v, n) => (n.includes("%") ? `${v}%` : cb === "a" ? money(v) : `${thb(v)} ออเดอร์`)} /><Legend wrapperStyle={{ fontSize: 12 }} />
+            <Tooltip labelFormatter={tipDate} formatter={(v, n) => (n.includes("%") ? `${v}%` : cb === "a" ? money(v) : `${thb(v)} ออเดอร์`)} /><Legend wrapperStyle={{ fontSize: 12 }} />
             <Bar yAxisId="n" dataKey="n" name={cb === "a" ? "ยกเลิก (บาท)" : "ยกเลิก (ออเดอร์)"} fill={C.gray}>{cbars.map((x, i) => <Cell key={i} fillOpacity={x.fresh ? 0.45 : 0.85} />)}</Bar>
             <Line yAxisId="r" dataKey="r" name={cb === "a" ? "% ยกเลิก (บาท)" : "% ยกเลิก (ออเดอร์)"} stroke={C.red} strokeWidth={2} dot={false} connectNulls />
           </ComposedChart></ResponsiveContainer>

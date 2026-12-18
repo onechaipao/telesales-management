@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Cell } from "recharts";
 import { Package } from "lucide-react";
-import { thb, addDays, monthStart, fmtDMY } from "../lib/helpers";
+import { thb, addDays, monthStart, fmtDMY, tipDate } from "../lib/helpers";
 import { returnsDailyStats, statusOf } from "./SalesAnalytics";
 
 const ST = [["dl", "จัดส่งสำเร็จ", "#0E8A6A"], ["tr", "อยู่ระหว่างขนส่ง", "#3E7CB1"], ["rt", "ตีกลับ", "#B8791F"], ["cn", "ยกเลิก", "#667085"]];
@@ -52,7 +52,7 @@ export default function OrderStatusHome({ supabase, from, team = "", fallback = 
           <span className="seg" style={{ margin: 0 }}>{[["o", "ออเดอร์"], ["a", "บาท"]].map(([k, l]) => <button key={k} type="button" className={"seg-btn" + (by === k ? " on" : "")} onClick={() => setBy(k)}>{l}</button>)}</span></div>
         <ResponsiveContainer width="100%" height={170}><BarChart data={bars} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}><CartesianGrid stroke="#EEF0F3" vertical={false} />
           <XAxis dataKey="label" tick={{ fontSize: 11 }} minTickGap={10} /><YAxis tick={{ fontSize: 11 }} width={by === "a" ? 52 : 36} tickFormatter={(v) => (by === "a" ? (v >= 1000 ? `${Math.round(v / 1000)}k` : v) : thb(v))} />
-          <Tooltip formatter={(v) => (by === "a" ? money(v) : `${thb(v)} ออเดอร์`)} labelFormatter={(l, p) => `${l}${p?.[0]?.payload?.fresh ? " (ยังไม่นิ่ง)" : ""}`} />
+          <Tooltip formatter={(v) => (by === "a" ? money(v) : `${thb(v)} ออเดอร์`)} labelFormatter={tipDate} />
           {ST.map(([k, l, c]) => <Bar key={k} dataKey={k} name={l} stackId="s" fill={c}>{bars.map((x) => <Cell key={x.d} fillOpacity={x.fresh ? 0.45 : 1} />)}</Bar>)}
         </BarChart></ResponsiveContainer>
       </div>

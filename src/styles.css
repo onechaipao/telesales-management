@@ -1953,3 +1953,5 @@ button.hero-stat { cursor:pointer; } button.hero-stat:hover { transform:translat
 .sx-nav-h { display:flex; align-items:center; gap:6px; width:100%; border:0; background:none; font:inherit; font-size:10.5px; font-weight:700; letter-spacing:.04em; color:#7FA7A2; padding:4px 12px; cursor:pointer; text-align:left; border-radius:6px; }
 .sx-nav-h:hover { color:#E6F2F0; } .sx-nav-h.here { color:#BFD9D5; } .sx-nav-h span { flex:1; } .sx-nav-h .nav-badge { margin-left:0; }
 .sx-nav-h .nav-chev { transition:transform .15s; transform:rotate(-90deg); opacity:.7; } .sx-nav-h[aria-expanded="true"] .nav-chev { transform:none; }
+.tk-bar .tk-clear { display:inline-flex; align-items:center; gap:6px; border:1px solid rgba(255,255,255,.45); background:transparent; color:#fff; border-radius:8px; padding:7px 12px; font:inherit; font-size:13px; font-weight:600; cursor:pointer; }
+.tk-bar .tk-clear:hover { background:rgba(255,255,255,.12); border-color:#fff; } .tk-bar .tk-clear:focus-visible { outline:2px solid #5EEAD4; outline-offset:2px; }

@@ -41,6 +41,9 @@ export const monthEnd = (iso) => { const [y, m] = iso.split("-").map(Number); re
 export const fmtDate = (iso) => { if (!iso) return "-"; const [y, m, d] = iso.split("-").map(Number); return `${d} ${TH_MONTHS_SHORT[m - 1]} ${y + 543}`; };
 export const fmtDateDow = (iso) => (iso ? `${TH_DOW[dowOf(iso)]} ${fmtDate(iso)}` : "-");
 // วัน/เดือน/ปี พ.ศ. ครบ เช่น 09/12/2569 (ใช้กับวันที่จาก BC ทุกจุดของสถานะออเดอร์)
+export const fmtDM = (iso) => (iso ? `${+String(iso).slice(8, 10)}/${+String(iso).slice(5, 7)}` : "");
+// ป้ายตอนชี้กราฟรายวัน: วันที่เต็มจากข้อมูลของแท่งนั้น (แกนย่อได้ ตอนชี้เห็นเต็ม)
+export const tipDate = (l, p) => { const x = p?.[0]?.payload || {}; const d = [x.d, x.k].find((v) => /^\d{4}-\d\d-\d\d$/.test(String(v || ""))); return `${d ? fmtDMY(d) : l}${x.fresh ? " (ยังไม่นิ่ง)" : ""}`; };
 export const fmtDMY = (iso) => { if (!iso) return ""; const [y, m, d] = String(iso).slice(0, 10).split("-"); return `${d}/${m}/${+y + 543}`; };
 export const fmtShort = (iso) => { if (!iso) return ""; const [, m, d] = iso.split("-").map(Number); return `${d} ${TH_MONTHS_SHORT[m - 1]}`; };
 export const fmtMonth = (y, m) => `${TH_MONTHS_FULL[m - 1]} ${y + 543}`;

@@ -1,7 +1,7 @@
 {
   "name": "salechat-roster-system",
   "private": true,
-  "version": "1.33.17",
+  "version": "1.33.19",
   "type": "module",
   "scripts": {
     "dev": "vite",

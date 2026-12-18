@@ -1,7 +1,7 @@
 // เมนู "สถานะออเดอร์" ของพนักงาน: เฉพาะออเดอร์ของตัวเอง + ค่าเฉลี่ยทีมเป็น % เท่านั้น (my_order_status บังคับ)
 // คำแนะนำอิงตัวเลขสถานะ + คะแนน QA (my_qa_detail) + อัตราปิดการขาย (my_compare) ของตัวเอง
 import { useState, useEffect, useMemo } from "react";
-import { Package, AlertTriangle, ThumbsUp, Truck, RotateCcw, XCircle, Ticket } from "lucide-react";
+import { Package, AlertTriangle, ThumbsUp, Truck, RotateCcw, XCircle, Ticket, X } from "lucide-react";
 import { Modal } from "../ui";
 import { URG, TST, Pill, tkRef, fmtDT, TicketBody } from "../components/TicketThread";
 import SortTable from "../components/SortTable";
@@ -198,7 +198,7 @@ export default function StaffOrderStatus({ supabase, onTickets, canTicket = true
           ]} />
         {canTicket && picked.length > 0 && <div className="tk-bar"><b>เลือก {thb(picked.length)} ออเดอร์</b><span className="muted small">{picked.map((o) => o.no).slice(0, 6).join(", ")}{picked.length > 6 ? " …" : ""}</span>
           <button type="button" className="btn-primary" onClick={() => { setTkMsg(""); setForm({ urgency: "normal", note: "" }); }}><Ticket size={15} /> เปิด Ticket ถึงหัวหน้า</button>
-          <button type="button" className="btn-ghost" onClick={() => setSel(new Set())}>ล้างที่เลือก</button></div>}
+          <button type="button" className="tk-clear" onClick={() => setSel(new Set())}><X size={15} /> ยกเลิกการเลือกทั้งหมด</button></div>}
       </div>
       {ticketsCard}
       {form && <Modal title={`เปิด Ticket ถึงหัวหน้า · ${thb(picked.length)} ออเดอร์`} onClose={() => !tkBusy && setForm(null)}>
