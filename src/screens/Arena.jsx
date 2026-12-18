@@ -13,10 +13,24 @@ const tc = (t) => TEAM_COLOR[t] || "#64748B";
 const TeamDot = ({ t }) => <i className="ar-dot" style={{ background: tc(t) }} aria-hidden="true" />;
 const p1 = (v) => (v == null ? "–" : `${Number(v).toFixed(1)}%`);
 const BOARD_METRICS = [["orders", "ออเดอร์", (v) => v ?? "–", false], ["pct_target", "% เป้า", p1, false], ["conversion", "Conversion", p1, false], ["qa_score", "QA", p1, false], ["return_rate", "ตีกลับ % ออเดอร์", p1, true], ["return_rate_amt", "ตีกลับ % ยอดเงิน", p1, true], ["level", "เลเวลอาชีพ", (v) => (v ? `Lv.${v}` : "–"), false]];
-const DUEL_PERIODS = [["วันนี้", 0, 0], ["พรุ่งนี้", 1, 1], ["3 วัน", 0, 2], ["7 วัน", 0, 6]];
 const bkk = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
 const plus = (d, n) => new Date(new Date(d + "T00:00:00Z").getTime() + n * 864e5).toISOString().slice(0, 10);
 const dShort = (d) => `${+d.slice(8)}/${+d.slice(5, 7)}`;
+// ช่วงวันที่แบบเต็ม เช่น "19–21 ธ.ค. 2569" · ข้ามเดือน "30 ธ.ค. 2569 – 2 ม.ค. 2570"
+const TH_M = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+const thD = (d, y = true) => `${+d.slice(8)} ${TH_M[+d.slice(5, 7) - 1]}${y ? ` ${+d.slice(0, 4) + 543}` : ""}`;
+const nDays = (a, b) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 864e5) + 1;
+const fmtRange = (a, b) => (a === b ? thD(a) : a.slice(0, 7) === b.slice(0, 7) ? `${+a.slice(8)}–${thD(b)}` : `${thD(a, a.slice(0, 4) !== b.slice(0, 4))} – ${thD(b)}`);
+// แหล่งข้อมูลของตัววัด: ออเดอร์ / ยอดขาย / % เป้า เลือกได้ · ตัววัดอื่นมีแหล่งเดียว
+const SRC_CHOICE = ["orders", "sales", "pct_target"], SRC_BC = ["conversion", "answered", "called", "days_hit", "talk_hours", "basket", "per_hour"];
+const srcOf = (m, s) => (SRC_BC.includes(m) ? "bc" : SRC_CHOICE.includes(m) ? (s === "bc" ? "bc" : "lead") : "lead");
+const SRC = { lead: ["วัดจากลีด", "เรียลไทม์ · ตัดสินหลังจบวันสุดท้าย"], bc: ["วัดจาก BC", "ยอดที่นำเข้า · รอผลตัดสิน 1–2 วันหลังจบ"] };
+function SourcePick({ metric, value, onChange }) {
+  const s = srcOf(metric, value);
+  if (!SRC_CHOICE.includes(metric)) return <p className="muted small ar-src-fixed">{SRC[s][0]} · {SRC[s][1]} <span>(ตัววัดนี้มีแหล่งข้อมูลเดียว)</span></p>;
+  return <div className="field"><span>วัดผลจาก</span><div className="ar-src">{["lead", "bc"].map((k) =>
+    <button key={k} type="button" aria-pressed={s === k} className={"ar-src-opt" + (s === k ? " on" : "")} onClick={() => onChange(k)}><b>{SRC[k][0]}{k === "lead" ? " (ค่าเริ่มต้น)" : ""}</b><span>{SRC[k][1]}</span></button>)}</div></div>;
+}
 
 // ---------- ศึกทีม ----------
 export function ArenaToday({ supabase, compact = false, go }) {
@@ -160,15 +174,16 @@ const ANS = (x) => (x === true ? "รับแล้ว" : x === false ? "ปฏ
 
 function DuelModal({ supabase, cfg, onClose, onDone }) {
   const [people, setPeople] = useState([]);
-  const [v, setV] = useState({ b_emp: "", metric: "orders", period: 0, note: "" });
+  const t0 = bkk(), maxD = cfg?.max_days ?? 7;
+  const [v, setV] = useState({ b_emp: "", metric: "orders", start: t0, len: 1, source: "lead", note: "" });
+  const lens = [1, 3, 7].filter((n) => n <= maxD), dTo = plus(v.start, v.len - 1);
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   useEffect(() => { supabase.rpc("arena_people").then(({ data }) => setPeople(data || [])); }, []);
   const set = (k, x) => setV((o) => ({ ...o, [k]: x }));
   const teams = [...new Set(people.map((p) => p.team))].sort();
   const submit = async () => {
-    const [, a, b] = DUEL_PERIODS[v.period], t = bkk();
     setBusy(true); setErr("");
-    const { error } = await supabase.rpc("duel_create", { p: { kind: "person", b_emp: v.b_emp || null, metric: v.metric, d_from: plus(t, a), d_to: plus(t, b), note: v.note } });
+    const { error } = await supabase.rpc("duel_create", { p: { kind: "person", b_emp: v.b_emp || null, metric: v.metric, d_from: v.start, d_to: dTo, source: srcOf(v.metric, v.source), note: v.note } });
     setBusy(false); if (error) setErr(errText(error)); else onDone();
   };
   return (
@@ -177,7 +192,14 @@ function DuelModal({ supabase, cfg, onClose, onDone }) {
         <label className="field"><span>คู่ดวล (ทุกทีม)</span><select value={v.b_emp} onChange={(e) => set("b_emp", e.target.value)}><option value="">เลือก…</option>
           {teams.map((t) => <optgroup key={t} label={`ทีม ${t}`}>{people.filter((p) => p.team === t).map((p) => <option key={p.employee_id} value={p.employee_id}>{p.nickname} ({p.emp_code}){p.level ? ` · Lv.${p.level}` : ""}</option>)}</optgroup>)}</select></label>
         <label className="field"><span>วัดกันที่</span><select value={v.metric} onChange={(e) => set("metric", e.target.value)}>{(cfg?.metrics || ["orders"]).map((m) => <option key={m} value={m}>{metricName(m)}</option>)}</select></label>
-        <div className="seg">{DUEL_PERIODS.map(([l], i) => <button key={l} className={"seg-btn" + (v.period === i ? " on" : "")} onClick={() => set("period", i)}>{l}</button>)}</div>
+        <div className="ms-row">
+          <div className="field"><span>เริ่มวันที่</span><div className="ar-start">
+            <div className="seg">{[[t0, "วันนี้"], [plus(t0, 1), "พรุ่งนี้"]].map(([d, l]) => <button key={l} type="button" aria-pressed={v.start === d} className={"seg-btn" + (v.start === d ? " on" : "")} onClick={() => set("start", d)}>{l}</button>)}</div>
+            <input type="date" aria-label="เลือกวันเริ่ม" value={v.start} min={t0} onChange={(e) => e.target.value && set("start", e.target.value)} /></div></div>
+          <div className="field"><span>ระยะเวลา</span><div className="seg">{lens.map((n) => <button key={n} type="button" aria-pressed={v.len === n} className={"seg-btn" + (v.len === n ? " on" : "")} onClick={() => set("len", n)}>{n} วัน</button>)}</div></div>
+        </div>
+        <p className="ar-range">แข่ง <b>{fmtRange(v.start, dTo)}</b> ({v.len} วัน) · จบ {thD(dTo, false)} เวลา 23:59</p>
+        <SourcePick metric={v.metric} value={v.source} onChange={(k) => set("source", k)} />
         <label className="field"><span>คำท้า (ไม่บังคับ)</span><input value={v.note} maxLength={120} onChange={(e) => set("note", e.target.value)} placeholder="เช่น วันนี้ใครปิดได้มากกว่า เลี้ยงชานม!" /></label>
         <p className="muted small" style={{ margin: 0 }}>ผู้ชนะได้ +{cfg?.exp ?? 30} EXP · เสมอไม่มีใครได้ · อีกฝ่ายต้องกดรับคำท้าก่อน{cfg?.approve_staff ? " · หัวหน้าต้องอนุมัติก่อนส่งถึงคู่ดวล" : ""}</p>
         {err && <div className="banner-error">{err}</div>}
@@ -190,7 +212,7 @@ function DuelModal({ supabase, cfg, onClose, onDone }) {
 function ProposeModal({ supabase, cfg, onClose, onDone }) {
   const [people, setPeople] = useState([]);
   const t0 = bkk();
-  const [v, setV] = useState({ kind: "person", a_emp: "", b_emp: "", a_team: "", b_team: "", members: [], metric: "orders", d_from: t0, d_to: plus(t0, 6), exp: cfg?.exp ?? 30, mode: "optional", note: "" });
+  const [v, setV] = useState({ kind: "person", a_emp: "", b_emp: "", a_team: "", b_team: "", members: [], metric: "orders", source: "lead", d_from: t0, d_to: plus(t0, 6), exp: cfg?.exp ?? 30, mode: "optional", note: "" });
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   useEffect(() => { supabase.rpc("arena_people").then(({ data }) => setPeople(data || [])); }, []);
   const set = (k, x) => setV((o) => ({ ...o, [k]: x }));
@@ -203,7 +225,7 @@ function ProposeModal({ supabase, cfg, onClose, onDone }) {
   const ready = { person: v.a_emp && v.b_emp && v.a_emp !== v.b_emp, team: v.a_team && v.b_team && v.a_team !== v.b_team, p_team: v.a_emp && v.b_team, team_co: v.a_team, group: v.members.length >= 3 }[v.kind];
   const submit = async () => {
     setBusy(true); setErr("");
-    const { error } = await supabase.rpc("duel_propose", { p: { ...v, exp: num(v.exp), mode: teamOn ? "mandatory" : v.mode } });
+    const { error } = await supabase.rpc("duel_propose", { p: { ...v, source: srcOf(v.metric, v.source), exp: num(v.exp), mode: teamOn ? "mandatory" : v.mode } });
     setBusy(false); if (error) setErr(errText(error)); else onDone();
   };
   const expWho = { person: "ผู้ชนะ", team: "ทุกคนในทีมที่ชนะ", p_team: "พนักงาน ถ้าชนะค่าเฉลี่ยทีม", team_co: "ทุกคนในทีม ถ้าชนะค่าเฉลี่ยบริษัท", group: "อันดับ 1 ของกลุ่ม (เสมอกันไม่มีใครได้)" }[v.kind];
@@ -224,6 +246,8 @@ function ProposeModal({ supabase, cfg, onClose, onDone }) {
           <label className="field"><span>ถึง</span><input type="date" value={v.d_to} min={v.d_from} onChange={(e) => set("d_to", e.target.value)} /></label>
           <label className="field"><span>EXP ผู้ชนะ</span><input type="number" min={0} max={1000} value={v.exp} onChange={(e) => set("exp", e.target.value)} /></label>
         </div>
+        {v.d_from && v.d_to >= v.d_from && <p className="ar-range">แข่ง <b>{fmtRange(v.d_from, v.d_to)}</b> ({nDays(v.d_from, v.d_to)} วัน) · จบ {thD(v.d_to, false)} เวลา 23:59</p>}
+        <SourcePick metric={v.metric} value={v.source} onChange={(k) => set("source", k)} />
         {!teamOn ? <div className="seg">{[["optional", "พนักงานรับ/ปฏิเสธได้"], ["mandatory", "ดวลบังคับ (เริ่มทันที)"]].map(([k, l]) => <button key={k} className={"seg-btn" + (v.mode === k ? " on" : "")} onClick={() => set("mode", k)}>{l}</button>)}</div>
           : <p className="muted small" style={{ margin: 0 }}>ดวลระดับทีมเริ่มทันที ไม่ต้องรอตอบรับ</p>}
         <label className="field"><span>ข้อความถึงผู้เข้าดวล (ไม่บังคับ)</span><input value={v.note} maxLength={160} onChange={(e) => set("note", e.target.value)} placeholder="เช่น สัปดาห์นี้ใครโทรได้มากกว่า" /></label>
@@ -235,6 +259,13 @@ function ProposeModal({ supabase, cfg, onClose, onDone }) {
   );
 }
 
+function DuelWhen({ d }) {
+  const t = bkk(), s = srcOf(d.metric, d.source), n = nDays(d.d_from, d.d_to);
+  const when = d.status === "done" ? "จบแล้ว" : d.judging ? (s === "bc" ? `รอข้อมูล BC ถึง ${thD(d.d_to, false)}${d.bc_last ? ` (ตอนนี้ถึง ${thD(d.bc_last, false)})` : ""}` : "ตัดสินผลรอบกลางคืน")
+    : d.d_from > t ? `เริ่ม ${thD(d.d_from, false)}` : d.d_to === t ? "วันสุดท้าย · จบ 23:59" : `เหลือ ${nDays(t, d.d_to)} วัน · จบ ${thD(d.d_to, false)} 23:59`;
+  return <p className="ar-when small"><b>{fmtRange(d.d_from, d.d_to)}</b> ({n} วัน) · <span className={"ar-src-tag " + s}>{SRC[s][0]}</span> · {when}</p>;
+}
+
 function DuelCard({ d, viewing, admin, act }) {
   const a = +d.a_value || 0, b = +d.b_value || 0, tot = a + b || 1, mine = d.me;
   const tag = d.proposed ? (d.mode === "mandatory" ? "ดวลบังคับ" : "หัวหน้าเสนอ") : "ท้ากันเอง";
@@ -242,8 +273,9 @@ function DuelCard({ d, viewing, admin, act }) {
   const gWin = d.kind === "group" && d.status === "done" && d.winner !== "tie" ? res.find((r) => r.id === d.winner) : null;
   return (
     <div className={"ar-duel s-" + d.status + (mine ? " mine" : "")}>
-      <div className="ar-duel-h"><span className="muted small"><b className="ar-tag">{tag}</b> {metricName(d.metric)} · {dShort(d.d_from)}{d.d_to !== d.d_from ? `–${dShort(d.d_to)}` : ""} · +{d.exp} EXP</span>
-        <span className="ar-st">{ST[d.status]}</span></div>
+      <div className="ar-duel-h"><span className="muted small"><b className="ar-tag">{tag}</b> {metricName(d.metric)} · +{d.exp} EXP</span>
+        <span className="ar-st">{d.judging ? "รอผลตัดสิน" : ST[d.status]}</span></div>
+      <DuelWhen d={d} />
       {d.kind === "group" ? <div className="ar-grp">{res.map((r, i) => <div key={r.id} className={gWin?.id === r.id ? "win" : ""}><span className="muted small">{d.status === "done" || d.status === "active" ? `#${i + 1}` : ""}</span><TeamDot t={r.team} /><b>{r.name}</b>
           {d.status === "pending" && <em className="small muted">{ANS(r.answer)}</em>}<strong>{r.value != null ? fmtMetric(d.metric, r.value) : "–"}</strong></div>)}</div>
         : <>

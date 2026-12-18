@@ -70,3 +70,25 @@ do $$ declare c int; begin
   raise notice 'OK duel propose: person/team/person-vs-team-avg/team-vs-company/group, optional vs mandatory, staff approval, cancel, settle, no baht';
 end $$;
 reset role;
+-- v1.33.37 แหล่งข้อมูลดวล: ลีด (ค่าเริ่มต้น) / BC · ทุกความยาวใช้แหล่งเดียวกัน · BC รอข้อมูลวันสุดท้าย
+do $$ declare e uuid; dl uuid; db uuid; d public.duels; v1 numeric; v2 numeric; begin
+  select (x ->> 'employee_id')::uuid into e from jsonb_array_elements(public._daily_rows(current_date - 1)) x order by (x ->> 'orders')::int desc nulls last limit 1;
+  -- ลีดวันเดียว = ตัวเลข "วันนี้ (จากลีด)" ของวันนั้น
+  v1 := public._duel_value(array[e], 'orders', current_date - 1, current_date - 1, 'lead');
+  select (x ->> 'orders')::numeric into v2 from jsonb_array_elements(public._daily_rows(current_date - 1)) x where (x ->> 'employee_id')::uuid = e;
+  if v1 <> coalesce(v2, 0) then raise exception 'FAIL lead 1-day % vs daily_rows %', v1, v2; end if;
+  -- ลีดหลายวัน = ผลรวมรายวันจากลีด
+  select coalesce(sum((x ->> 'orders')::numeric), 0) into v2 from generate_series(current_date - 3, current_date - 1, interval '1 day') g,
+    jsonb_array_elements(public._daily_rows(g::date)) x where (x ->> 'employee_id')::uuid = e;
+  v1 := public._duel_value(array[e], 'orders', current_date - 3, current_date - 1, 'lead');
+  if v1 <> v2 then raise exception 'FAIL lead 3-day % vs sum %', v1, v2; end if;
+  if public._duel_src('conversion', 'lead') <> 'bc' or public._duel_src('lead_called', 'bc') <> 'lead' or public._duel_src('orders', null) <> 'lead' then raise exception 'FAIL src rules'; end if;
+  -- ตัดสิน: ลีดจบเมื่อวาน = พร้อม · BC จบเมื่อวานแต่ข้อมูลนำเข้ายังไม่ถึง = รอ · เกิน 2 วัน = พร้อม
+  insert into public.duels (kind, a_emp, b_emp, metric, d_from, d_to, status, source) values ('person', e, e, 'orders', current_date - 2, current_date - 1, 'active', 'lead') returning * into d;
+  if not public._duel_ready(d) then raise exception 'FAIL lead ready'; end if;
+  delete from public.tls_daily where work_date >= current_date - 1;
+  insert into public.duels (kind, a_emp, b_emp, metric, d_from, d_to, status, source) values ('person', e, e, 'orders', current_date - 2, current_date - 1, 'active', 'bc') returning * into d;
+  if public._duel_ready(d) then raise exception 'FAIL bc should wait for import'; end if;
+  d.d_to := current_date - 3; if not public._duel_ready(d) then raise exception 'FAIL bc fallback after 2 days'; end if;
+  raise notice 'OK duel source: lead = real-time sum (1 and 3 days match home "today"), BC waits for last-day import (max 2 days)';
+end $$;

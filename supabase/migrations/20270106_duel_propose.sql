@@ -22,6 +22,8 @@ create or replace function public._duel_team(p_team text) returns uuid[] languag
 $$;
 
 -- ค่าของกลุ่มคน (รวมกัน) ตามตัววัด
+drop function if exists public._duel_avg(uuid[], text, date, date, text);  -- รุ่น 5 ตัว (20270127) ทำให้เรียกแบบ 4 ตัวกำกวมตอนรันซ้ำ
+drop function if exists public._duel_value(uuid[], text, date, date, text);
 create or replace function public._duel_value(p_emps uuid[], p_metric text, p_from date, p_to date)
 returns numeric language plpgsql stable security definer set search_path = public as $$
 declare t0 timestamptz := (p_from::timestamp at time zone 'Asia/Bangkok'); t1 timestamptz := ((least(p_to, public._bkk_today()) + 1)::timestamp at time zone 'Asia/Bangkok');

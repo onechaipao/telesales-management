@@ -2199,3 +2199,17 @@ button.hero-stat { cursor:pointer; } button.hero-stat:hover { transform:translat
 .tkf-chip button { width:28px; height:28px; justify-content:center; align-items:center; }
 .tkf-hits button { min-height:32px; }
 .tkm-orders-btn { min-height:36px; }
+/* v1.33.37 ท้าดวล: ช่วงวันที่จริง + แหล่งข้อมูล */
+.ar-start { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.ar-start input[type=date] { width:auto; }
+.ar-range { margin:0; padding:8px 12px; border-radius:10px; background:#F0F6FF; color:#1D3A5F; font-size:14px; }
+.ar-src { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px; }
+.ar-src-opt { display:flex; flex-direction:column; align-items:flex-start; gap:2px; padding:10px 12px; min-height:56px; border:1px solid #D0D5DD; border-radius:10px; background:#fff; font:inherit; text-align:left; cursor:pointer; }
+.ar-src-opt span { font-size:12.5px; color:#475467; }
+.ar-src-opt.on { border-color:#0E8A6A; background:#ECFDF3; box-shadow:0 0 0 1px #0E8A6A inset; }
+.ar-src-opt:focus-visible { outline:2px solid #2E90FA; outline-offset:2px; }
+.ar-src-fixed { margin:0; } .ar-src-fixed span { color:#667085; }
+.ar-when { margin:2px 0 6px; color:#344054; }
+.ar-src-tag { display:inline-block; padding:0 8px; border-radius:999px; font-weight:600; font-size:12px; }
+.ar-src-tag.lead { background:#ECFDF3; color:#05603A; } .ar-src-tag.bc { background:#FFF4E5; color:#7A2E0E; }
+@media (max-width: 560px) { .ar-src { grid-template-columns:1fr; } }
