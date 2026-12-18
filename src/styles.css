@@ -2099,3 +2099,12 @@ button.hero-stat { cursor:pointer; } button.hero-stat:hover { transform:translat
 .tk-msg.tk-msg-close { border-left:3px solid #0E8A6A; }
 .chip.la-wo { background:#C9EFE4; color:#05603A; border-color:#9ADBC6; font-weight:700; }
 .chip.la-half { background:#FFF1CC; color:#93370D; border-color:#F7D57A; font-weight:700; }
+/* ticket: หัวข้อ + หมวดหมู่ */
+.tk-cat { display:inline-block; padding:1px 8px; border-radius:999px; background:#EEF2FF; color:#3538CD; border:1px solid #C7D7FE; font-size:12px; font-weight:600; white-space:nowrap; }
+.tk-subj { font-weight:600; color:var(--ink, #101828); }
+.tk-subj-cell { display:inline-flex; flex-wrap:wrap; align-items:center; gap:4px 8px; }
+.tk-detail-subj { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin:6px 0 0; font-size:15px; }
+.tk-cat-edit { display:flex; flex-direction:column; gap:6px; margin-top:10px; }
+.tk-cat-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.tk-cat-row input[type=text] { flex:1 1 260px; min-width:0; }
+.tk-cat-row.off input[type=text] { color:#98A2B3; text-decoration:line-through; }

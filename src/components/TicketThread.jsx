@@ -7,6 +7,7 @@ export const URG = { normal: ["ปกติ", "#667085"], urgent: ["ด่วน
 export const TST = { open: ["เปิด", "#3E7CB1"], doing: ["กำลังดำเนินการ", "#B8791F"], closed: ["ปิดแล้ว", "#0E8A6A"] };
 export const OST = { dl: ["จัดส่งสำเร็จ", "#0E8A6A"], tr: ["อยู่ระหว่างขนส่ง", "#3E7CB1"], rt: ["ตีกลับ", "#B8791F"], cn: ["ยกเลิก", "#667085"] };
 export const Pill = ({ m, k }) => <span className="os-badge" style={{ background: m[k]?.[1] || "#999" }}>{m[k]?.[0] || k}</span>;
+export const CatChip = ({ t }) => (t.category ? <span className="tk-cat">{t.category}</span> : null);
 export const tkRef = (r) => `TK-${String(r).padStart(4, "0")}`;
 const pad = (n) => String(n).padStart(2, "0");
 // วันเวลาแบบเต็ม (วัน/เดือน/ปี พ.ศ. เวลา) ตามเวลาไทย
@@ -46,8 +47,8 @@ export function TicketBody({ t, onSend, onClose, canReply, canClose, mgr, busy }
             <button type="button" className="btn-primary tk-close-btn" disabled={busy} onClick={doClose}><CheckCircle2 size={15} /> ยืนยันปิด Ticket</button></div>
         </div>}
       </div>
-      <table className="tbl tk-items"><thead><tr><th>เลขออเดอร์</th><th>วันที่สั่งซื้อ</th><th>สถานะตอนเปิด Ticket</th><th className="num">ยอดเงิน</th></tr></thead>
-        <tbody>{t.items.map(([doc, no, d, s, amt]) => <tr key={doc}><td><b>{no || doc}</b></td><td>{fmtDMY(d)}</td><td><Pill m={OST} k={s} /></td><td className="num">฿{thb(Math.round(+amt || 0))}</td></tr>)}</tbody></table>
+      {t.items.length > 0 && <table className="tbl tk-items"><thead><tr><th>เลขออเดอร์</th><th>วันที่สั่งซื้อ</th><th>สถานะตอนเปิด Ticket</th><th className="num">ยอดเงิน</th></tr></thead>
+        <tbody>{t.items.map(([doc, no, d, s, amt]) => <tr key={doc}><td><b>{no || doc}</b></td><td>{fmtDMY(d)}</td><td><Pill m={OST} k={s} /></td><td className="num">฿{thb(Math.round(+amt || 0))}</td></tr>)}</tbody></table>}
       <div className="tk-msgs">
         <div className="tk-msg me"><small>{fmtDT(t.created_at)} · เปิด Ticket · <Pill m={URG} k={t.urgency} /></small><p>{t.note || <span className="muted">ไม่มีหมายเหตุ</span>}</p></div>
         {t.msgs.map(([staff, who, b, ns, at], i) => (

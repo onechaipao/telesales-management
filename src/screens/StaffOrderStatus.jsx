@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { Package, AlertTriangle, ThumbsUp, Truck, RotateCcw, XCircle, Ticket, X } from "lucide-react";
 import { Modal } from "../ui";
-import { URG, TST, Pill, tkRef, fmtDT, TicketBody } from "../components/TicketThread";
+import { URG, TST, Pill, tkRef, fmtDT, TicketBody, CatChip } from "../components/TicketThread";
 import SortTable from "../components/SortTable";
 import { thb, todayIso, errText, fmtDMY } from "../lib/helpers";
 import DateRangeBar, { monthRange } from "../components/DateRangeBar";
@@ -48,7 +48,10 @@ export default function StaffOrderStatus({ supabase, onTickets, canTicket = true
   // Ticket ติดตามออเดอร์: ติ๊กเลือก 1 หรือหลายออเดอร์ → เปิด Ticket ถึงหัวหน้า พร้อมหมายเหตุ + ความเร่งด่วน
   const [tks, setTks] = useState(null);
   const [sel, setSel] = useState(() => new Set());
-  const [form, setForm] = useState(null); // { urgency, note }
+  const [form, setForm] = useState(null); // { subject, category, urgency, note }
+  const [cats, setCats] = useState([]);
+  useEffect(() => { supabase.from("ticket_categories").select("id,label").eq("active", true).order("sort_order").then(({ data }) => setCats(data || [])); }, [supabase]);
+  const newForm = () => { setTkMsg(""); setForm({ subject: "", category: "", urgency: "normal", note: "" }); };
   const [openTk, setOpenTk] = useState(null);
   const [tkBusy, setTkBusy] = useState(false);
   const [tkMsg, setTkMsg] = useState("");
@@ -94,7 +97,7 @@ export default function StaffOrderStatus({ supabase, onTickets, canTicket = true
   const picked = orders.filter((o) => sel.has(o.id));
   const submitTk = async () => {
     setTkBusy(true); setTkMsg("");
-    const { data, error } = await supabase.rpc("my_ticket_open", { p_docs: picked.map((o) => o.id), p_urgency: form.urgency, p_note: form.note });
+    const { data, error } = await supabase.rpc("my_ticket_open", { p_docs: picked.map((o) => o.id), p_urgency: form.urgency, p_note: form.note, p_subject: form.subject, p_category: form.category });
     setTkBusy(false);
     if (error) { setTkMsg(errText(error)); return; }
     setForm(null); setSel(new Set()); setTkMsg(`เปิด ${tkRef(data.ref)} ถึงหัวหน้าแล้ว`); setOpenTk(data.id); loadTks();
@@ -128,13 +131,15 @@ export default function StaffOrderStatus({ supabase, onTickets, canTicket = true
   const ticketsCard = (
     <div className="card" id="so-tickets">
       <div className="card-head-row"><h4 style={{ margin: 0 }}><Ticket size={16} style={{ verticalAlign: -3 }} /> Ticket ของฉัน</h4>
-        <span className="muted small">ติ๊กเลือกออเดอร์ในรายการด้านบน แล้วกด เปิด Ticket ถึงหัวหน้า · หัวหน้าตอบกลับหรือเปลี่ยนสถานะ จะขึ้นตัวเลขที่เมนูสถานะออเดอร์</span></div>
+        <span className="muted small">เปิด Ticket เรื่องใดก็ได้ถึงหัวหน้า · ถ้าเกี่ยวกับออเดอร์ ติ๊กเลือกในรายการด้านบนเพื่อแนบไปด้วย · หัวหน้าตอบกลับหรือเปลี่ยนสถานะ จะขึ้นตัวเลขที่เมนูสถานะออเดอร์</span>
+        {canTicket && <button type="button" className="btn-primary" style={{ marginLeft: "auto" }} onClick={newForm}><Ticket size={15} /> เปิด Ticket ใหม่</button>}</div>
       {tkMsg && <p className="os-warn" style={{ marginTop: 8 }}>{tkMsg}</p>}
       {tks?.err ? <p className="muted">โหลด Ticket ไม่สำเร็จ: {tks.err}</p> : !tks ? <p className="muted">กำลังโหลด…</p> : !tkList.length ? <p className="muted">ยังไม่มี Ticket</p> :
         <div className="tk-list">{tkList.map((t) => (
           <div key={t.id} className={"tk-card" + (openTk === t.id ? " on" : "")} style={{ borderLeftColor: URG[t.urgency]?.[1] }}>
             <button type="button" className="tk-head" onClick={() => expand(t)}>
-              <b>{tkRef(t.ref)}</b>{t.unread && <i className="tk-dot" aria-label="มีอัปเดตใหม่" />}<Pill m={TST} k={t.status} /><Pill m={URG} k={t.urgency} />
+              <b>{tkRef(t.ref)}</b>{t.unread && <i className="tk-dot" aria-label="มีอัปเดตใหม่" />}<Pill m={TST} k={t.status} /><Pill m={URG} k={t.urgency} /><CatChip t={t} />
+              {t.subject && <span className="tk-subj">{t.subject}</span>}
               <span className="tk-nos">{t.items.map((x) => x[1] || x[0]).join(", ")}</span>
               <span className="muted small">เปิด {fmtDT(t.created_at)}{t.msgs.length ? ` · ล่าสุด ${fmtDT(t.updated_at)}` : ""}</span>
             </button>
@@ -211,12 +216,18 @@ export default function StaffOrderStatus({ supabase, onTickets, canTicket = true
             { key: "amt", label: "ยอดเงิน", num: true, render: (o) => money(o.amt) },
           ]} />
         {canTicket && picked.length > 0 && <div className="tk-bar"><b>เลือก {thb(picked.length)} ออเดอร์</b><span className="muted small">{picked.map((o) => o.no).slice(0, 6).join(", ")}{picked.length > 6 ? " …" : ""}</span>
-          <button type="button" className="btn-primary" onClick={() => { setTkMsg(""); setForm({ urgency: "normal", note: "" }); }}><Ticket size={15} /> เปิด Ticket ถึงหัวหน้า</button>
+          <button type="button" className="btn-primary" onClick={newForm}><Ticket size={15} /> เปิด Ticket ถึงหัวหน้า</button>
           <button type="button" className="tk-clear" onClick={() => setSel(new Set())}><X size={15} /> ยกเลิกการเลือกทั้งหมด</button></div>}
       </div>
       {ticketsCard}
-      {form && <Modal title={`เปิด Ticket ถึงหัวหน้า · ${thb(picked.length)} ออเดอร์`} onClose={() => !tkBusy && setForm(null)}>
-        <p className="small" style={{ marginTop: 0 }}>{picked.map((o) => o.no).join(", ")}</p>
+      {form && <Modal title="เปิด Ticket ถึงหัวหน้า" onClose={() => !tkBusy && setForm(null)}>
+        <label className="small"><b>หัวข้อ</b> <span className="muted">(จำเป็น)</span></label>
+        <input type="text" style={{ width: "100%", margin: "6px 0 12px" }} maxLength={150} value={form.subject} placeholder="เช่น ลูกค้าถามสถานะพัสดุ" onChange={(e) => setForm({ ...form, subject: e.target.value })} />
+        <label className="small"><b>หมวดหมู่ปัญหา</b> <span className="muted">(จำเป็น)</span></label>
+        <select style={{ width: "100%", margin: "6px 0 12px" }} value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
+          <option value="">— เลือกหมวดหมู่ —</option>{cats.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select>
+        <label className="small"><b>ออเดอร์ที่แนบ</b> <span className="muted">(ไม่บังคับ)</span></label>
+        <p className="small" style={{ margin: "6px 0 12px" }}>{picked.length ? `${thb(picked.length)} ออเดอร์: ${picked.map((o) => o.no).join(", ")}` : <span className="muted">ไม่ได้แนบออเดอร์ · ถ้าเกี่ยวกับออเดอร์ ให้ติ๊กเลือกในรายการสถานะออเดอร์ก่อนกดเปิด Ticket</span>}</p>
         <label className="small"><b>ความเร่งด่วน</b></label>
         <div className="seg" style={{ margin: "6px 0 12px" }}>{Object.entries(URG).map(([k, [l]]) =>
           <button key={k} type="button" className={"seg-btn" + (form.urgency === k ? " on" : "")} onClick={() => setForm({ ...form, urgency: k })}>{l}</button>)}</div>
@@ -225,7 +236,7 @@ export default function StaffOrderStatus({ supabase, onTickets, canTicket = true
         {tkMsg && <p className="os-warn">{tkMsg}</p>}
         <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 12 }}>
           <button type="button" className="btn-ghost" disabled={tkBusy} onClick={() => setForm(null)}>ยกเลิก</button>
-          <button type="button" className="btn-primary" disabled={tkBusy || !picked.length} onClick={submitTk}>{tkBusy ? "กำลังส่ง…" : "เปิด Ticket"}</button>
+          <button type="button" className="btn-primary" disabled={tkBusy || !form.subject.trim() || !form.category} onClick={submitTk}>{tkBusy ? "กำลังส่ง…" : "เปิด Ticket"}</button>
         </div>
       </Modal>}
     </div>
