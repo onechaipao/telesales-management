@@ -115,6 +115,8 @@ do $$ declare j jsonb; begin
   perform pg_temp.as_user('a0000000-0000-0000-0000-000000000003');
   j := public.my_qa_detail(null);
   if j is null or j -> 'criteria' -> 0 ->> 'code' <> 'C1' or (j -> 'team_avg' ->> 'C1')::numeric <> 2.54 then raise exception 'FAIL my_qa_detail %', j; end if;
-  raise notice 'OK my_qa_detail';
+  j := public.my_today_leads();
+  if j ->> 'date' is null or (j ->> 'called') is null then raise exception 'FAIL my_today_leads %', j; end if;
+  raise notice 'OK my_qa_detail + my_today_leads';
 end $$;
 reset role;

@@ -181,6 +181,7 @@ export function MyPerformance({ supabase, viewing = false, go }) {
         </div>
       </div>
 
+      <div className="asof">{last ? `ยอดขายและผลงาน: ข้อมูลถึงวันที่ ${lastLabel} (จากการนำเข้า ไม่ใช่ตัวเลขสด)` : "ยังไม่มีข้อมูลนำเข้าเดือนนี้"}</div>
       <div className="sx-tiles">
         <div className="sx-tile"><span>ยอดขายเดือนนี้</span><b>{money(sales)}</b><small>{orders} ออเดอร์</small></div>
         <div className="sx-tile"><span>เทียบเป้า</span><b style={{ color: pctTarget == null ? undefined : pctTarget >= 100 ? "#0F766E" : "#B2730D" }}>{pctTarget == null ? "–" : `${pctTarget.toFixed(0)}%`}</b>

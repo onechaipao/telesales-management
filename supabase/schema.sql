@@ -5805,3 +5805,15 @@ begin
     'view', v - 'criteria' - 'team' - 'growth', 'criteria', crit, 'team_avg', v_team,
     'criteria_hidden', case when crit is null then coalesce((v ->> 'evaluations')::int, 0) end);
 end; $$;
+
+-- ===== หน้าแรกพนักงาน: ตัวเลขวันนี้จากลีด (อัปเดตทันที ยอดเบื้องต้น ยอดจริงตาม BC เข้าหลังนำเข้า) =====
+create or replace function public.my_today_leads()
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare me uuid := public.my_employee(); t date := public._bkk_today(); r record;
+begin
+  if me is null then raise exception 'สำหรับบัญชีพนักงานเท่านั้น'; end if;
+  select * into r from public._mission_leads(array[me], t, t, null);
+  return jsonb_build_object('date', t, 'called', r.called, 'sold', r.sold, 'amt', r.amt,
+    'last_tls', (select max(work_date) from public.tls_daily where employee_id = me));
+end; $$;
+grant execute on function public.my_today_leads() to authenticated;

@@ -11,7 +11,7 @@ const lastDay = (m) => { const [y, mm] = m.split("-").map(Number); return new Da
 const shiftM = (m, k) => { const [y, mm] = m.split("-").map(Number); return new Date(Date.UTC(y, mm - 1 + k, 1)).toISOString().slice(0, 10); };
 const TH_M = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
 const monthLabel = (m) => `${TH_M[+m.slice(5, 7) - 1]} ${+m.slice(0, 4) + 543}`;
-const status = (r) => (r?.leave_code ? r.leave_name || r.leave_code : r?.shift_code ? "วันทำงาน" : "ยังไม่ลงตาราง");
+const status = (r) => (r?.leave_code ? r.leave_name || r.leave_code : r?.shift_code ? "วันทำงาน" : "ยังไม่มีตารางกะของวันนี้");
 
 export function TsmHome({ supabase, info, go, openDay, unread }) {
   const t = todayIso(), m = monthStart(t);
@@ -22,7 +22,8 @@ export function TsmHome({ supabase, info, go, openDay, unread }) {
       supabase.rpc("my_tls_rows", { p_from: m, p_to: lastDay(m) }),
       supabase.rpc("my_daily_targets", { p_from: m, p_to: lastDay(m) }),
       supabase.rpc("my_game"),
-    ]).then(([a, b, c, g]) => setD({ week: a.data || [], rows: (b.data || []).map((r) => ({ ...r, employee_id: r.who })), tg: c.data || [], game: g.data || null }));
+      supabase.rpc("my_today_leads"),
+    ]).then(([a, b, c, g, l]) => setD({ week: a.data || [], rows: (b.data || []).map((r) => ({ ...r, employee_id: r.who })), tg: c.data || [], game: g.data || null, live: l.data || null }));
   }, []);
   if (!d) return <p className="muted">กำลังโหลด…</p>;
   const all = monthScores(d.rows, m), me = all.find((p) => p.employee_id === "me");
@@ -42,6 +43,16 @@ export function TsmHome({ supabase, info, go, openDay, unread }) {
         </div>
       </div>
       {d.game && <button type="button" className="level-link" onClick={() => go("perf")} aria-label="ดูผลงานของฉัน"><LevelCard g={d.game} compact /></button>}
+      {d.live && <div className="card live-card">
+        <div className="card-head-row"><h4 style={{ margin: 0 }}><span className="live-dot" aria-hidden="true" /> วันนี้ (จากลีด)</h4><span className="muted small">อัปเดตทันทีที่บันทึกผลลีด</span></div>
+        <div className="live-nums">
+          <div><b>{d.live.called}</b><span>ลีดที่โทรแล้ว</span></div>
+          <div><b>{d.live.sold}</b><span>ลีดที่ขายได้</span></div>
+          <div><b>{money(d.live.amt)}</b><span>ยอดจากลีด</span></div>
+        </div>
+        <p className="muted small" style={{ margin: 0 }}>ยอดเบื้องต้นจากที่บันทึกในลีด ยอดจริงตาม BC จะเข้าระบบหลังนำเข้าข้อมูล และอาจไม่ตรงกัน</p>
+      </div>}
+      <div className="asof">ผลงานเดือนนี้ · {last ? `ข้อมูลถึงวันที่ ${fmtShort(last)} (จากการนำเข้า ไม่ใช่ตัวเลขสด)` : "ยังไม่มีข้อมูลนำเข้าเดือนนี้"}</div>
       <div className="sx-tiles">
         <div className="sx-tile"><span>ยอดขายเดือนนี้</span><b>{money(me?.sales)}</b><small>{me ? `${mine.reduce((x, r) => x + (+r.orders || 0), 0)} ออเดอร์` : "ยังไม่มีข้อมูล"}</small></div>
         <div className="sx-tile"><span>เทียบเป้า</span><b>{tgAll ? `${(((me?.sales || 0) / (tgTo || tgAll)) * 100).toFixed(0)}%` : "–"}</b><small>{tgAll ? `เป้าทั้งเดือน ${money(tgAll)} · ยังขาด ${money(Math.max(0, tgAll - (me?.sales || 0)))}` : "หัวหน้ายังไม่ได้ตั้งเป้า"}</small></div>
