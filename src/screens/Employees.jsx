@@ -6,6 +6,7 @@ import { byKey, errText, fmtDate } from "../lib/helpers";
 import { readWorkbook, downloadXlsx } from "../lib/io";
 import { EMPLOYEE_HEADERS, parseEmployeeRows, sheetAoa, chunk } from "../lib/parsers";
 import { scanEmployees, remapEmployees, applyDecisions, suggest } from "../lib/newItems";
+import EmployeeStats from "./EmployeeStats";
 
 function EmployeeModal({ app, row, onClose }) {
   const { teams, statuses, shifts } = app.m;
@@ -237,6 +238,7 @@ export default function Employees({ app }) {
       {edit && <EmployeeModal app={app} row={edit === "new" ? null : edit} onClose={() => setEdit(null)} />}
       {bulkAcc && <StaffAccountsModal app={app} profiles={app.profiles || []} onClose={() => setBulkAcc(false)} onDone={async (rows) => { setBulkAcc(false); await accDone(`สร้างบัญชีพนักงานแล้ว ${rows.length} คน`, rows); }} />}
       {creds && <CredentialsModal title={creds.title} rows={creds.rows} onClose={() => setCreds(null)} />}
+      <EmployeeStats employees={employees} statuses={statuses} teamFilter={team} />
     </section>
   );
 }

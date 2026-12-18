@@ -12,7 +12,7 @@ p.on("dialog", (d) => d.accept());
 await p.goto("http://localhost:5597/index.html?m=emps"); await sleep(1000);
 const rows = () => p.evaluate(() => [...document.querySelectorAll("tbody tr")].map((r) => r.innerText.replace(/\s+/g, " ").trim()).join("\n"));
 console.log("ROWS\n" + await rows());
-await p.screenshot({ path: "/tmp/emps-1.png" });
+await p.screenshot({ path: "/tmp/emps-1.png", fullPage: true });
 const click = (t, i = 0) => p.evaluate((t, i) => [...document.querySelectorAll("button")].filter((x) => x.textContent.trim() === t)[i].click(), t, i);
 await click("สร้างบัญชี"); await sleep(400);
 console.log("CREATE", JSON.stringify(await p.evaluate(() => window.__acc)), "| modal:", await p.evaluate(() => document.querySelector(".modal-panel")?.innerText.replace(/\s+/g, " ").slice(0, 200)));

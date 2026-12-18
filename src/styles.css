@@ -64,7 +64,7 @@ nav { display:flex; flex-direction:column; gap:2px; }
 .tbl.clickable tbody tr { cursor:pointer; }
 .tbl.clickable tbody tr:hover { background:#FAF9F5; }
 .tbl .mono { font-family:'IBM Plex Mono',monospace; font-size:12px; color:var(--slate); }
-.preview-scroll { max-height:420px; overflow:auto; }
+.preview-scroll { max-height:max(420px, calc(100vh - 230px)); overflow:auto; }
 
 .toolbar { display:flex; gap:12px; align-items:flex-end; margin-bottom:14px; }
 .toolbar.wrap { flex-wrap:wrap; }
@@ -579,7 +579,7 @@ nav { display:flex; flex-direction:column; gap:2px; }
 .deep-row-on td { font-weight:600; }
 .deep-row-on td:first-child { box-shadow:inset 3px 0 0 #0F766E; }
 .deep-empty { padding:40px 20px; text-align:center; }
-.deep-scroll { max-height:520px; overflow:auto; }
+.deep-scroll { max-height:max(520px, calc(100vh - 230px)); overflow:auto; }
 
 /* ---------- จัดเพจอัตโนมัติ ---------- */
 .grade-chip { display:inline-flex; align-items:center; justify-content:center; min-width:20px; height:20px; padding:0 5px; border-radius:6px; color:#fff; font-size:11.5px; font-weight:700; }
@@ -1541,3 +1541,6 @@ th.num .th-sort { justify-content:flex-end; }
 .live-dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:#16A34A; margin-right:6px; vertical-align:2px; box-shadow:0 0 0 3px rgba(22,163,74,.2); }
 .live-nums { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
 .live-nums div { display:grid; gap:2px; } .live-nums b { font-size:22px; color:#0F766E; } .live-nums span { font-size:12.5px; color:var(--slate); }
+.emp-stats { display:grid; gap:14px; margin-top:16px; }
+.emp-charts { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:14px; }
+.emp-charts h4 { margin:0 0 8px; }
