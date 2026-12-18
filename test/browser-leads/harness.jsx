@@ -89,13 +89,16 @@ const supabase = {
     if (fn === "my_callbacks") return { data: [{ round_id: "r1", order_no: "9100032", cb: T, product: "เตาแก๊ส", done: false }, { round_id: "r2", order_no: "9100035", cb: M + "03", product: "สว่าน", done: true }], error: null };
     if (fn === "my_qa_detail") { const C = [["C1", "ตรวจสอบและยืนยัน", 2.54, 2.99, 2.7], ["C2", "แนะนำตัว", 2.9, 2.8, 2.6], ["C8", "Upsell & Cross-sell", 2.63, 2.12, 2.5], ["C10", "Condition", 1.0, 1.4, 2.2], ["C12", "ปิดการขาย", 1.8, 2.3, 2.4]];
       return { data: { month: a.p_month, fetched_at: new Date().toISOString(), settings: { show_criteria: true, min_cases: 5, show_team_avg: true, show_prev: true }, advice: { C10: "แจ้งเงื่อนไขรับประกันและการคืนสินค้าทุกสายก่อนสรุปยอด" },
-        view: { evaluations: 26, qa_score: 0.52, target: 0.6, passed: false, quality: "Fair", behaviour_level: "Normal", behaviour_mix: { normal: 25, excellent: 0, risk_case: 1, critical_error: 0 },
+        view: { evaluations: 26, qa_score: 0.52, target: 0.6, passed: false, quality: "IMPROVE", behaviour_level: "Normal", behaviour_mix: { normal: 25, excellent: 0, risk_case: 1, critical_error: 0 },
           trend: [["2026-09", 0.34], ["2026-10", 0.58], ["2026-11", 0.61], ["2026-12", 0.52]].map(([month, qa_score]) => ({ month, qa_score, evaluations: 50 })),
           team: { trend: [["2026-09", 0.36], ["2026-10", 0.6], ["2026-11", 0.6], ["2026-12", 0.57]].map(([month, qa_score]) => ({ month, qa_score })) },
           risky_behaviours: [{ code: "R10", count: 1, name_th: "การปิดการขายไม่เหมาะสม", definition: "ใช้วิธีหรือจังหวะปิดการขายไม่สอดคล้องกับความพร้อมของลูกค้า", example: "ลูกค้ายังไม่เข้าใจสินค้า แต่รีบขอข้อมูลเพื่อสร้าง Order" }],
-          qa_notes: [{ text: "ไม่ทวนชื่อลูกค้าตอนต้นสาย", risk_code: "N3" }] },
-        criteria: C.map(([code, title, avg, prev, t]) => ({ code, title, avg, avg_prev_month: prev, change: +(avg - prev).toFixed(2), description: title + " ให้ครบ", evaluations: 26 })),
-        team_avg: Object.fromEntries(C.map((c) => [c[0], c[4]])) }, error: null }; }
+          qa_notes: [{ text: "ไม่ทวนชื่อลูกค้าตอนต้นสาย", risk_code: "N3" }, { text: "ปิดการขายเร็วไป ลูกค้ายังไม่พร้อม", risk_code: "R10" }],
+          to_improve: [{ code: "C10", title: "Condition", avg: 1.0 }, { code: "C12", title: "ปิดการขาย", avg: 1.8 }],
+          improved: [{ code: "C8", title: "Upsell & Cross-sell", avg: 2.63, avg_prev_month: 2.12, description: "เสนอสินค้าเพิ่มเติมที่เหมาะสม" }],
+          excellent: [{ code: "E1", name_th: "ให้ข้อมูลเกินความคาดหวัง", count: 2 }] },
+        criteria: C.map(([code, title, avg, prev, t]) => ({ code, title, avg, avg_prev_month: prev, change: +(avg - prev).toFixed(2), description: title + " ให้ครบ", evaluations: 26, ok: Math.round(avg * 6) })),
+        team_avg: Object.fromEntries(C.map((c) => [c[0], c[4]])), team_score: 0.57, team_risk: { R10: 0.02 } }, error: null }; }
     if (fn === "promo_list") return { data: [{ id: "p1", name: "4", kind: "set", price: 490, items: [{ sku: "PP-HK-02-0046", name: "กระทะหินอ่อน", qty: 1 }, { sku: "PP-HK-02-0001", name: "กระทะเหล็กเผา", qty: 1 }], active: true, live: true, description: "ซื้อคู่ถูกกว่า" }], error: null };
     if (fn === "product_search") return { data: [{ sku: "MR-OE-02-0005", name: "กรรไกรตัดกิ่ง ยืดได้ 4 เมตร", image: "/favicon.svg", available: 139, status: "ok" }, { sku: "MR-OE-01-0011", name: "หัวตัดกิ่งที่สูง", image: "", available: 3, status: "low" }], error: null };
     if (fn === "lead_sales_of") return { data: window.__sales || [], error: null };

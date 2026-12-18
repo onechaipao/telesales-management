@@ -103,7 +103,7 @@ end; $$;
 create or replace function public.my_qa_detail(p_month date default null)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare me uuid := public.my_employee(); m date := date_trunc('month', coalesce(p_month, public._bkk_today()))::date; tm text;
-        st jsonb := public._setting('qa_staff'); v jsonb; crit jsonb; v_team jsonb; q record; tr jsonb; ttr jsonb;
+        st jsonb := public._setting('qa_staff'); v jsonb; crit jsonb; v_team jsonb; q record; tr jsonb; ttr jsonb; t_score numeric; t_risk jsonb;
 begin
   if me is null then raise exception 'สำหรับบัญชีพนักงานเท่านั้น'; end if;
   select e.team into tm from public.employees e where e.id = me;
@@ -115,6 +115,14 @@ begin
       select c ->> 'code' code, round(avg((c ->> 'avg')::numeric), 2) a
       from public.qam_people p join public.employees e on e.id = p.employee_id, jsonb_array_elements(coalesce(p.staff_view -> 'criteria', '[]'::jsonb)) c
       where p.month = m and e.team = tm and c ->> 'avg' is not null group by 1) z;
+    -- คะแนนเฉลี่ยทีม และ % ของเคสที่พบพฤติกรรมเสี่ยงแต่ละแบบ (ทั้งทีม)
+    select round(avg((p.staff_view ->> 'qa_score')::numeric), 4) into t_score
+      from public.qam_people p join public.employees e on e.id = p.employee_id where p.month = m and e.team = tm and p.staff_view ->> 'qa_score' is not null;
+    select coalesce(jsonb_object_agg(code, rate), '{}'::jsonb) into t_risk from (
+      select r ->> 'code' code, round(sum((r ->> 'count')::numeric) / nullif((select sum((p2.staff_view ->> 'evaluations')::numeric)
+          from public.qam_people p2 join public.employees e2 on e2.id = p2.employee_id where p2.month = m and e2.team = tm), 0), 4) rate
+      from public.qam_people p join public.employees e on e.id = p.employee_id, jsonb_array_elements(coalesce(p.staff_view -> 'risky_behaviours', '[]'::jsonb)) r
+      where p.month = m and e.team = tm and r ->> 'code' is not null group by 1) z where rate is not null;
   end if;
   crit := case when coalesce((st ->> 'show_criteria')::boolean, true) and coalesce((v ->> 'evaluations')::int, 0) >= coalesce((st ->> 'min_cases')::int, 0)
                then coalesce(v -> 'criteria', '[]'::jsonb) else null end;
@@ -139,7 +147,7 @@ begin
     ) x order by mon, pri) y;
   return jsonb_build_object('month', m, 'fetched_at', q.fetched_at, 'settings', st, 'advice', public._setting('qa_advice'),
     'view', v - 'criteria' - 'team' - 'growth' - 'trend' || jsonb_build_object('trend', tr, 'team', jsonb_build_object('trend', ttr)),
-    'criteria', crit, 'team_avg', v_team,
+    'criteria', crit, 'team_avg', v_team, 'team_score', t_score, 'team_risk', t_risk,
     'criteria_hidden', case when crit is null then coalesce((v ->> 'evaluations')::int, 0) end);
 end; $$;
 
