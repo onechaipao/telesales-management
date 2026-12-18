@@ -2,7 +2,8 @@
 // ลีด (สด): Actual Orders Basket Total Lead Total Call Contactable %Contact Success Rate Utilization · เป้า: Target Count Down %Achieve
 // Telesale performance (หลังนำเข้า): Answer Call, Talk Time/Hr, Avg Talk Time/Call · ตารางวันหยุด: OFF / ลา
 import { useState, useEffect, useMemo } from "react";
-import { Download, ChevronLeft, ChevronRight } from "lucide-react";
+import { Download, ChevronLeft, ChevronRight, Tv } from "lucide-react";
+import DailyTV from "./DailyTV";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Legend } from "recharts";
 import { PageHead } from "../ui";
 import { thb, todayIso, addDays, fmtDateDow, errText } from "../lib/helpers";
@@ -31,6 +32,7 @@ export default function DailyReport({ app }) {
   const [d, setD] = useState(todayIso());
   const [rows, setRows] = useState(null);
   const [err, setErr] = useState("");
+  const [tv, setTv] = useState(() => location.hash === "#tv");
   useEffect(() => { setRows(null); supabase.rpc("daily_report", { p_date: d }).then(({ data, error }) => (error ? setErr(errText(error)) : (setErr(""), setRows(data || [])))); }, [d]);
   const teams = useMemo(() => [...new Set((rows || []).map((r) => r.team))].sort(), [rows]);
   const leaveName = (c) => m.leaves.find((l) => l.code === c)?.name || c;
@@ -63,6 +65,7 @@ export default function DailyReport({ app }) {
         <input type="date" value={d} onChange={(e) => e.target.value && setD(e.target.value)} aria-label="วันที่" />
         <button className="btn-ghost" aria-label="วันถัดไป" onClick={() => setD(addDays(d, 1))}><ChevronRight size={16} /></button>
         <button className="btn-secondary" disabled={!rows?.length} onClick={exportXlsx}><Download size={15} /> ส่งออก Excel</button>
+        <button className="btn-primary" onClick={() => setTv(true)}><Tv size={15} /> เปิดจอทีวี</button>
       </PageHead>
       {err ? <div className="banner-error">{err}</div> : !rows ? <p className="muted">กำลังโหลด…</p> : <>
         <div className="dr-top">
@@ -96,6 +99,7 @@ export default function DailyReport({ app }) {
         </table></div></div>
         <p className="muted small">Total Lead = ลีดในมือวันนั้น · Total Call = ลีดที่บันทึกผลวันนั้น · Contactable = ผลที่ไม่ใช่ไม่รับสาย/ไม่มีสัญญาณ · Success Rate = ออเดอร์ ÷ ติดต่อได้ · Utilization = โทร ÷ ลีดในมือ</p>
       </>}
+      {tv && <DailyTV supabase={supabase} date={d} onClose={() => { setTv(false); if (location.hash === "#tv") history.replaceState(null, "", location.pathname + location.search); }} />}
     </section>
   );
 }

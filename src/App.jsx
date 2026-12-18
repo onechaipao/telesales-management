@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react"
 import {
   LayoutDashboard, Users, CalendarDays, LayoutGrid, Upload, Store, Settings2, UserCog,
   LogOut, KeyRound, Eye, EyeOff, Save, AlertCircle, GitCompareArrows, Scale, TrendingUp, Microscope, Inbox, Megaphone, Coins, BookOpen, ShieldCheck,
-  FileSpreadsheet, Split, SlidersHorizontal, Columns3, Activity, ListChecks, MessageCircle, Award, Target, Package, ClipboardList,
+  FileSpreadsheet, Split, SlidersHorizontal, Columns3, Activity, ListChecks, MessageCircle, Award, Target, Package, ClipboardList, ChevronDown,
 } from "lucide-react";
 import { supabase, isSupabaseConfigured, setViewAs } from "./supabaseClient";
 import { Modal, Field, NavItem } from "./ui";
@@ -303,13 +303,16 @@ export default function App() {
       { key: "qa", icon: ShieldCheck, label: "คะแนน QA" },
     ]],
     ["งานประจำวัน", [
+      { key: "daily", icon: ClipboardList, label: "รายงานประจำวัน" },
       { key: "imports", icon: Upload, label: "นำเข้าข้อมูล" },
       { key: "roster", icon: CalendarDays, label: "ตารางวันหยุด" },
-      ...(perms.manageLeads ? [{ key: "leadimport", icon: FileSpreadsheet, label: "นำเข้าลีด" }, { key: "leadalloc", icon: Split, label: "แบ่งลีด" }, { key: "leadtrack", icon: Activity, label: "ติดตามลีดวันนี้" }, { key: "leadlist", icon: ListChecks, label: "รายการลีด" }, { key: "leadrules", icon: SlidersHorizontal, label: "ตั้งค่าการแบ่งลีด" }] : []),
-      ...(perms.manageUsers ? [{ key: "leadfields", icon: Columns3, label: "จัดการคอลัมน์ลีด" }] : []),
-      { key: "stock", icon: Package, label: "สต็อกสินค้า" },
-      { key: "daily", icon: ClipboardList, label: "รายงานประจำวัน" },
       { key: "requests", icon: Inbox, label: "คำขอพนักงาน", badge: pendingReq },
+    ]],
+    ["ลีดและสินค้า", [
+      ...(perms.manageLeads ? [{ key: "leadimport", icon: FileSpreadsheet, label: "นำเข้าลีด" }, { key: "leadalloc", icon: Split, label: "แบ่งลีด" }, { key: "leadtrack", icon: Activity, label: "ติดตามลีดวันนี้" }, { key: "leadlist", icon: ListChecks, label: "รายการลีด" }] : []),
+      { key: "stock", icon: Package, label: "สต็อกสินค้า" },
+      ...(perms.manageLeads ? [{ key: "leadrules", icon: SlidersHorizontal, label: "ตั้งค่าการแบ่งลีด" }] : []),
+      ...(perms.manageUsers ? [{ key: "leadfields", icon: Columns3, label: "จัดการคอลัมน์ลีด" }] : []),
     ]],
     ...(perms.manageCommission ? [["ยอดและค่าตอบแทน", [{ key: "targets", icon: TrendingUp, label: "เป้าหมาย" }, { key: "commission", icon: Coins, label: "ค่าคอม" }]]] : []),
     ["สื่อสารกับทีม", [
@@ -333,10 +336,7 @@ export default function App() {
           <TsmLogo size={38} />
           <div><div className="brand-title">{APP_TITLE}</div><div className="brand-sub">{APP_SUB}</div></div>
         </div>
-        <nav>
-          {NAV.map(([g, items]) => <div key={g} role="group" aria-label={g}><div className="nav-group">{g}</div>
-            {items.map((n) => <NavItem key={n.key} icon={n.icon} label={n.label} badge={n.badge} active={tab === n.key} onClick={() => setTab(n.key)} />)}</div>)}
-        </nav>
+        <SideNav groups={NAV} tab={tab} setTab={setTab} />
         <div className="sidebar-user">
           <div className="sidebar-user-row">
             <div className="sidebar-user-avatar">{(profile.display_name || profile.email || "?").slice(0, 1).toUpperCase()}</div>
@@ -387,5 +387,26 @@ export default function App() {
       </main>
       {pwModal && <ChangePasswordModal onClose={() => setPwModal(false)} onChangePassword={changePw} />}
     </div>
+  );
+}
+
+// เมนูด้านซ้าย: กลุ่มเปิด/ปิดได้ · กลุ่มของหน้าที่เปิดอยู่เปิดเสมอ · จำกลุ่มที่เปิดไว้ในเครื่อง · กลุ่มที่ปิดอยู่แสดงตัวเลขแจ้งเตือนรวม
+export function SideNav({ groups, tab, setTab }) {
+  // แบบหีบเพลง: กลุ่มของหน้าที่เปิดอยู่ + กลุ่มที่กดดูล่าสุด เปิดได้ทีละกลุ่ม เมนูจึงพอดีจอเสมอ
+  const [peek, setPeek] = useState(null);
+  useEffect(() => { setPeek(null); }, [tab]);
+  return (
+    <nav className="side-nav" aria-label="เมนูหลัก">
+      {groups.map(([g, items]) => {
+        const here = items.some((n) => n.key === tab), isOpen = here || peek === g, badge = items.reduce((x, n) => x + (n.badge || 0), 0);
+        return (
+          <div key={g} role="group" aria-label={g} className="nav-sec">
+            <button type="button" className={"nav-group nav-toggle" + (here ? " here" : "")} aria-expanded={isOpen} onClick={() => !here && setPeek(peek === g ? null : g)}>
+              <span>{g}</span>{!isOpen && badge > 0 && <b className="nav-badge">{badge}</b>}<ChevronDown size={13} className="nav-chev" />
+            </button>
+            {isOpen && items.map((n) => <NavItem key={n.key} icon={n.icon} label={n.label} badge={n.badge} active={tab === n.key} onClick={() => setTab(n.key)} />)}
+          </div>);
+      })}
+    </nav>
   );
 }

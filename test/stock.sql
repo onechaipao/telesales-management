@@ -24,3 +24,11 @@ do $$ declare j jsonb; begin
   raise notice 'OK stock import/lookup/overview + daily_report';
 end $$;
 reset role;
+set role authenticated;
+do $$ declare j jsonb; begin
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000001');
+  j := public.daily_sales_feed(current_date);
+  if jsonb_typeof(j) <> 'array' then raise exception 'FAIL feed %', j; end if;
+  raise notice 'OK daily_sales_feed (% rows)', jsonb_array_length(j);
+end $$;
+reset role;
