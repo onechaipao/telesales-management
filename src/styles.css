@@ -1484,7 +1484,7 @@ th.num .th-sort { justify-content:flex-end; }
 .lb-link { border:1px solid rgba(255,255,255,.6); background:transparent; color:#fff; border-radius:99px; padding:4px 12px; font:inherit; font-size:13px; cursor:pointer; }
 .lb-close { border:0; background:transparent; color:#fff; cursor:pointer; padding:4px; display:inline-flex; }
 @keyframes lb-in { from { transform:translateY(-16px); opacity:0; } to { transform:none; opacity:1; } }
-.perf-top { display:grid; grid-template-columns:minmax(0,2fr) minmax(220px,1fr); gap:14px; }
+.perf-top { display:grid; grid-template-columns:minmax(0,1.7fr) minmax(200px,1fr) minmax(200px,1fr); gap:14px; }
 .streak-card { border-radius:16px; padding:18px; background:linear-gradient(160deg,#FFF7ED,#FFEDD5); border:1px solid #FED7AA; color:#7C2D12; }
 .streak-head { display:flex; align-items:center; gap:10px; } .streak-head svg { color:#EA580C; } .streak-head b { display:block; font-size:26px; line-height:1.1; } .streak-head span { font-size:13px; }
 .streak-bars { display:grid; grid-template-columns:repeat(7,1fr); gap:5px; margin:14px 0 10px; }
@@ -1498,7 +1498,8 @@ th.num .th-sort { justify-content:flex-end; }
 .ring { position:relative; flex-shrink:0; width:64px; height:64px; border-radius:50%; display:grid; place-items:center; }
 .ring::before { content:""; position:absolute; inset:7px; border-radius:50%; background:#fff; } .challenge.done .ring::before { background:#F0FDFA; }
 .ring b { position:relative; font-size:13px; font-weight:800; }
-.perf-two { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); gap:14px; align-items:start; }
+.perf-two { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); gap:14px; align-items:stretch; }
+.perf-two > .card { margin-bottom:0; }
 .lb-head { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; } .lb-head h4 { margin:0; }
 .lb-chase { font-size:12.5px; font-weight:700; color:#B45309; background:#FEF3C7; padding:3px 10px; border-radius:99px; }
 .podium { display:grid; grid-template-columns:repeat(3,1fr); align-items:end; gap:8px; margin:14px 0 6px; text-align:center; }
@@ -1822,3 +1823,30 @@ th.num .th-sort { justify-content:flex-end; }
 .sa-flag { background:#FCE7E4; color:#9B2C24; margin-right:4px; font-size:11px; }
 .sa .grid-2 { margin-top:0; }
 .sa-list { margin:0; padding-left:18px; } .sa-list li { margin:4px 0; font-size:13px; line-height:1.5; }
+
+/* v1.33.5 การ์ดไต่อันดับ (ผลงานของฉัน) */
+.rank-card { border-radius:16px; padding:18px; background:linear-gradient(160deg,#EEF2FF,#E0E7FF); border:1px solid #C7D2FE; color:#312E81; display:flex; flex-direction:column; gap:10px; }
+.rank-head { display:flex; align-items:center; gap:10px; } .rank-head b { font-size:32px; line-height:1; } .rank-head b small { font-size:15px; opacity:.7; } .rank-head span { font-size:12.5px; line-height:1.3; }
+.rank-move { font-size:13px; font-weight:700; } .rank-move span { font-weight:400; opacity:.75; font-size:12px; } .rank-move.up { color:#047857; } .rank-move.down { color:#B91C1C; } .rank-move.same { color:#475569; }
+.rank-card p { margin:0; font-size:12.5px; line-height:1.5; }
+/* แถวชวนลุ้นบนหน้าแรก */
+.hype-row { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; align-items:stretch; }
+.hype-card { display:flex; flex-direction:column; gap:8px; padding:14px 16px; border-radius:14px; background:#fff; border:1px solid #E4E7EC; text-align:left; font:inherit; color:inherit; min-width:0; }
+button.hype-card { cursor:pointer; } button.hype-card:hover { border-color:#99F6E4; }
+.hype-card h4 { margin:0; font-size:14px; }
+.hype-body { display:flex; align-items:center; gap:12px; min-width:0; } .hype-body > div { display:grid; gap:2px; min-width:0; }
+.hype-body b { font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .hype-body span, .hype-card > span { font-size:12.5px; color:var(--slate); }
+.hype-clock { margin-top:auto; font-size:12.5px; color:var(--slate); } .hype-clock b { color:#B45309; }
+.hype-streak { background:linear-gradient(160deg,#FFF7ED,#FFEDD5); border-color:#FED7AA; } .hype-streak .hype-big { font-size:34px; font-weight:800; color:#C2410C; line-height:1; } .hype-big small { font-size:15px; }
+@media (max-width: 1100px) { .perf-top { grid-template-columns:minmax(0,1fr) minmax(0,1fr); } .perf-top > :first-child { grid-column:1 / -1; } }
+@media (max-width: 860px) { .hype-row, .perf-top { grid-template-columns:1fr; } }
+/* จัดแถวการ์ดในหน้าพนักงานให้เท่ากัน: ไม่ให้เหลือการ์ดเดี่ยวค้างแถวท้าย */
+@media (min-width: 1000px) {
+  .staff-root :is(.dash-tiles, .sx-tiles, .sx-kpis, .deep-hero-kpis, .sx-stats):has(> :nth-child(7):last-child, > :nth-child(8):last-child) { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .staff-root :is(.dash-tiles, .sx-tiles, .sx-kpis, .deep-hero-kpis, .sx-stats):has(> :nth-child(9):last-child, > :nth-child(10):last-child) { grid-template-columns:repeat(5,minmax(0,1fr)); }
+  .staff-root :is(.dash-tiles, .sx-tiles, .sx-kpis, .deep-hero-kpis, .sx-stats):has(> :nth-child(11):last-child, > :nth-child(12):last-child) { grid-template-columns:repeat(6,minmax(0,1fr)); }
+}
+@media (min-width: 1000px) and (max-width: 1699px) {
+  .staff-root :is(.challenge-grid, .deep-issues, .staff-rank-grid):has(> :nth-child(5):last-child, > :nth-child(6):last-child, > :nth-child(9):last-child) { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .staff-root :is(.challenge-grid, .deep-issues, .staff-rank-grid):has(> :nth-child(7):last-child, > :nth-child(8):last-child) { grid-template-columns:repeat(4,minmax(0,1fr)); }
+}

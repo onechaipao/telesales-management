@@ -4,7 +4,8 @@ import { ChevronLeft, ChevronRight, CalendarDays, TrendingUp, Megaphone } from "
 import { Modal } from "../ui";
 import { thb, todayIso, fmtDateDow, fmtShort, addDays, monthStart } from "../lib/helpers";
 import { monthScores } from "../lib/scores";
-import { LevelCard } from "./StaffGame";
+import { LevelCard, Ring } from "./StaffGame";
+import { pctOf } from "../lib/missions";
 import { ArenaToday } from "./Arena";
 
 const money = (v) => `฿${thb(v || 0)}`;
@@ -24,7 +25,8 @@ export function TsmHome({ supabase, info, go, openDay, unread }) {
       supabase.rpc("my_daily_targets", { p_from: m, p_to: lastDay(m) }),
       supabase.rpc("my_game"),
       supabase.rpc("my_today_leads"),
-    ]).then(([a, b, c, g, l]) => setD({ week: a.data || [], rows: (b.data || []).map((r) => ({ ...r, employee_id: r.who })), tg: c.data || [], game: g.data || null, live: l.data || null }));
+      supabase.rpc("my_missions"),
+    ]).then(([a, b, c, g, l, mi]) => setD({ week: a.data || [], rows: (b.data || []).map((r) => ({ ...r, employee_id: r.who })), tg: c.data || [], game: g.data || null, live: l.data || null, missions: mi.data || [] }));
   }, []);
   if (!d) return <p className="muted">กำลังโหลด…</p>;
   const all = monthScores(d.rows, m), me = all.find((p) => p.employee_id === "me");
@@ -54,6 +56,7 @@ export function TsmHome({ supabase, info, go, openDay, unread }) {
         </div>
         <p className="muted small" style={{ margin: 0 }}>ยอดเบื้องต้นจากที่บันทึกในลีด ยอดจริงตาม BC จะเข้าระบบหลังนำเข้าข้อมูล และอาจไม่ตรงกัน</p>
       </div>}
+      <HypeRow d={d} t={t} mine={mine} go={go} />
       <div className="asof">ผลงานเดือนนี้ · {last ? `ข้อมูลถึงวันที่ ${fmtShort(last)} (จากการนำเข้า ไม่ใช่ตัวเลขสด)` : "ยังไม่มีข้อมูลนำเข้าเดือนนี้"}</div>
       <div className="sx-tiles">
         <div className="sx-tile"><span>ยอดขายเดือนนี้</span><b>{money(me?.sales)}</b><small>{me ? `${mine.reduce((x, r) => x + (+r.orders || 0), 0)} ออเดอร์` : "ยังไม่มีข้อมูล"}</small></div>
@@ -65,6 +68,43 @@ export function TsmHome({ supabase, info, go, openDay, unread }) {
         <div className="sx-week">{week.map((x) => <button key={x} type="button" className={"sx-week-d" + (x === t ? " today" : "") + (byDay[x]?.leave_code ? " off" : "")} onClick={() => openDay(x)}>
           <span>{fmtShort(x)}</span><b>{byDay[x]?.leave_code || (byDay[x]?.shift_code ? "ทำงาน" : "–")}</b></button>)}</div>
       </div>
+    </div>
+  );
+}
+
+// แถวชวนลุ้นบนหน้าแรก: เป้าวันนี้ + เวลาที่เหลือ · ถึงเป้าติดกัน + สถิติตัวเอง · ภารกิจที่ใกล้สำเร็จ
+function useNow(ms) { const [n, setN] = useState(() => Date.now()); useEffect(() => { const id = setInterval(() => setN(Date.now()), ms); return () => clearInterval(id); }, [ms]); return n; }
+export function HypeRow({ d, t, mine, go }) {
+  const now = useNow(30000);
+  const end = new Date(addDays(t, 1) + "T00:00:00+07:00").getTime(), left = Math.max(0, end - now), hh = Math.floor(left / 3600e3), mm = Math.floor((left % 3600e3) / 60e3);
+  const tgToday = +(d.tg.find((x) => x.work_date === t)?.target || 0), amt = +(d.live?.amt || 0), p = tgToday ? (amt / tgToday) * 100 : 0;
+  const tgBy = new Map(d.tg.map((x) => [x.work_date, +x.target]));
+  const own = [...mine].filter((r) => r.sales != null).sort((a, b) => (a.work_date < b.work_date ? -1 : 1));
+  let bestRun = 0, run = 0; for (const r of own) { if (!tgBy.has(r.work_date)) continue; run = +r.sales >= tgBy.get(r.work_date) ? run + 1 : 0; bestRun = Math.max(bestRun, run); }
+  const bestDay = own.reduce((m, r) => Math.max(m, +r.sales || 0), 0), streak = d.game?.streak ?? 0;
+  const ms = (d.missions || []).filter((m) => m.status !== "ended" && m.status !== "upcoming" && !m.me?.done)
+    .map((m) => ({ ...m, p: pctOf(m.mode === "team_sum" ? m.team_value : m.me?.value, m.target, m.compare) })).sort((a, b) => b.p - a.p);
+  const near = ms.filter((m) => m.p >= 70 && m.p < 100), showM = (near.length ? near : ms).slice(0, 2);
+  return (
+    <div className="hype-row">
+      <div className="hype-card">
+        <h4>เป้าวันนี้</h4>
+        <div className="hype-body"><Ring pct={p} color={p >= 100 ? "#0F766E" : "#D97706"} label={tgToday ? `${Math.min(999, Math.round(p))}%` : "–"} />
+          <div>{tgToday ? <><b>{p >= 100 ? "ถึงเป้าแล้ว!" : `อีก ${money(tgToday - amt)}`}</b><span>{money(amt)} / {money(tgToday)} (ยอดจากลีด)</span></> : <><b>วันนี้ไม่มีเป้า</b><span>ยอดจากลีดวันนี้ {money(amt)}</span></>}</div></div>
+        <div className="hype-clock">เหลือเวลาวันนี้ <b>{hh} ชม. {String(mm).padStart(2, "0")} นาที</b></div>
+      </div>
+      <button type="button" className="hype-card hype-streak" onClick={() => go("perf")}>
+        <h4>ถึงเป้าติดกัน</h4>
+        <div className="hype-big">{streak} <small>วัน</small></div>
+        <span>สถิติสูงสุดเดือนนี้ {bestRun} วัน{streak > 0 && streak > bestRun ? " · คุณกำลังทำสถิติใหม่!" : bestRun > 0 ? ` · อีก ${bestRun - streak + 1} วันทำลายสถิติ` : ""}</span>
+        <span>ยอดสูงสุดวันเดียวเดือนนี้ {money(bestDay)}</span>
+      </button>
+      <button type="button" className="hype-card" onClick={() => go("perf")}>
+        <h4>{near.length ? "ภารกิจที่ใกล้สำเร็จ" : "ภารกิจของคุณ"}</h4>
+        {showM.length ? showM.map((m) => <div key={m.id} className="hype-body"><Ring pct={m.p} color="#7C3AED" label={`${Math.round(m.p)}%`} />
+          <div><b>{m.title}</b><span>{m.p >= 70 ? `อีกนิดเดียว รับ +${m.exp} EXP` : `ทำสำเร็จรับ +${m.exp} EXP`}</span></div></div>)
+          : <p className="muted small" style={{ margin: 0 }}>ยังไม่มีภารกิจที่เปิดอยู่ตอนนี้</p>}
+      </button>
     </div>
   );
 }

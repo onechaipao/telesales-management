@@ -104,7 +104,7 @@ function tips(me, med, pctTarget, perShift) {
   return t;
 }
 
-function Ring({ pct, color, label }) {
+export function Ring({ pct, color, label }) {
   const p = Math.max(0, Math.min(100, pct));
   return (
     <span className="ring" style={{ background: `conic-gradient(${color} 0 ${p}%, #E4E7EC ${p}% 100%)` }}>
@@ -121,6 +121,7 @@ export function MyPerformance({ supabase, viewing = false, go }) {
   const [future, setFuture] = useState(0);
   const [cb, setCb] = useState([]);
   const [rankPos, setRankPos] = useState(null);
+  const [rk, setRk] = useState(null); // อันดับ (ตามออเดอร์) · ระยะห่างจากอันดับก่อนหน้า · อันดับเมื่อวันข้อมูลก่อนหน้า
   const [missions, setMissions] = useState([]);
   const [err, setErr] = useState("");
   useEffect(() => {
@@ -141,6 +142,16 @@ export function MyPerformance({ supabase, viewing = false, go }) {
       setCb(e.data || []);
       const lb = (f.data || []).filter((r) => r.orders != null).sort((x, y) => y.orders - x.orders), i = lb.findIndex((r) => r.is_me);
       setRankPos(i >= 0 ? i + 1 : null);
+      if (i >= 0) {
+        // อันดับเทียบวันข้อมูลก่อนหน้า (ยอดเข้าจากการนำเข้า) · ห่างเป็นจำนวนออเดอร์ ซึ่งพนักงานเห็นในกระดานอยู่แล้ว ไม่เปิดเผยยอดเงินของคนอื่น
+        const lastD = (b.data || []).reduce((x, r) => (r.work_date > x ? r.work_date : x), ""), prev = lastD ? addDays(lastD, -1) : "";
+        const base = { pos: i + 1, n: lb.length, gap: i > 0 ? lb[i - 1].orders - lb[i].orders + 1 : null, ahead: i > 0 ? i : null, lastD };
+        setRk(base);
+        if (prev && prev >= from) supabase.rpc("my_leaderboard", { p_period: "month", p_date: prev }).then(({ data }) => {
+          const l2 = (data || []).filter((r) => r.orders != null && +r.orders > 0).sort((x, y) => y.orders - x.orders), j = l2.findIndex((r) => r.is_me);
+          setRk({ ...base, prevPos: j >= 0 ? j + 1 : null, prevD: prev });
+        });
+      }
     });
   }, []);
   const all = useMemo(() => (rows ? monthScores(rows, from) : []), [rows]);
@@ -179,6 +190,7 @@ export function MyPerformance({ supabase, viewing = false, go }) {
           <div className="streak-bars" aria-label="7 วันทำงานล่าสุด">{Array.from({ length: 7 }, (_, i) => { const h = last7[i - (7 - last7.length)]; return <i key={i} className={h === true ? "hit" : h === false ? "miss" : ""} />; })}</div>
           <p>อีก {nextStreak - g.streak} วันถึง <b>{nextStreak} วันติด</b> รับ +50 EXP · สถิติสูงสุดเดือนนี้ {bestStreak} วัน</p>
         </div>
+        <RankCard rk={rk} />
       </div>
 
       <div className="asof">{last ? `ยอดขายและผลงาน: ข้อมูลถึงวันที่ ${lastLabel} (จากการนำเข้า ไม่ใช่ตัวเลขสด)` : "ยังไม่มีข้อมูลนำเข้าเดือนนี้"}</div>
@@ -233,6 +245,19 @@ export function MyPerformance({ supabase, viewing = false, go }) {
         ))}</ul>}
         <p className="muted small" style={{ marginTop: 8 }}>EXP ได้จากยอดเทียบเป้า Conversion วินัยลีด และคุณภาพการขาย ซึ่งคำนวณใหม่ทุกคืน · EXP จากอัตราตีกลับให้เดือนละครั้ง: ยอดขายแต่ละเดือนนับเฉพาะตีกลับที่เกิดไม่เกินสิ้นเดือนถัดไป และให้ EXP วันที่ 1 ของเดือนถัดจากนั้น</p>
       </div>
+    </div>
+  );
+}
+
+// การ์ดไต่อันดับ: อันดับตอนนี้ ขึ้นลงจากวันข้อมูลก่อนหน้า และต้องขายอีกกี่ออเดอร์จะแซงอันดับถัดไป (นับเป็นออเดอร์ ไม่แสดงยอดเงินของคนอื่น)
+export function RankCard({ rk }) {
+  if (!rk) return <div className="rank-card"><div className="rank-head"><b>–</b><span>อันดับในทีม (ออเดอร์เดือนนี้)</span></div><p>ยังไม่มีข้อมูลเดือนนี้</p></div>;
+  const ch = rk.prevPos ? rk.prevPos - rk.pos : null;
+  return (
+    <div className="rank-card">
+      <div className="rank-head"><b>#{rk.pos}<small>/{rk.n}</small></b><span>อันดับในทีม<br />ออเดอร์เดือนนี้</span></div>
+      {ch != null && <div className={"rank-move " + (ch > 0 ? "up" : ch < 0 ? "down" : "same")}>{ch > 0 ? `▲ ขึ้น ${ch} อันดับ` : ch < 0 ? `▼ ลง ${-ch} อันดับ` : "● อันดับเท่าเดิม"} <span>จากวันที่ {rk.prevD.slice(8)}/{rk.prevD.slice(5, 7)}</span></div>}
+      <p>{rk.pos === 1 ? "คุณอยู่อันดับ 1 ของทีม รักษาไว้!" : <>ขายอีก <b>{thb(rk.gap)} ออเดอร์</b> จะแซงขึ้นอันดับ {rk.ahead}</>}</p>
     </div>
   );
 }
