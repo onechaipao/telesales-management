@@ -1,6 +1,6 @@
 // อ่านไฟล์ Sales Lines ที่ Export จาก Business Central แล้วรวมเป็น ออเดอร์ขาย / ตีกลับ ต่อวันที่สั่งซื้อต่อพนักงาน
 // กติกา (ตกลงกับผู้ใช้ 18 ธ.ค. ตรวจกับข้อมูลจริง 1 ธ.ค.): นับเฉพาะ Document Type = Order · เลขเอกสารไม่ซ้ำ + Amount Including VAT
-//   Order Management Status: Delivered = ส่งสำเร็จ · Return = ตีกลับ · Cancelled = ยกเลิก · Question = รอสรุป · ตัวหาร = Delivered + Return
+//   Order Management Status: Delivered = ส่งสำเร็จ · Return = ตีกลับ · Cancelled = ยกเลิก · Question = อยู่ระหว่างขนส่ง · ตัวหาร = Delivered + Return
 //   รหัสพนักงาน = ส่วนหน้า "/" ของ Dim Salesperson Name (ไม่ใช้ Salesperson code Code ที่เป็นตัวเลข) · วันที่ = Order Date
 const norm = (h) => String(h ?? "").toLowerCase().replace(/[\s._\-]+/g, "");
 export const COLS = {
@@ -40,8 +40,8 @@ export function toIso(v, dmy = true) {
 const num = (v) => (typeof v === "number" ? v : Number(String(v ?? "").replace(/[,\s฿]/g, "")) || 0);
 // รหัสพนักงานจาก Dim Salesperson Name เช่น "ATLS_0004/สมชาย (ชาย)" → ATLS_0004
 export const empCode = (v) => String(v ?? "").trim().split(/[\/\s–:]+/)[0].toUpperCase();
-// บทบาทของสถานะ: sold (ส่งสำเร็จ) · ret (ตีกลับ) · cancel (ยกเลิก ไม่นับ) · pend (รอสรุป แสดงแยก ไม่อยู่ในตัวหาร)
-export const ROLE_LABEL = { sold: "ส่งสำเร็จ", ret: "ตีกลับ", pend: "รอสรุป", cancel: "ยกเลิก" };
+// บทบาทของสถานะ: sold (ส่งสำเร็จ) · ret (ตีกลับ) · cancel (ยกเลิก ไม่นับ) · pend (อยู่ระหว่างขนส่ง แสดงแยก ไม่อยู่ในตัวหาร)
+export const ROLE_LABEL = { sold: "ส่งสำเร็จ", ret: "ตีกลับ", pend: "อยู่ระหว่างขนส่ง", cancel: "ยกเลิก" };
 export const defaultRole = (s) => (/^delivered$/i.test(s) ? "sold" : /^return$/i.test(s) ? "ret" : /^cancel/i.test(s) ? "cancel" : "pend");
 // สถานะทั้งหมดในไฟล์ + จำนวนเอกสาร (ให้ผู้ดูแลเลือก)
 export function statusSummary(aoa, H) {
@@ -51,7 +51,7 @@ export function statusSummary(aoa, H) {
 }
 // รวมเป็นรายวันรายคน · roles = Map(สถานะ → sold|ret|pend|cancel)
 // ออเดอร์ที่มีคนขาย 2 คน (เช่น แอดมินแชท + TLS) นับให้ทั้งสองคน คนละส่วนตามบรรทัดของตัวเอง
-// จำนวนออเดอร์ใช้ลำดับ ตีกลับ > ส่งสำเร็จ > รอสรุป > ยกเลิก · ยอดเงินคิดตามสถานะของแต่ละบรรทัด (บรรทัดที่ยกเลิกไม่นับเป็นยอดขาย)
+// จำนวนออเดอร์ใช้ลำดับ ตีกลับ > ส่งสำเร็จ > อยู่ระหว่างขนส่ง > ยกเลิก · ยอดเงินคิดตามสถานะของแต่ละบรรทัด (บรรทัดที่ยกเลิกไม่นับเป็นยอดขาย)
 const SR_TYPE = /^(return\s*order|ใบสั่งคืน|ใบรับคืน)$/i;
 const RANK = { ret: 4, sold: 3, pend: 2, cancel: 1 };
 export function aggregate(aoa, H, { roles, dmy = true, known = null }) {

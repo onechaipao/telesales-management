@@ -36,6 +36,12 @@ begin
   if j ->> 'scope' <> 'team' or jsonb_array_length(j -> 'people') < 2 or (select sum((x ->> 'ret')::int) from jsonb_array_elements(j -> 'days') x) <> 3 then raise exception 'FAIL admin stats %', j; end if;
   if (select sum((x ->> 'pend')::int) from jsonb_array_elements(j -> 'days') x) <> 2 or (select sum((x ->> 'canc_amt')::numeric) from jsonb_array_elements(j -> 'days') x) <> 50 then raise exception 'FAIL pending/cancelled %', j -> 'days'; end if;
   if jsonb_array_length(j -> 'matrix') <> 3 or (j -> 'people' -> 0 ->> 'emp_code') is null then raise exception 'FAIL matrix %', j -> 'matrix'; end if;
+  if (select (x ->> 'co')::int || '/' || (x ->> 'ca')::numeric::int || '/' || (x ->> 'po')::int from jsonb_array_elements(j -> 'matrix') x where (x ->> 'co')::int > 0) <> '1/50/2' then raise exception 'FAIL matrix status %', j -> 'matrix'; end if;
+  if (select sum((x ->> 'canc')::int) from jsonb_array_elements(j -> 'people') x) <> 1 or (select sum((x ->> 'canc_amt')::numeric) from jsonb_array_elements(j -> 'people') x) <> 50 then raise exception 'FAIL people canc %', j -> 'people'; end if;
+  -- วันที่มีแต่ยกเลิก ต้องอยู่ในตาราง (สถานะออเดอร์)
+  perform public.returns_daily_import('2026-07-05', '2026-07-05', '[{"emp_code":"CTLS_0002","d":"2026-07-05","sold_orders":0,"sold_amount":0,"returned_orders":0,"returned_amount":0,"cancelled_orders":2,"cancelled_amount":900}]');
+  j := public.returns_daily_stats('2026-07-01', '2026-07-31');
+  if not exists (select 1 from jsonb_array_elements(j -> 'matrix') x where x ->> 'd' = '2026-07-05' and (x ->> 'co')::int = 2) then raise exception 'FAIL cancel-only day %', j -> 'matrix'; end if;
   -- พนักงาน: ของตัวเองเท่านั้น ไม่มียอดเงินคนอื่น
   perform pg_temp.as_user('a0000000-0000-0000-0000-000000000003');
   j := public.returns_daily_stats('2026-07-01', '2026-07-31', null, 'e0000000-0000-0000-0000-000000000004');

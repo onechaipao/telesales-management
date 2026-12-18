@@ -326,6 +326,7 @@ export default function SalesAnalytics({ supabase, from, to, team = null, emp = 
       </div>
       <ReturnsDaily rd={rd} from={from} to={to} staff={staff} />
       {!staff && isTeam && <ReturnsHeatmap rd={rd} from={from} to={to} onPick={nested ? null : setPick} />}
+      <OrderStatus rd={rd} from={from} to={to} staff={staff} isTeam={isTeam} onPick={nested ? null : setPick} />
       {isTeam && A.people.length > 0 && <div className="card" style={{ marginTop: 12 }}><h4>สถิติรายคน <span className="muted small">กดหัวคอลัมน์เพื่อเรียง · กดแถวเพื่อดูการวิเคราะห์ของคนนั้น</span></h4>
         <SortTable rows={A.people} rowKey={(p) => p.id} onRowClick={(p) => setPick(p.id)} initialSort={{ key: "sales", dir: -1 }} minWidth={1320} columns={[
           { key: "name", label: "พนักงาน", render: (p) => <span><b>{p.name}</b> <span className="muted small">{p.team}</span></span> },
@@ -382,53 +383,67 @@ export function returnsDailyStats(rd, from, to) {
   return { rows, sold, ret, sa, ra, pe, pa, cn, ca, rate: ratio(ret, sold), amtRate: ratio(ra, sa), net: sold - ret, netAmt: sa - ra, settledAmtRate: ratio(sra, ssa), sd: sd(rates), reg, dow, worst, lastD, freshN: fresh.length, settledRate: ratio(sr, ss) };
 }
 
-// ตารางสี พนักงาน × วันที่สั่งซื้อ (ผู้ดูแลเท่านั้น) · ช่อง = % ตีกลับตามออเดอร์ หรือตามยอดเงิน (สลับได้) · ชี้ช่องเห็นทั้งสองแบบ
+// ตารางสี พนักงาน × วันที่สั่งซื้อ (ผู้ดูแลเห็นทุกคน · พนักงานเห็นแถวตัวเอง) · ช่อง = % ตามออเดอร์ หรือตามยอดเงิน (สลับได้) · ชี้ช่องเห็นทั้งสองแบบ
+// kind: ret = % ตีกลับ (ตีกลับ ÷ ขาย) · canc = % ยกเลิก (ยกเลิก ÷ ออเดอร์ทั้งหมดรวมยกเลิก)
+const HK = ["so", "ro", "sa", "ra", "po", "pa", "co", "ca"];
+const allO = (c) => +c.so + (+c.po || 0) + (+c.co || 0), allA = (c) => +c.sa + (+c.pa || 0) + (+c.ca || 0);
+const HMK = {
+  ret: { solo: "ตารางสี % ตีกลับของคุณ ตามวันที่สั่งซื้อ", team: "ตารางสี % ตีกลับ พนักงาน × วันที่สั่งซื้อ", hint: "ยิ่งแดงยิ่งตีกลับมาก",
+    keep: (c) => +c.so > 0 || +c.ro > 0, rate: (c, a) => (a ? (+c.sa ? (c.ra / c.sa) * 100 : null) : (+c.so ? (c.ro / c.so) * 100 : null)),
+    cols: [["so", "ขาย", (r) => thb(r.so)], ["ro", "ตีกลับ", (r) => thb(r.ro)], ["ra", "ตีกลับ (บาท)", (r) => money(r.ra)]],
+    tip: (c) => `ขาย ${thb(+c.so)} ออเดอร์ · ${money(+c.sa)}\nตีกลับ ${thb(+c.ro)} ออเดอร์ · ${money(+c.ra)}\n% ตีกลับ ${c.so ? ((c.ro / c.so) * 100).toFixed(1) : "—"}% ของออเดอร์ · ${c.sa ? ((c.ra / c.sa) * 100).toFixed(1) : "—"}% ของยอดเงิน` },
+  canc: { solo: "ตารางสี % ยกเลิกของคุณ ตามวันที่สั่งซื้อ", team: "ตารางสี % ยกเลิก พนักงาน × วันที่สั่งซื้อ", hint: "ยิ่งแดงยิ่งยกเลิกมาก",
+    keep: (c) => allO(c) > 0, rate: (c, a) => (a ? (allA(c) ? (c.ca / allA(c)) * 100 : null) : (allO(c) ? (c.co / allO(c)) * 100 : null)),
+    cols: [["all", "ออเดอร์ทั้งหมด", (r) => thb(allO(r))], ["co", "ยกเลิก", (r) => thb(r.co)], ["ca", "ยกเลิก (บาท)", (r) => money(r.ca)]],
+    tip: (c) => `ออเดอร์ทั้งหมด ${thb(allO(c))} · ${money(allA(c))}\nยกเลิก ${thb(+c.co || 0)} ออเดอร์ · ${money(+c.ca || 0)}\n% ยกเลิก ${allO(c) ? ((c.co / allO(c)) * 100).toFixed(1) : "—"}% ของออเดอร์ · ${allA(c) ? ((c.ca / allA(c)) * 100).toFixed(1) : "—"}% ของยอดเงิน` },
+};
 const heatBg = (r) => (r == null ? "transparent" : `rgba(193, 68, 59, ${Math.min(0.08 + (r / 30) * 0.85, 0.93).toFixed(2)})`);
-function ReturnsHeatmap({ rd, from, to, onPick, solo = false }) {
+function ReturnsHeatmap({ rd, from, to, onPick, solo = false, kind = "ret" }) {
+  const K = HMK[kind];
   const [sort, setSort] = useState({ k: "rate", dir: -1 });
   const [by, setBy] = useState("o"); // o = % ตามออเดอร์ · a = % ตามยอดเงิน
-  const rt = (c) => (!c ? null : by === "a" ? (+c.sa ? (c.ra / c.sa) * 100 : null) : (+c.so ? (c.ro / c.so) * 100 : null));
+  const rt = (c) => (!c ? null : K.rate(c, by === "a"));
   const H = useMemo(() => {
-    const cells = (rd?.matrix || []).filter((c) => c.d >= from && c.d <= to);
+    const cells = (rd?.matrix || []).filter((c) => c.d >= from && c.d <= to && K.keep(c));
     if (!cells.length) return null;
     const days = [...new Set(cells.map((c) => c.d))].sort();
     const lastD = rd.last_date;
     const ppl = new Map((rd.people || []).map((p) => [p.employee_id, p]));
+    const add = (t, c) => { for (const k of HK) t[k] += +c[k] || 0; return t; };
+    const zero = () => Object.fromEntries(HK.map((k) => [k, 0]));
     const rows = new Map(); const col = new Map();
     for (const c of cells) {
-      const r = rows.get(c.e) || { id: c.e, p: ppl.get(c.e), by: {}, so: 0, ro: 0, sa: 0, ra: 0 };
-      r.by[c.d] = c; r.so += +c.so; r.ro += +c.ro; r.sa += +c.sa; r.ra += +c.ra; rows.set(c.e, r);
-      const t = col.get(c.d) || { so: 0, ro: 0, sa: 0, ra: 0 }; t.so += +c.so; t.ro += +c.ro; t.sa += +c.sa; t.ra += +c.ra; col.set(c.d, t);
+      const r = rows.get(c.e) || { id: c.e, p: ppl.get(c.e), by: {}, ...zero() };
+      r.by[c.d] = c; add(r, c); rows.set(c.e, r);
+      col.set(c.d, add(col.get(c.d) || zero(), c));
     }
     const list = [...rows.values()].map((r) => ({ ...r, name: r.p ? `${r.p.emp_code || ""} ${r.p.nickname || ""}`.trim() : "—" }));
-    const tot = [...col.values()].reduce((a, t) => ({ so: a.so + t.so, ro: a.ro + t.ro, sa: a.sa + t.sa, ra: a.ra + t.ra }), { so: 0, ro: 0, sa: 0, ra: 0 });
+    const tot = [...col.values()].reduce((a, t) => add(a, t), zero());
     return { days, list, col, tot, fresh: (d) => lastD && (new Date(lastD) - new Date(d)) / 864e5 < 14 };
-  }, [rd, from, to]);
+  }, [rd, from, to, kind]);
   if (!H) return null;
-  const val = (r) => (sort.k === "name" ? r.name : sort.k === "so" ? r.so : sort.k === "ro" ? r.ro : sort.k === "ra" ? r.ra : sort.k.startsWith("d:") ? rt(r.by[sort.k.slice(2)]) : rt(r));
+  const val = (r) => (sort.k === "name" ? r.name : sort.k === "all" ? allO(r) : HK.includes(sort.k) ? r[sort.k] : sort.k.startsWith("d:") ? rt(r.by[sort.k.slice(2)]) : rt(r));
   const rows = [...H.list].sort((a, b) => { const x = val(a), y = val(b); if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1; return (x < y ? -1 : x > y ? 1 : 0) * sort.dir; });
   const th = (k, label, extra) => <th key={k} className={k === "name" ? undefined : "num"} style={{ whiteSpace: "nowrap", position: k === "name" ? "sticky" : undefined, left: 0, background: "var(--surface, #fff)", ...extra }}>
     <button type="button" className={"th-sort" + (sort.k === k ? " on" : "")} onClick={() => setSort((s) => (s.k === k ? { k, dir: -s.dir } : { k, dir: k === "name" ? 1 : -1 }))}>{label}</button></th>;
-  const tip = (who, d, c) => `${who} · ${d}\nขาย ${thb(+c.so)} ออเดอร์ · ${money(+c.sa)}\nตีกลับ ${thb(+c.ro)} ออเดอร์ · ${money(+c.ra)}\n% ตีกลับ ${c.so ? ((c.ro / c.so) * 100).toFixed(1) : "—"}% ของออเดอร์ · ${c.sa ? ((c.ra / c.sa) * 100).toFixed(1) : "—"}% ของยอดเงิน`;
   const cell = (c, who, d, bold) => { const r = rt(c);
-    return <td key={d} className="num" title={c ? tip(who, d, c) : undefined} style={{ background: heatBg(r), color: r != null && r > 20 ? "#fff" : undefined, fontWeight: bold ? 600 : undefined, padding: "3px 6px" }}>{r == null ? "" : `${Math.round(r)}%`}</td>; };
+    return <td key={d} className="num" title={c ? `${who} · ${d}\n${K.tip(c)}` : undefined} style={{ background: heatBg(r), color: r != null && r > 20 ? "#fff" : undefined, fontWeight: bold ? 600 : undefined, padding: "3px 6px" }}>{r == null ? "" : `${Math.round(r)}%`}</td>; };
+  const tail = (r) => K.cols.map(([k, , f]) => <td key={k} className="num">{f(r)}</td>);
   return (
     <div className="card" style={{ marginTop: 12 }}>
-      <h4 style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>{solo ? "ตารางสี % ตีกลับของคุณ ตามวันที่สั่งซื้อ" : "ตารางสี % ตีกลับ พนักงาน × วันที่สั่งซื้อ"}
-        <span className="seg" style={{ margin: 0 }}>{[["o", "% ออเดอร์"], ["a", "% ยอดเงิน"]].map(([k, l]) => <button key={k} type="button" className={"seg-btn" + (by === k ? " on" : "")} onClick={() => setBy(k)}>{l}</button>)}</span> <span className="muted small">ยิ่งแดงยิ่งตีกลับมาก · ชี้ช่องเพื่อดูจำนวนออเดอร์และยอดเงิน · กดหัวคอลัมน์เพื่อเรียง{onPick ? " · กดชื่อเพื่อดูการวิเคราะห์ของคนนั้น" : ""} · วันที่มี * ยังไม่นิ่ง</span></h4>
+      <h4 style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>{solo ? K.solo : K.team}
+        <span className="seg" style={{ margin: 0 }}>{[["o", "% ออเดอร์"], ["a", "% ยอดเงิน"]].map(([k, l]) => <button key={k} type="button" className={"seg-btn" + (by === k ? " on" : "")} onClick={() => setBy(k)}>{l}</button>)}</span> <span className="muted small">{K.hint} · ชี้ช่องเพื่อดูทั้งจำนวนและยอดเงิน · วันที่มี * = ภายใน 14 วันล่าสุด ตัวเลขยังไม่นิ่ง{!solo && onPick ? " · กดแถวเพื่อดูรายคน" : ""}</span></h4>
       <div className="preview-scroll">
         <table className="tbl sort-tbl" style={{ fontSize: 12, minWidth: 260 + H.days.length * 52 }}>
-          <thead><tr>{th("name", "พนักงาน")}{H.days.map((d) => th("d:" + d, `${dl(d)}${H.fresh(d) ? "*" : ""}`))}{th("rate", "รวมช่วง")}{th("so", "ขาย")}{th("ro", "ตีกลับ")}{th("ra", "ตีกลับ (บาท)")}</tr></thead>
+          <thead><tr>{th("name", "พนักงาน")}{H.days.map((d) => th("d:" + d, `${dl(d)}${H.fresh(d) ? "*" : ""}`))}{th("rate", "รวมช่วง")}{K.cols.map(([k, l]) => th(k, l))}</tr></thead>
           <tbody>
             {rows.map((r) => <tr key={r.id} className={onPick ? "row-click" : undefined} onClick={onPick ? () => onPick(r.id) : undefined}>
               <td style={{ whiteSpace: "nowrap", position: "sticky", left: 0, background: "var(--surface, #fff)" }}>{r.name}</td>
               {H.days.map((d) => cell(r.by[d], r.name, dl(d)))}
-              {cell({ so: r.so, ro: r.ro, sa: r.sa, ra: r.ra }, r.name, "ทั้งช่วง", true)}
-              <td className="num">{thb(r.so)}</td><td className="num">{thb(r.ro)}</td><td className="num">{money(r.ra)}</td>
+              {cell(r, r.name, "ทั้งช่วง", true)}{tail(r)}
             </tr>)}
             {!solo && <tr style={{ fontWeight: 600 }}><td style={{ position: "sticky", left: 0, background: "var(--surface, #fff)" }}>ทีมรวม</td>
-              {H.days.map((d) => cell(H.col.get(d), "ทีมรวม", dl(d), true))}{cell(H.tot, "ทีมรวม", "ทั้งช่วง", true)}
-              <td className="num">{thb(H.tot.so)}</td><td className="num">{thb(H.tot.ro)}</td><td className="num">{money(H.tot.ra)}</td></tr>}
+              {H.days.map((d) => cell(H.col.get(d), "ทีมรวม", dl(d), true))}{cell(H.tot, "ทีมรวม", "ทั้งช่วง", true)}{tail(H.tot)}</tr>}
           </tbody>
         </table>
       </div>
@@ -441,7 +456,7 @@ function ReturnsDaily({ rd, from, to, staff }) {
   const [showTbl, setShowTbl] = useState(!staff); // หน้าพนักงาน: แสดงตารางสีของตัวเอง ตารางตัวเลขซ่อนไว้ใต้ปุ่ม
   // พนักงาน: ตารางสีแถวเดียว (ของตัวเอง) จากข้อมูลรายวันที่ได้อยู่แล้ว
   const mine = useMemo(() => (staff && rd ? { last_date: rd.last_date, people: [{ employee_id: "me", nickname: "คุณ" }],
-    matrix: (rd.days || []).filter((x) => +x.sold || +x.ret).map((x) => ({ e: "me", d: x.d, so: +x.sold || 0, sa: +x.sold_amt || 0, ro: +x.ret || 0, ra: +x.ret_amt || 0 })) } : null), [rd, staff]);
+    matrix: (rd.days || []).map((x) => ({ e: "me", d: x.d, so: +x.sold || 0, sa: +x.sold_amt || 0, ro: +x.ret || 0, ra: +x.ret_amt || 0, po: +x.pend || 0, pa: +x.pend_amt || 0, co: +x.canc || 0, ca: +x.canc_amt || 0 })) } : null), [rd, staff]);
   const [by, setBy] = useState("o");
   const bars = useMemo(() => (staff && R ? R.rows.map((x) => ({ d: x.d, label: x.label, fresh: x.fresh,
     ok: by === "o" ? x.sold - x.ret : (x.sa || 0) - (x.ra || 0), rt: by === "o" ? x.ret : x.ra || 0, cum: by === "o" ? x.mtd : x.mtdAmt })) : []), [R, by, staff]);
@@ -454,7 +469,7 @@ function ReturnsDaily({ rd, from, to, staff }) {
   if (hi.length >= 3 && hi[0].rate > (R.rate || 0) * 100 * 1.3) ins.push(`ออเดอร์ที่สั่งวัน${hi[0].f}ตีกลับสูงสุด (${hi[0].rate}%) เทียบเฉลี่ย ${pct(R.rate)} ควรดูว่าวันนั้นขายสินค้าหรือโปรอะไรเป็นพิเศษ`);
   if (R.amtRate != null && R.rate != null && R.amtRate > R.rate * 1.2) ins.push(`ยอดเงินที่ตีกลับ (${pct(R.amtRate)}) สูงกว่าสัดส่วนออเดอร์ (${pct(R.rate)}) แปลว่าออเดอร์ราคาสูงตีกลับบ่อยกว่า`);
   if (R.freshN) ins.push(`ออเดอร์ ${R.freshN} วันล่าสุด (นับจากข้อมูลวันที่ ${R.lastD ? dl(R.lastD) : "—"}) ยังตีกลับไม่ครบ ตัวเลขช่วงนี้อาจต่ำกว่าจริง อัตราของช่วงที่ปิดแล้วคือ ${pct(R.settledRate)} ของออเดอร์ และ ${pct(R.settledAmtRate)} ของยอดเงิน`);
-  if (R.pe) ins.push(`ยังมีออเดอร์สถานะรอสรุป (Question) ${thb(R.pe)} ออเดอร์ ${money(R.pa)} ที่ไม่อยู่ในตัวหาร เมื่อ BC สรุปแล้วนำเข้าช่วงวันเดิมซ้ำ ตัวเลขจะอัปเดตเอง`);
+  if (R.pe) ins.push(`ยังมีออเดอร์สถานะอยู่ระหว่างขนส่ง ${thb(R.pe)} ออเดอร์ ${money(R.pa)} ที่ยังไม่อยู่ในตัวหาร เมื่อของถึงลูกค้าหรือตีกลับแล้ว นำเข้าช่วงวันเดิมซ้ำ ตัวเลขจะอัปเดตเอง`);
   if (staff && tc?.n && tc.rate != null && R.rate != null) ins.push(R.rate <= tc.rate ? `อัตราตีกลับของคุณ ${pct(R.rate)} ต่ำกว่าหรือเท่ากับค่ากลางทีม (${pct(tc.rate)})` : `อัตราตีกลับของคุณ ${pct(R.rate)} สูงกว่าค่ากลางทีม (${pct(tc.rate)}) ลองยืนยันชื่อ ที่อยู่ และเวลารับของกับลูกค้าทุกครั้ง`);
   const last = R.rows[R.rows.length - 1];
   return (
@@ -464,8 +479,8 @@ function ReturnsDaily({ rd, from, to, staff }) {
         { k: "ขาย (ส่งสำเร็จ + ตีกลับ)", v: `${thb(R.sold)} ออเดอร์`, s: money(R.sa) },
         { k: "ตีกลับ", v: `${thb(R.ret)} ออเดอร์ · ${money(R.ra)}`, s: `${pct(R.rate)} ของออเดอร์ · ${pct(R.amtRate)} ของยอดเงิน`, c: C.red },
         { k: "สุทธิ (ส่งสำเร็จ)", v: `${thb(R.net)} ออเดอร์ · ${money(R.netAmt)}`, s: `สำเร็จ ${pct(R.rate == null ? null : 1 - R.rate)} ของออเดอร์ · ${pct(R.amtRate == null ? null : 1 - R.amtRate)} ของยอดเงิน`, c: C.green },
-        { k: "รอสรุป (Question)", v: `${thb(R.pe)} ออเดอร์ · ${money(R.pa)}`, s: "แยกแสดง ไม่อยู่ในตัวหาร" },
-        { k: "ยกเลิก (ไม่นับ)", v: `${thb(R.cn)} ออเดอร์ · ${money(R.ca)}`, s: "ไม่อยู่ในยอดขายและตัวหาร" },
+        { k: "อยู่ระหว่างขนส่ง", v: `${thb(R.pe)} ออเดอร์ · ${money(R.pa)}`, s: "แยกแสดง ไม่อยู่ในตัวหาร" },
+        { k: "ยกเลิก", v: `${thb(R.cn)} ออเดอร์ · ${money(R.ca)}`, s: "ไม่อยู่ในตัวหารตีกลับ · ดูส่วนยกเลิกด้านล่าง" },
         { k: "ตีกลับสะสมเดือนนี้", v: `${last?.mtd ?? "—"}% ออเดอร์ · ${last?.mtdAmt ?? "—"}% บาท`, s: `30 วันล่าสุด ${last?.r30 ?? "—"}% ของออเดอร์` },
         { k: "ความผันผวนอัตรารายวัน", v: R.sd ? `±${R.sd.toFixed(1)} จุด` : "—", s: R.worst ? `วันสูงสุด ${R.worst.label} (${R.worst.rate}%)` : "" },
         ...(staff && tc?.n ? [{ k: "ค่ากลางทีม", v: `${pct(tc.rate)} ออเดอร์ · ${pct(tc.rate_amt)} บาท`, s: tc.better_than != null ? `คุณตีกลับน้อยกว่าหรือเท่ากับ ${Math.round(tc.better_than * 100)}% ของทีม` : `${tc.n} คน` }] : []),
@@ -522,10 +537,100 @@ function ReturnsDaily({ rd, from, to, staff }) {
           { key: "netAmt", label: "สุทธิ (บาท)", num: true, render: (x) => money(x.netAmt) },
           { key: "mtd", label: "สะสมเดือน % ออเดอร์", num: true, render: (x) => (x.mtd == null ? "—" : `${x.mtd}%`) },
           { key: "mtdAmt", label: "สะสมเดือน % บาท", num: true, render: (x) => (x.mtdAmt == null ? "—" : `${x.mtdAmt}%`) },
-          { key: "pe", label: "รอสรุป", num: true, render: (x) => (x.pe ? `${thb(x.pe)} · ${money(x.pa)}` : "—"), value: (x) => x.pe },
+          { key: "pe", label: "อยู่ระหว่างขนส่ง", num: true, render: (x) => (x.pe ? `${thb(x.pe)} · ${money(x.pa)}` : "—"), value: (x) => x.pe },
           { key: "cn", label: "ยกเลิก", num: true, render: (x) => (x.cn ? `${thb(x.cn)} · ${money(x.ca)}` : "—"), value: (x) => x.cn },
         ]} />
       </div>}
+    </div>
+  );
+}
+
+// ---- สถานะออเดอร์ 4 สถานะ + ยกเลิก (จาก bc_return_daily · ไม่เกี่ยวกับ EXP) ----
+// จัดส่งสำเร็จ = ขาย − ตีกลับ (ยอดขายใน BC รวมตีกลับไว้แล้ว) · ตัวหารสัดส่วน = ออเดอร์ทั้งหมดของวันนั้น รวมอยู่ระหว่างขนส่งและยกเลิก
+const ST = [["dl", "จัดส่งสำเร็จ", C.green], ["tr", "อยู่ระหว่างขนส่ง", C.blue], ["rt", "ตีกลับ", C.amber], ["cn", "ยกเลิก", C.gray]];
+export function statusOf(x) { // x: { sold, ret, sa, ra, pe, pa, cn, ca }
+  const o = { dl: x.sold - x.ret, tr: x.pe, rt: x.ret, cn: x.cn }, a = { dl: x.sa - x.ra, tr: x.pa, rt: x.ra, cn: x.ca };
+  const to = o.dl + o.tr + o.rt + o.cn, ta = a.dl + a.tr + a.rt + a.cn;
+  return { o, a, to, ta, po: Object.fromEntries(ST.map(([k]) => [k, ratio(o[k], to)])), pa: Object.fromEntries(ST.map(([k]) => [k, ratio(a[k], ta)])) };
+}
+const segs = (opts, v, set) => <span className="seg" style={{ margin: 0 }}>{opts.map(([k, l]) => <button key={k} type="button" className={"seg-btn" + (v === k ? " on" : "")} onClick={() => set(k)}>{l}</button>)}</span>;
+const ttl = (t, ctl) => <span style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>{t}{ctl}</span>;
+function ShareBar({ s, by }) {
+  const p = by === "a" ? s.pa : s.po;
+  return <span style={{ display: "flex", height: 10, minWidth: 120, borderRadius: 5, overflow: "hidden", background: "#EEF0F3" }}>
+    {ST.map(([k, l, c]) => (p[k] ? <span key={k} title={`${l} ${(p[k] * 100).toFixed(1)}%`} style={{ width: `${p[k] * 100}%`, background: c }} /> : null))}</span>;
+}
+export function OrderStatus({ rd, from, to, staff, isTeam, onPick }) {
+  const R = useMemo(() => (rd ? returnsDailyStats(rd, from, to) : null), [rd, from, to]);
+  const [m, setM] = useState("o"); // o ออเดอร์ · a บาท · po % ออเดอร์ · pa % บาท
+  const [pb, setPb] = useState("o");
+  const [cb, setCb] = useState("o");
+  const mine = useMemo(() => (staff && rd ? { last_date: rd.last_date, people: [{ employee_id: "me", nickname: "คุณ" }],
+    matrix: (rd.days || []).map((x) => ({ e: "me", d: x.d, so: +x.sold || 0, sa: +x.sold_amt || 0, ro: +x.ret || 0, ra: +x.ret_amt || 0, po: +x.pend || 0, pa: +x.pend_amt || 0, co: +x.canc || 0, ca: +x.canc_amt || 0 })) } : null), [rd, staff]);
+  const D = useMemo(() => {
+    if (!R) return null;
+    const days = R.rows.map((x) => ({ x, s: statusOf(x) }));
+    const T = statusOf(R);
+    const ppl = (rd.people || []).map((p) => { const s = statusOf({ sold: +p.sold || 0, ret: +p.ret || 0, sa: +p.sold_amt || 0, ra: +p.ret_amt || 0, pe: +p.pend || 0, pa: +p.pend_amt || 0, cn: +p.canc || 0, ca: +p.canc_amt || 0 });
+      return { id: p.employee_id, name: `${p.emp_code || ""} ${p.nickname || ""}`.trim() || "—", team: p.team, s }; }).filter((p) => p.s.to > 0);
+    const cd = days.filter((d) => d.s.to >= 3).sort((a, b) => b.s.po.cn - a.s.po.cn)[0];
+    return { days, T, ppl, cd, n: days.length };
+  }, [R, rd]);
+  if (!R || !D || !D.T.to) return null;
+  const { T } = D;
+  const pctMode = m === "po" || m === "pa", amt = m === "a" || m === "pa";
+  const bars = D.days.map(({ x, s }) => ({ d: x.d, label: x.label, fresh: x.fresh, ...Object.fromEntries(ST.map(([k]) => [k, pctMode ? +(((amt ? s.pa : s.po)[k] || 0) * 100).toFixed(1) : (amt ? s.a : s.o)[k]])) }));
+  const fmt = (v) => (pctMode ? `${v}%` : amt ? money(v) : `${thb(v)} ออเดอร์`);
+  const tot = { id: "_t", name: "ทีมรวม", s: T };
+  const col = (k, l) => [
+    { key: k, label: `${l}${pb === "a" ? " (บาท)" : ""}`, num: true, value: (p) => (pb === "a" ? p.s.a : p.s.o)[k], render: (p) => (pb === "a" ? money(p.s.a[k]) : thb(p.s.o[k])) },
+    { key: k + "%", label: "%", num: true, value: (p) => (pb === "a" ? p.s.pa : p.s.po)[k], render: (p) => pct((pb === "a" ? p.s.pa : p.s.po)[k]) },
+  ];
+  const cbars = D.days.map(({ x, s }) => ({ label: x.label, fresh: x.fresh, n: cb === "a" ? s.a.cn : s.o.cn, r: (cb === "a" ? s.pa : s.po).cn == null ? null : +(((cb === "a" ? s.pa : s.po).cn) * 100).toFixed(2) }));
+  return (
+    <div style={{ marginTop: 16 }}>
+      <h4 style={{ margin: "4px 0 8px" }}>สถานะออเดอร์จาก BC <span className="muted small">นับตามวันที่สั่งซื้อ · สัดส่วนเทียบออเดอร์ทั้งหมดรวมยกเลิก · ข้อมูลถึง {R.lastD ? dl(R.lastD) : "—"}</span></h4>
+      <Tiles items={[
+        { k: "ออเดอร์ทั้งหมด", v: `${thb(T.to)} ออเดอร์`, s: money(T.ta) },
+        ...ST.map(([k, l, c]) => ({ k: l, v: `${thb(T.o[k])} ออเดอร์ · ${money(T.a[k])}`, s: `${pct(T.po[k])} ของออเดอร์ · ${pct(T.pa[k])} ของยอดเงิน`, c })),
+      ]} />
+      <div className="grid-2">
+        <Card wide title={ttl("สถานะออเดอร์รายวัน", segs([["o", "ออเดอร์"], ["a", "บาท"], ["po", "% ออเดอร์"], ["pa", "% บาท"]], m, setM))}
+          note="เขียว = จัดส่งสำเร็จ · ฟ้า = อยู่ระหว่างขนส่ง · ส้ม = ตีกลับ · เทา = ยกเลิก · แท่งจาง = ภายใน 14 วันล่าสุด ยังมีของอยู่ระหว่างขนส่ง ตัวเลขยังเปลี่ยนได้">
+          <ResponsiveContainer width="100%" height={300}><BarChart data={bars} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>{GRID}
+            <XAxis dataKey="label" tick={{ fontSize: 11 }} minTickGap={12} /><YAxis tick={{ fontSize: 11 }} width={amt && !pctMode ? 56 : 44} domain={pctMode ? [0, 100] : undefined} tickFormatter={(v) => (pctMode ? `${v}%` : amt ? kfmt(v) : thb(v))} />
+            <Tooltip formatter={(v) => fmt(v)} labelFormatter={(l, p) => `${l}${p?.[0]?.payload?.fresh ? " (ยังไม่นิ่ง)" : ""}`} /><Legend wrapperStyle={{ fontSize: 12 }} />
+            {ST.map(([k, l, c]) => <Bar key={k} dataKey={k} name={l} stackId="s" fill={c}>{bars.map((x) => <Cell key={x.d} fillOpacity={x.fresh ? 0.45 : 1} />)}</Bar>)}
+          </BarChart></ResponsiveContainer>
+        </Card>
+      </div>
+      {!staff && isTeam && D.ppl.length > 0 && <div className="card" style={{ marginTop: 12 }}>
+        <h4 style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>สถานะออเดอร์รายคน {segs([["o", "ออเดอร์"], ["a", "บาท"]], pb, setPb)} <span className="muted small">กดหัวคอลัมน์เพื่อเรียง · % = สัดส่วนของออเดอร์ทั้งหมดของคนนั้น{onPick ? " · กดแถวเพื่อดูรายวันของคนนั้น" : ""}</span></h4>
+        <SortTable rows={D.ppl} foot={tot} rowKey={(p) => p.id} onRowClick={onPick ? (p) => onPick(p.id) : undefined} initialSort={{ key: "cn%", dir: -1 }} minWidth={1180} columns={[
+          { key: "name", label: "พนักงาน", render: (p) => (p.id === "_t" ? <b>{p.name}</b> : <span><b>{p.name}</b> <span className="muted small">{p.team}</span></span>) },
+          { key: "all", label: pb === "a" ? "ทั้งหมด (บาท)" : "ทั้งหมด", num: true, value: (p) => (pb === "a" ? p.s.ta : p.s.to), render: (p) => (pb === "a" ? money(p.s.ta) : thb(p.s.to)) },
+          ...col("dl", "จัดส่งสำเร็จ"), ...col("tr", "อยู่ระหว่างขนส่ง"), ...col("rt", "ตีกลับ"), ...col("cn", "ยกเลิก"),
+          { key: "bar", label: "สัดส่วน", sortable: false, render: (p) => <ShareBar s={p.s} by={pb} /> },
+        ]} />
+      </div>}
+      <h4 style={{ margin: "16px 0 8px" }}>ยกเลิก <span className="muted small">แยกจากตีกลับ · % ยกเลิก = ยกเลิก ÷ ออเดอร์ทั้งหมดของวันนั้น (รวมยกเลิก) · ไม่มีผลกับ EXP</span></h4>
+      <Tiles items={[
+        { k: "ยกเลิก (ออเดอร์)", v: `${thb(T.o.cn)} ออเดอร์`, s: `${pct(T.po.cn)} ของออเดอร์ทั้งหมด ${thb(T.to)}`, c: C.gray },
+        { k: "ยกเลิก (บาท)", v: money(T.a.cn), s: `${pct(T.pa.cn)} ของยอดเงินทั้งหมด ${money(T.ta)}`, c: C.gray },
+        { k: "เฉลี่ยต่อวัน", v: `${(T.o.cn / D.n).toFixed(1)} ออเดอร์`, s: `${money(T.a.cn / D.n)} ต่อวัน · ${D.n} วันที่มีออเดอร์` },
+        { k: "วันที่ยกเลิกสูงสุด", v: D.cd && D.cd.s.o.cn ? `${D.cd.x.label} · ${pct(D.cd.s.po.cn)}` : "—", s: D.cd && D.cd.s.o.cn ? `${thb(D.cd.s.o.cn)} จาก ${thb(D.cd.s.to)} ออเดอร์ · ${money(D.cd.s.a.cn)}` : "ไม่มีวันที่ยกเลิก (นับวันที่มีอย่างน้อย 3 ออเดอร์)" },
+      ]} />
+      <div className="grid-2">
+        <Card wide title={ttl("ยกเลิกรายวัน", segs([["o", "ออเดอร์"], ["a", "บาท"]], cb, setCb))} note="แท่งเทา = ยกเลิก · เส้นแดง = % ยกเลิกของวันนั้น เทียบออเดอร์ทั้งหมด (รวมยกเลิก)">
+          <ResponsiveContainer width="100%" height={260}><ComposedChart data={cbars} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>{GRID}
+            <XAxis dataKey="label" tick={{ fontSize: 11 }} minTickGap={12} /><YAxis yAxisId="n" tick={{ fontSize: 11 }} width={cb === "a" ? 56 : 40} tickFormatter={(v) => (cb === "a" ? kfmt(v) : thb(v))} /><YAxis yAxisId="r" orientation="right" tickFormatter={(v) => `${v}%`} tick={{ fontSize: 11 }} width={40} />
+            <Tooltip formatter={(v, n) => (n.includes("%") ? `${v}%` : cb === "a" ? money(v) : `${thb(v)} ออเดอร์`)} /><Legend wrapperStyle={{ fontSize: 12 }} />
+            <Bar yAxisId="n" dataKey="n" name={cb === "a" ? "ยกเลิก (บาท)" : "ยกเลิก (ออเดอร์)"} fill={C.gray}>{cbars.map((x, i) => <Cell key={i} fillOpacity={x.fresh ? 0.45 : 0.85} />)}</Bar>
+            <Line yAxisId="r" dataKey="r" name={cb === "a" ? "% ยกเลิก (บาท)" : "% ยกเลิก (ออเดอร์)"} stroke={C.red} strokeWidth={2} dot={false} connectNulls />
+          </ComposedChart></ResponsiveContainer>
+        </Card>
+      </div>
+      {staff ? <ReturnsHeatmap rd={mine} from={from} to={to} solo kind="canc" /> : isTeam && <ReturnsHeatmap rd={rd} from={from} to={to} onPick={onPick} kind="canc" />}
     </div>
   );
 }

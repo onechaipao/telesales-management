@@ -1,12 +1,12 @@
 // ตารางที่กดหัวคอลัมน์เพื่อเรียงได้ (กดซ้ำ = สลับมาก→น้อย / น้อย→มาก) · ใช้ร่วมกันทุกหน้า
-// limit: แสดงแค่ N แถวแรกหลังเรียงแล้ว · columns: [{ key, label, num?, value?(row) → ค่าที่ใช้เรียง, render?(row) → สิ่งที่แสดง, title?, sortable? (ค่าเริ่ม true), style? }]
+// limit: แสดงแค่ N แถวแรกหลังเรียงแล้ว · foot: แถวรวมท้ายตาราง (ไม่ถูกเรียง) · columns: [{ key, label, num?, value?(row) → ค่าที่ใช้เรียง, render?(row) → สิ่งที่แสดง, title?, sortable? (ค่าเริ่ม true), style? }]
 import { useState, useMemo } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 
 const nil = (v) => v == null || v === "" || (typeof v === "number" && !Number.isFinite(v));
 const cmp = (a, b) => (typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), "th"));
 
-export default function SortTable({ columns, rows, rowKey = (r) => r.id, initialSort, onRowClick, selectedKey, rowStyle, emptyText = "ไม่มีข้อมูล", minWidth, caption, limit }) {
+export default function SortTable({ columns, rows, rowKey = (r) => r.id, initialSort, onRowClick, selectedKey, rowStyle, emptyText = "ไม่มีข้อมูล", minWidth, caption, limit, foot }) {
   const [sort, setSort] = useState(initialSort || null); // { key, dir: 1 | -1 }
   const sorted = useMemo(() => {
     if (!sort) return rows;
@@ -45,6 +45,7 @@ export default function SortTable({ columns, rows, rowKey = (r) => r.id, initial
           })}
           {!sorted.length && <tr><td colSpan={columns.length} className="muted">{emptyText}</td></tr>}
         </tbody>
+        {foot && sorted.length > 0 && <tfoot><tr style={{ fontWeight: 600 }}>{columns.map((c) => <td key={c.key} className={c.num ? "num" : undefined}>{c.render ? c.render(foot, -1) : c.value ? c.value(foot) : foot[c.key]}</td>)}</tr></tfoot>}
       </table>
       {limit && sorted.length > limit && <p className="muted small" style={{ padding: 10 }}>แสดง {limit} รายการแรกจาก {sorted.length} · ค้นหาหรือกรองเพื่อหาที่ต้องการ</p>}
     </div>
