@@ -358,6 +358,7 @@ export default function SalesAnalytics({ supabase, from, to, team = null, emp = 
 
 // ---- ตีกลับรายวันจาก BC (นับตามวันที่สั่งซื้อ) ----
 export function returnsDailyStats(rd, from, to) {
+  if (!rd) return null;
   const all = (rd?.days || []).map((x) => ({ d: x.d, sold: +x.sold || 0, ret: +x.ret || 0, sa: +x.sold_amt || 0, ra: +x.ret_amt || 0, pe: +x.pend || 0, pa: +x.pend_amt || 0, cn: +x.canc || 0, ca: +x.canc_amt || 0 }));
   const lastD = rd.last_date;
   if (!all.length) return null;
