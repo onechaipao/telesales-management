@@ -1,0 +1,18 @@
+\set ON_ERROR_STOP 1
+-- วันที่ทุกทีมได้ 0% ต้องไม่มีอันดับ 1 (ไม่ได้แต้มลีก) · วันที่มีทีมทำยอดได้ ยังจัดอันดับตามเดิม
+begin;
+do $$ declare d0 date := '2026-12-17'; d1 date := '2026-12-16'; n int; w text; begin
+  delete from public.tls_daily where work_date in (d0, d1);
+  delete from public.daily_targets where work_date in (d0, d1);
+  insert into public.daily_targets (employee_id, work_date, target) select e.id, d, 5000 from public.employees e cross join (values (d0), (d1)) v(d) where e.team is not null;
+  insert into public.tls_daily (employee_id, emp_code, work_date, sales, orders) select e.id, e.emp_code, d0, 0, 0 from public.employees e where e.team is not null;
+  insert into public.tls_daily (employee_id, emp_code, work_date, sales, orders) select e.id, e.emp_code, d1, case when e.team = 'C' then 4000 else 1000 end, 2 from public.employees e where e.team is not null;
+  select count(*) into n from public._arena_days(d0, d0) where place is not null;
+  if n <> 0 then raise exception 'FAIL all-zero day still ranked (% teams)', n; end if;
+  select team into w from public._arena_days(d1, d1) where place = 1;
+  if w is distinct from 'C' then raise exception 'FAIL winner on normal day = %', w; end if;
+  select count(*) into n from public._arena_days(d1, d1) where place is null;
+  if n <> 0 then raise exception 'FAIL normal day lost places'; end if;
+  raise notice 'OK arena no-winner day';
+end $$;
+rollback;

@@ -36,12 +36,13 @@ export function ArenaToday({ supabase, compact = false, go }) {
   const gap = mine && mine !== lead && lead.pct != null && mine.pct != null ? lead.pct - mine.pct : null;
   const end = new Date(plus(bkk(), 1) + "T00:00:00+07:00").getTime(), left = Math.max(0, end - now);
   const clock = `${Math.floor(left / 3600e3)} ชม. ${String(Math.floor((left % 3600e3) / 60e3)).padStart(2, "0")} นาที`;
-  const yWin = yd.find((r) => r.pct != null || +r.orders > 0) ? yd[0] : null, yBy = Object.fromEntries(yd.map((r, i) => [r.team, { ...r, place: i + 1 }]));
+  const yWin = yd[0] && (+yd[0].pct > 0 || (yd[0].pct == null && +yd[0].orders > 0)) ? yd[0] : null, yNone = !yWin && yd.length > 0, yBy = Object.fromEntries(yd.map((r, i) => [r.team, { ...r, place: i + 1 }]));
   const myY = mine ? yBy[mine.team] : null;
-  const yday = quiet && yWin && (<div className={"ar-yday" + (compact ? " mini" : "")}>
+  const yday = quiet && (yWin || yNone) && (<div className={"ar-yday" + (compact ? " mini" : "")}>
+        {yNone ? <><Crown size={15} color="#98A2B3" /> เมื่อวานไม่มีผู้ชนะ · ไม่มีทีมไหนทำยอดได้</> : <>
         <Crown size={15} color="#D4A017" /> เมื่อวาน <b style={{ color: tc(yWin.team) }}>ทีม {yWin.team}</b> ชนะ {yWin.pct != null ? p1(yWin.pct) : `${yWin.orders} ออเดอร์`}
         {myY && myY.team !== yWin.team && <span> · ทีมคุณอันดับ {myY.place} วันนี้ถึงเวลาเอาคืน!</span>}
-        {myY && myY.team === yWin.team && <span> · ทีมคุณแชมป์เมื่อวาน ป้องกันแชมป์ไว้!</span>}
+        {myY && myY.team === yWin.team && <span> · ทีมคุณแชมป์เมื่อวาน ป้องกันแชมป์ไว้!</span>}</>}
     </div>);
   return (
     <div className={"card ar-today" + (compact ? " compact" : "")} onClick={go} role={go ? "button" : undefined} tabIndex={go ? 0 : undefined} onKeyDown={(e) => go && e.key === "Enter" && go()}>
@@ -78,7 +79,7 @@ function League({ supabase }) {
           <tbody>{d.teams.map((t, i) => <tr key={t.team} className={t.team === d.my_team ? "me" : ""}><td>{i === 0 ? <Crown size={15} color="#D4A017" /> : i + 1}</td><td><TeamDot t={t.team} /> <b>ทีม {t.team}</b></td>
             <td className="num"><b>{t.points}</b></td><td className="num">{t.wins}</td><td className="num">{p1(t.pct)}</td><td className="num">{t.orders}</td></tr>)}</tbody></table>
           : <p className="muted small">ยังไม่มีผลงานที่นำเข้าในช่วงนี้</p>}
-        {d.days.length > 0 && <div className="ar-days" aria-label="ผู้ชนะรายวัน">{d.days.map((x) => <span key={x.day} title={x.ranking.map((r) => `ทีม ${r.team} ${p1(r.pct)}`).join(" · ")} style={{ background: tc(x.ranking[0]?.team) }}>{+x.day.slice(8)}<b>{x.ranking[0]?.team}</b></span>)}</div>}
+        {d.days.length > 0 && <div className="ar-days" aria-label="ผู้ชนะรายวัน">{d.days.map((x) => { const wn = x.ranking[0]?.place === 1 ? x.ranking[0].team : null; return <span key={x.day} title={(wn ? "" : "ไม่มีผู้ชนะ · ") + x.ranking.map((r) => `ทีม ${r.team} ${p1(r.pct)}`).join(" · ")} style={{ background: wn ? tc(wn) : "#98A2B3" }}>{+x.day.slice(8)}<b>{wn || "–"}</b></span>; })}</div>}
         {d.champions.length > 0 && <div className="ar-champs"><b className="small">แชมป์ประจำสัปดาห์</b>{d.champions.map((c) => <span key={c.week} className="ar-champ" style={{ borderColor: tc(c.team) }}><Trophy size={12} color={tc(c.team)} /> {dShort(c.week)} ทีม {c.team}</span>)}</div>}
       </>}
     </div>
