@@ -12,6 +12,7 @@ export const COLS = {
   amount: [/amountincludingvat/, /amountincl/, /^lineamount$/, /^amount$/, /^ยอดรวม/],
   emp: [/^dimsalespersonname$/, /^dimsalesperson$/, /รหัสพนักงาน/, /^พนักงานขาย/],
   platform: [/^platformorderno$/],
+  extDoc: [/^externaldocumentno$/, /^externaldocno$/, /externaldoc/],
   team: [/shortcutdimension5code/],
   // ไม่บังคับ: ใช้เมื่อไฟล์มีคอลัมน์นี้ (หน้าสถานะออเดอร์แสดงสาเหตุ / นับวันอยู่ระหว่างขนส่งจากวันที่จัดส่ง) · ไม่มี = ว่าง
   reason: [/returnreasoncode/, /reasoncode/, /cancelreason/, /^reason$/, /สาเหตุ/, /เหตุผล/, /^remark/, /หมายเหตุ/],
@@ -59,11 +60,33 @@ const SR_TYPE = /^(return\s*order|ใบสั่งคืน|ใบรับค
 const RANK = { ret: 4, sold: 3, pend: 2, cancel: 1 };
 // รหัสสถานะรายออเดอร์ (ตาราง bc_orders): dl จัดส่งสำเร็จ · tr อยู่ระหว่างขนส่ง · rt ตีกลับ · cn ยกเลิก
 export const ST_CODE = { sold: "dl", pend: "tr", ret: "rt", cancel: "cn" };
+// เลขออเดอร์ที่พนักงานใช้ เช่น 4588142: เลขล้วน 6-8 หลัก
+export const ORDER_NO_RE = /^\d{6,8}$/;
+const MIXED = "\u0000mixed";
+// ค่าแบบตัวระบุ: ตัวเลขจาก Excel (4588142 หรือ 4588142.0) → "4588142" · ตัดช่องว่างและ ' นำหน้า
+export const idVal = (v) => (v == null ? "" : typeof v === "number" ? String(v) : String(v).trim().replace(/^'/, "").replace(/\.0+$/, ""));
+// เลือกคอลัมน์เลขออเดอร์: ค่าต่อเอกสารต้องคงที่ทุกบรรทัด เป็นเลข 6-8 หลัก และไม่ซ้ำกันระหว่างเอกสาร (ตัดรหัสลูกค้า/รหัสสินค้าออก)
+// ต้องเข้ารูปแบบอย่างน้อยครึ่งหนึ่งของเอกสาร · เสมอกันให้คอลัมน์ที่มีชื่อชัดก่อน (External Document No. > Platform Order No. > Document No.)
+export function pickOrderNoCol(colVals, H) {
+  const pref = [H.idx.extDoc, H.idx.platform, H.idx.docNo];
+  const skip = new Set([H.idx.amount, H.idx.orderDate, H.idx.postDate, H.idx.shipDate, H.idx.status, H.idx.emp, H.idx.docType].filter((i) => i >= 0));
+  let best = null;
+  colVals.forEach((m, c) => {
+    if (skip.has(c) || !m.size) return;
+    let ok = 0; const seen = new Set();
+    for (const v of m.values()) if (v !== MIXED && ORDER_NO_RE.test(v)) { ok++; seen.add(v); }
+    const share = ok / m.size; if (share < 0.5 || seen.size < ok * 0.9) return;
+    const rank = pref.indexOf(c); const score = share + (rank >= 0 ? (3 - rank) * 0.001 : 0);
+    if (!best || score > best.score) best = { idx: c, score, share, header: H.headers[c] || `คอลัมน์ ${c + 1}`, sample: [...seen].slice(0, 3) };
+  });
+  return best && { idx: best.idx, header: best.header, share: Math.round(best.share * 1000) / 1000, sample: best.sample };
+}
 export function aggregate(aoa, H, { roles, dmy = true, known = null }) {
   const docs = new Map(); const bad = { noDate: 0, noEmp: 0, notOrder: 0 }; const empsOf = new Map();
   // ใบ SR (Return Order): ไม่นับเป็นออเดอร์ ใช้แค่ Posting Date เป็นวันที่ตีกลับ จับคู่ด้วย Platform Order No. (เอาวันที่เร็วที่สุด)
   const srDate = new Map(); const srDocs = new Set();
   const plat = (r) => (H.idx.platform >= 0 ? String(r[H.idx.platform] ?? "").trim() : "");
+  const ncol = H.headers.length; const colVals = Array.from({ length: ncol }, () => new Map());
   for (const r of aoa.slice(H.row + 1)) {
     const no = String(r[H.idx.docNo] ?? "").trim(); if (!no) continue;
     const type = H.idx.docType >= 0 ? String(r[H.idx.docType] ?? "").trim() : "Order";
@@ -76,6 +99,8 @@ export function aggregate(aoa, H, { roles, dmy = true, known = null }) {
     const st = String(r[H.idx.status] ?? "").trim() || "(ว่าง)";
     const role = roles.get(st) || defaultRole(st);
     const emp = H.idx.emp >= 0 ? empCode(r[H.idx.emp]) : "";
+    // เก็บค่าของทุกคอลัมน์ต่อเลขเอกสาร (ใช้หาคอลัมน์เลขออเดอร์ 6-8 หลักตามรูปแบบค่า ไม่เดาจากชื่อหัว)
+    for (let c = 0; c < ncol; c++) { const m = colVals[c]; const v = idVal(r[c]); const p = m.get(no); if (p === undefined || p === "") m.set(no, v); else if (v !== "" && p !== v) m.set(no, MIXED); }
     const k = no + "|" + emp;
     const d = docs.get(k) || { no, d: null, emp, amt: { sold: 0, ret: 0, pend: 0, cancel: 0 }, role: null };
     d.d ||= toIso(r[H.idx.orderDate], dmy); d.plat ||= plat(r);
@@ -86,6 +111,9 @@ export function aggregate(aoa, H, { roles, dmy = true, known = null }) {
     docs.set(k, d);
     if (emp) (empsOf.get(no) || empsOf.set(no, new Set()).get(no)).add(emp);
   }
+  const orderNoCol = pickOrderNoCol(colVals, H);
+  const onOf = (no) => { if (!orderNoCol) return ""; const v = colVals[orderNoCol.idx].get(no); return v && v !== MIXED && ORDER_NO_RE.test(v) ? v : ""; };
+  const exOf = (no) => { if (H.idx.extDoc < 0) return ""; const v = colVals[H.idx.extDoc].get(no); return v && v !== MIXED ? v : ""; };
   const out = new Map(); let from = null, to = null; const unknown = new Map();
   const rdates = new Map(); const noSr = []; const usedPlat = new Set(); const orders = [];
   for (const d of docs.values()) {
@@ -98,7 +126,7 @@ export function aggregate(aoa, H, { roles, dmy = true, known = null }) {
     }
     const r2a = (v) => Math.round(v * 100) / 100;
     orders.push({ no: d.no, emp_code: d.emp, d: d.d, st: ST_CODE[d.role], bs: d.bs, pf: d.plat || "", rd: d.role === "ret" ? (d.plat && srDate.get(d.plat)) || "" : "",
-      dl: r2a(d.amt.sold), tr: r2a(d.amt.pend), rt: r2a(d.amt.ret), cn: r2a(d.amt.cancel), rs: d.rs ? [...d.rs].join(" · ") : "", sd: d.sd || "" });
+      dl: r2a(d.amt.sold), tr: r2a(d.amt.pend), rt: r2a(d.amt.ret), cn: r2a(d.amt.cancel), rs: d.rs ? [...d.rs].join(" · ") : "", sd: d.sd || "", on: onOf(d.no), ex: exOf(d.no) });
     const k = d.d + "|" + d.emp;
     const o = out.get(k) || { emp_code: d.emp, d: d.d, sold_orders: 0, sold_amount: 0, returned_orders: 0, returned_amount: 0, pending_orders: 0, pending_amount: 0, cancelled_orders: 0, cancelled_amount: 0 };
     if (d.role === "sold" || d.role === "ret") o.sold_orders++;
@@ -116,5 +144,5 @@ export function aggregate(aoa, H, { roles, dmy = true, known = null }) {
   const days = [...new Set(rows.map((r) => r.d))].sort();
   const ret_dates = [...rdates.values()].map((x) => ({ ...x, amount: r2(x.amount) }));
   const sr = { docs: srDocs.size, dated: srDate.size, orphan: [...srDate.keys()].filter((p) => !usedPlat.has(p)).length };
-  return { rows, orders, ret_dates, sr, noSr, from, to, days, docs: new Set([...docs.values()].map((d) => d.no)).size, bad, shared, unknown: [...unknown.values()].sort((a, b) => b.orders - a.orders) };
+  return { rows, orders, ret_dates, sr, noSr, from, to, days, docs: new Set([...docs.values()].map((d) => d.no)).size, bad, shared, orderNoCol, unknown: [...unknown.values()].sort((a, b) => b.orders - a.orders) };
 }

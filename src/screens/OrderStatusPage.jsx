@@ -51,13 +51,14 @@ export default function OrderStatusPage({ app }) {
   useEffect(() => { setDay(""); }, [ym, team, emp]);
 
   const people = useMemo(() => new Map((L?.people || []).map((p) => [p.id, p])), [L]);
-  const orders = useMemo(() => (L?.orders || []).map(([no, d, e, s, amt, bs, pf, rdt, rs, sd]) => {
-    const p = people.get(e); return { id: no + "|" + e, no, d, e, s, amt: +amt || 0, bs: bs || "", pf: pf || "", rdt: rdt || "", rs: rs || "", sd: sd || "", name: p ? `${p.emp_code} ${p.nickname}` : "", team: p?.team || "" };
+  const orders = useMemo(() => (L?.orders || []).map(([doc, d, e, s, amt, bs, pf, rdt, rs, sd, on]) => {
+    // เลขออเดอร์ที่พนักงานใช้ (6-8 หลัก) · ข้อมูลที่นำเข้าก่อน v1.33.10 ยังไม่มี จึงแสดง Document No. แทน
+    const p = people.get(e); return { id: doc + "|" + e, no: on || doc, d, e, s, amt: +amt || 0, bs: bs || "", rdt: rdt || "", rs: rs || "", sd: sd || "", name: p ? `${p.emp_code} ${p.nickname}` : "", team: p?.team || "" };
   }), [L, people]);
   const hasRs = orders.some((o) => o.rs), hasSd = orders.some((o) => o.sd);
   const view = useMemo(() => {
     const t = q.trim().toLowerCase();
-    return orders.filter((o) => (!day || o.d === day) && (!st || o.s === st) && (!t || o.no.toLowerCase().includes(t) || o.pf.toLowerCase().includes(t)));
+    return orders.filter((o) => (!day || o.d === day) && (!st || o.s === st) && (!t || o.no.toLowerCase().includes(t)));
   }, [orders, day, st, q]);
   // รายวันจากตัวเลขรวม (ตรงกับหน้าแรก/วิเคราะห์เชิงลึก) · วันที่มีรายออเดอร์แล้วกดดูเลขออเดอร์ได้
   const missing = useMemo(() => new Set(L?.missing || []), [L]);
@@ -70,8 +71,8 @@ export default function OrderStatusPage({ app }) {
 
   const exportXlsx = () => {
     const sel = [day && `วันที่ ${day}`, st && STN[st].l, emp && people.get(emp)?.emp_code, team && `ทีม ${team}`].filter(Boolean).join(" ");
-    const head = ["วันที่สั่งซื้อ", "เลขออเดอร์ (Document No.)", "Platform Order No.", "รหัสพนักงาน", "ชื่อเล่น", "ทีม", "สถานะ", "สถานะใน BC", "ยอดเงิน (รวม VAT)", "วันที่ตีกลับ (ใบ SR)", ...(hasRs ? ["สาเหตุ / หมายเหตุ"] : []), ...(hasSd ? ["วันที่จัดส่ง"] : [])];
-    const rows = [...view].sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : a.no < b.no ? -1 : 1)).map((o) => { const p = people.get(o.e); return [o.d, o.no, o.pf, p?.emp_code || "", p?.nickname || "", o.team, STN[o.s]?.l || o.s, o.bs, o.amt, o.rdt, ...(hasRs ? [o.rs] : []), ...(hasSd ? [o.sd] : [])]; });
+    const head = ["วันที่สั่งซื้อ", "เลขออเดอร์", "รหัสพนักงาน", "ชื่อเล่น", "ทีม", "สถานะ", "สถานะใน BC", "ยอดเงิน (รวม VAT)", "วันที่ตีกลับ (ใบ SR)", ...(hasRs ? ["สาเหตุ / หมายเหตุ"] : []), ...(hasSd ? ["วันที่จัดส่ง"] : [])];
+    const rows = [...view].sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : a.no < b.no ? -1 : 1)).map((o) => { const p = people.get(o.e); return [o.d, o.no, p?.emp_code || "", p?.nickname || "", o.team, STN[o.s]?.l || o.s, o.bs, o.amt, o.rdt, ...(hasRs ? [o.rs] : []), ...(hasSd ? [o.sd] : [])]; });
     const sum = (list, k) => { const m = new Map(); for (const o of list) { const key = k(o); const x = m.get(key) || { n: 0, a: 0, dl: 0, tr: 0, rt: 0, cn: 0, adl: 0, atr: 0, art: 0, acn: 0 }; x.n++; x.a += o.amt; x[o.s]++; x["a" + o.s] += o.amt; m.set(key, x); } return m; };
     const line = (x) => [x.n, x.dl, x.tr, x.rt, x.cn, Math.round(x.a * 100) / 100, Math.round(x.adl * 100) / 100, Math.round(x.atr * 100) / 100, Math.round(x.art * 100) / 100, Math.round(x.acn * 100) / 100];
     const sh = ["ออเดอร์ทั้งหมด", "จัดส่งสำเร็จ", "อยู่ระหว่างขนส่ง", "ตีกลับ", "ยกเลิก", "ยอดเงินทั้งหมด", "ยอด จัดส่งสำเร็จ", "ยอด อยู่ระหว่างขนส่ง", "ยอด ตีกลับ", "ยอด ยกเลิก"];
@@ -124,7 +125,7 @@ export default function OrderStatusPage({ app }) {
         <div className="card-head-row">
           <h4 style={{ margin: 0, marginRight: "auto" }}>เลขออเดอร์ {day ? `วันที่ ${fmtDateDow(day)}` : "ทั้งเดือน"}{empName ? ` · ${empName}` : ""}</h4>
           {day && <button type="button" className="btn-link" onClick={() => setDay("")}>ดูทั้งเดือน</button>}
-          <input type="search" placeholder="ค้นหาเลขออเดอร์ / Platform Order No." value={q} onChange={(e) => setQ(e.target.value)} style={{ minWidth: 240 }} />
+          <input type="search" placeholder="ค้นหาเลขออเดอร์" value={q} onChange={(e) => setQ(e.target.value)} style={{ minWidth: 240 }} />
           <button type="button" className="btn-secondary" disabled={!view.length} onClick={exportXlsx}><Download size={15} /> Export Excel ({thb(view.length)})</button>
         </div>
         <div className="seg" style={{ margin: "10px 0" }}>
@@ -135,7 +136,6 @@ export default function OrderStatusPage({ app }) {
               emptyText={orders.length ? "ไม่พบออเดอร์ตามตัวกรอง" : "ยังไม่มีเลขออเดอร์ในเดือนนี้ · นำเข้าไฟล์ Sales Lines ใหม่ที่เมนู นำเข้าข้อมูล"} columns={[
               { key: "d", label: "วันที่สั่งซื้อ", value: (o) => o.d + o.no, render: (o) => dshort(o.d) },
               { key: "no", label: "เลขออเดอร์", render: (o) => <b>{o.no}</b> },
-              { key: "pf", label: "Platform Order No." },
               { key: "name", label: "พนักงาน", render: (o) => <span>{o.name} <span className="muted small">{o.team}</span></span> },
               { key: "s", label: "สถานะ", value: (o) => ST.findIndex(([k]) => k === o.s), render: (o) => <Badge s={o.s} /> },
               { key: "bs", label: "สถานะใน BC" },

@@ -72,9 +72,9 @@ export default function StaffOrderStatus({ supabase }) {
     return () => { live = false; };
   }, [supabase, from]);
 
-  const orders = useMemo(() => (d?.orders || []).map(([no, od, s, amt, bs, pf, rdt, rs, sd]) => {
+  const orders = useMemo(() => (d?.orders || []).map(([doc, od, s, amt, bs, pf, rdt, rs, sd, on]) => {
     const base = sd || od, age = s === "tr" ? days(base, today) : null;
-    return { no, d: od, s, amt: +amt || 0, bs: bs || "", pf: pf || "", rdt: rdt || "", rs: rs || "", sd: sd || "", age, late: age != null && age > LATE };
+    return { id: doc, no: on || doc, d: od, s, amt: +amt || 0, bs: bs || "", rdt: rdt || "", rs: rs || "", sd: sd || "", age, late: age != null && age > LATE };
   }), [d, today]);
   const hasSd = orders.some((o) => o.sd);
   const me = d?.me ? { dl: +d.me.dl || 0, rt: +d.me.rt || 0, tr: +d.me.tr || 0, cn: +d.me.cn || 0 } : null;
@@ -133,11 +133,10 @@ export default function StaffOrderStatus({ supabase }) {
           {[["all", "ทั้งหมดที่ยังไม่สำเร็จ"], ["late", `ขนส่งเกิน ${LATE} วัน`], ["tr", ST.tr[0]], ["rt", ST.rt[0]], ["cn", ST.cn[0]]].map(([k, l]) =>
             <button key={k} type="button" className={"seg-btn" + (tab === k ? " on" : "")} onClick={() => setTab(k)}>{l} {thb(cnt[k] || 0)}</button>)}
         </div>
-        <SortTable rows={view} rowKey={(o) => o.no} limit={500} initialSort={{ key: "d", dir: -1 }} minWidth={860}
+        <SortTable rows={view} rowKey={(o) => o.id} limit={500} initialSort={{ key: "d", dir: -1 }} minWidth={860}
           emptyText={orders.length ? "ไม่มีออเดอร์ในกลุ่มนี้" : "ไม่มีออเดอร์ที่ยังไม่สำเร็จ หรือยังไม่มีเลขออเดอร์ในเดือนนี้"} columns={[
             { key: "d", label: "วันที่สั่งซื้อ", value: (o) => o.d + o.no, render: (o) => dshort(o.d) },
             { key: "no", label: "เลขออเดอร์", render: (o) => <b>{o.no}</b> },
-            { key: "pf", label: "Platform Order No." },
             { key: "s", label: "สถานะ", value: (o) => o.s, render: (o) => <Badge s={o.s} /> },
             { key: "p", label: "ปัญหา", value: (o) => (o.s === "tr" ? 1000 + (o.age || 0) : o.s === "rt" ? 500 : 0), render: problem },
             { key: "bs", label: "สถานะใน BC" },
