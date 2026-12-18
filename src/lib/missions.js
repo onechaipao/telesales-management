@@ -18,6 +18,8 @@ export const METRICS = {
   lead_amt: ["ยอดขายจากลีด", "฿", true],
   lead_close: ["% ปิดการขาย (ขายได้ ÷ โทรแล้ว)", "%", false],
   lead_sold_pct: ["% ขายได้จากลีดที่ถือ", "%", false],
+  lead_calls: ["จำนวนครั้งที่โทร", "ครั้ง", true],
+  promo_orders: ["ออเดอร์ที่ใช้โปร", "ออเดอร์", true],
 };
 export const METRIC_GROUPS = [
   ["ผลงาน Telesale", ["sales", "orders", "pct_target", "conversion", "basket", "answered", "called", "talk_hours", "per_hour", "days_hit", "callbacks"]],

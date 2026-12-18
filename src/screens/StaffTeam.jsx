@@ -16,7 +16,9 @@ export function feedText(f) {
     if (f.kind === "mission_team") return <>ทีมเราทำภารกิจ <b>“{f.body.title}”</b> สำเร็จ! 🎯</>;
     if (f.kind === "team_target") return <>ทีมเราถึงเป้ารวมของวันแล้ว <b>{f.body.pct}%</b> ทุกคนเก่งมาก</>;
     if (f.kind === "league_champion") return <><b>ทีม {f.body.team}</b> คว้าแชมป์ลีกประจำสัปดาห์ ({f.body.points} แต้ม) 🏆</>;
+    if (f.kind === "duel_new" && f.body.proposed) return <>หัวหน้าเปิดดวล <b>{f.body.title}</b>{f.body.mode === "mandatory" ? "" : " (รอผู้เข้าดวลตอบรับ)"} ⚔️</>;
     if (f.kind === "duel_new") return f.body.a_team ? <>เปิดศึก <b>ทีม {f.body.a_team}</b> ปะทะ <b>ทีม {f.body.b_team}</b> ⚔️</> : <><b>{f.nickname}</b> ท้าดวลเพื่อน ⚔️</>;
+    if (f.kind === "duel_won" && f.body.title) return f.body.winner === "tie" || !f.body.wname ? <>ดวล <b>{f.body.title}</b> จบเสมอ</> : <><b>{f.body.wname}</b> ชนะดวล <b>{f.body.title}</b> ⚔️</>;
     if (f.kind === "duel_won") return f.body.winner === "tie" ? <>ดวล <b>{f.body.a}</b> vs <b>{f.body.b}</b> จบเสมอ</> : <><b>{f.body.winner === "a" ? f.body.a : f.body.b}</b> ชนะดวลกับ <b>{f.body.winner === "a" ? f.body.b : f.body.a}</b> ({f.body.a_value ?? 0} : {f.body.b_value ?? 0}) ⚔️</>;
     if (f.kind === "kudos") return <><b>{f.nickname}</b> ส่งกำลังใจให้ <b>{f.body.to_nickname}</b>{f.body.note ? <> · “{f.body.note}”</> : null}</>;
     return f.kind;

@@ -127,9 +127,15 @@ function Feed({ supabase, viewing }) {
 }
 
 // ---------- ท้าดวล ----------
-function DuelModal({ supabase, cfg, canTeam, onClose, onDone }) {
+// พนักงานท้ากันเอง (ตัวต่อตัว) · ผู้ดูแล/หัวหน้าไม่ลงดวลเอง แต่ "เสนอท้าดวล" จัดคู่ให้พนักงาน
+const KINDS = [["person", "คนกับคน"], ["team", "ทีมกับทีม"], ["p_team", "คนกับค่าเฉลี่ยทีม"], ["team_co", "ทีมกับค่าเฉลี่ยบริษัท"], ["group", "ดวลกลุ่ม"]];
+const PROPOSE_METRICS = ["orders", "pct_target", "conversion", "lead_calls", "promo_orders", "lead_called", "lead_sold", "lead_close", "answered", "called", "days_hit", "callbacks"];
+const ST = { review: "รออนุมัติ", pending: "รอตอบรับ", active: "กำลังดวล", done: "จบแล้ว" };
+const ANS = (x) => (x === true ? "รับแล้ว" : x === false ? "ปฏิเสธ" : "รอตอบ");
+
+function DuelModal({ supabase, cfg, onClose, onDone }) {
   const [people, setPeople] = useState([]);
-  const [v, setV] = useState({ kind: "person", b_emp: "", a_team: "A", b_team: "B", metric: "orders", period: 0, note: "" });
+  const [v, setV] = useState({ b_emp: "", metric: "orders", period: 0, note: "" });
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   useEffect(() => { supabase.rpc("arena_people").then(({ data }) => setPeople(data || [])); }, []);
   const set = (k, x) => setV((o) => ({ ...o, [k]: x }));
@@ -137,60 +143,140 @@ function DuelModal({ supabase, cfg, canTeam, onClose, onDone }) {
   const submit = async () => {
     const [, a, b] = DUEL_PERIODS[v.period], t = bkk();
     setBusy(true); setErr("");
-    const { error } = await supabase.rpc("duel_create", { p: { kind: v.kind, b_emp: v.b_emp || null, a_team: v.a_team, b_team: v.b_team, metric: v.metric, d_from: plus(t, a), d_to: plus(t, b), note: v.note } });
+    const { error } = await supabase.rpc("duel_create", { p: { kind: "person", b_emp: v.b_emp || null, metric: v.metric, d_from: plus(t, a), d_to: plus(t, b), note: v.note } });
     setBusy(false); if (error) setErr(errText(error)); else onDone();
   };
   return (
     <Modal title="ท้าดวล" onClose={onClose}>
       <div className="ms-form">
-        {canTeam && <div className="seg">{[["person", "ตัวต่อตัว"], ["team", "ทีมชนทีม"]].map(([k, l]) => <button key={k} className={"seg-btn" + (v.kind === k ? " on" : "")} onClick={() => set("kind", k)}>{l}</button>)}</div>}
-        {v.kind === "person" ? <label className="field"><span>คู่ดวล (ทุกทีม)</span><select value={v.b_emp} onChange={(e) => set("b_emp", e.target.value)}><option value="">เลือก…</option>
+        <label className="field"><span>คู่ดวล (ทุกทีม)</span><select value={v.b_emp} onChange={(e) => set("b_emp", e.target.value)}><option value="">เลือก…</option>
           {teams.map((t) => <optgroup key={t} label={`ทีม ${t}`}>{people.filter((p) => p.team === t).map((p) => <option key={p.employee_id} value={p.employee_id}>{p.nickname} ({p.emp_code}){p.level ? ` · Lv.${p.level}` : ""}</option>)}</optgroup>)}</select></label>
-          : <div className="ms-row"><label className="field"><span>ทีม</span><select value={v.a_team} onChange={(e) => set("a_team", e.target.value)}>{teams.map((t) => <option key={t}>{t}</option>)}</select></label>
-            <label className="field"><span>ปะทะทีม</span><select value={v.b_team} onChange={(e) => set("b_team", e.target.value)}>{teams.map((t) => <option key={t}>{t}</option>)}</select></label></div>}
         <label className="field"><span>วัดกันที่</span><select value={v.metric} onChange={(e) => set("metric", e.target.value)}>{(cfg?.metrics || ["orders"]).map((m) => <option key={m} value={m}>{metricName(m)}</option>)}</select></label>
         <div className="seg">{DUEL_PERIODS.map(([l], i) => <button key={l} className={"seg-btn" + (v.period === i ? " on" : "")} onClick={() => set("period", i)}>{l}</button>)}</div>
         <label className="field"><span>คำท้า (ไม่บังคับ)</span><input value={v.note} maxLength={120} onChange={(e) => set("note", e.target.value)} placeholder="เช่น วันนี้ใครปิดได้มากกว่า เลี้ยงชานม!" /></label>
-        <p className="muted small" style={{ margin: 0 }}>ผู้ชนะได้ +{cfg?.exp ?? 30} EXP{v.kind === "team" ? " ทุกคนในทีม" : ""} · เสมอไม่มีใครได้ · {v.kind === "person" ? "อีกฝ่ายต้องกดรับคำท้าก่อน" : "เริ่มทันที"}</p>
+        <p className="muted small" style={{ margin: 0 }}>ผู้ชนะได้ +{cfg?.exp ?? 30} EXP · เสมอไม่มีใครได้ · อีกฝ่ายต้องกดรับคำท้าก่อน{cfg?.approve_staff ? " · หัวหน้าต้องอนุมัติก่อนส่งถึงคู่ดวล" : ""}</p>
         {err && <div className="banner-error">{err}</div>}
-        <div className="modal-actions"><button className="btn-ghost" onClick={onClose}>ยกเลิก</button><button className="btn-primary" disabled={busy || (v.kind === "person" && !v.b_emp)} onClick={submit}><Swords size={15} /> ส่งคำท้า</button></div>
+        <div className="modal-actions"><button className="btn-ghost" onClick={onClose}>ยกเลิก</button><button className="btn-primary" disabled={busy || !v.b_emp} onClick={submit}><Swords size={15} /> ส่งคำท้า</button></div>
       </div>
     </Modal>
   );
 }
 
-function Duels({ supabase, viewing, canTeam }) {
+function ProposeModal({ supabase, cfg, onClose, onDone }) {
+  const [people, setPeople] = useState([]);
+  const t0 = bkk();
+  const [v, setV] = useState({ kind: "person", a_emp: "", b_emp: "", a_team: "", b_team: "", members: [], metric: "orders", d_from: t0, d_to: plus(t0, 6), exp: cfg?.exp ?? 30, mode: "optional", note: "" });
+  const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  useEffect(() => { supabase.rpc("arena_people").then(({ data }) => setPeople(data || [])); }, []);
+  const set = (k, x) => setV((o) => ({ ...o, [k]: x }));
+  const teams = [...new Set(people.map((p) => p.team))].sort();
+  const teamOn = v.kind === "team" || v.kind === "team_co";
+  const Person = ({ k, label }) => <label className="field"><span>{label}</span><select value={v[k]} onChange={(e) => set(k, e.target.value)}><option value="">เลือก…</option>
+    {teams.map((t) => <optgroup key={t} label={`ทีม ${t}`}>{people.filter((p) => p.team === t).map((p) => <option key={p.employee_id} value={p.employee_id}>{p.nickname} ({p.emp_code})</option>)}</optgroup>)}</select></label>;
+  const Team = ({ k, label }) => <label className="field"><span>{label}</span><select value={v[k]} onChange={(e) => set(k, e.target.value)}><option value="">เลือก…</option>{teams.map((t) => <option key={t} value={t}>ทีม {t}</option>)}</select></label>;
+  const toggle = (id) => set("members", v.members.includes(id) ? v.members.filter((x) => x !== id) : [...v.members, id]);
+  const ready = { person: v.a_emp && v.b_emp && v.a_emp !== v.b_emp, team: v.a_team && v.b_team && v.a_team !== v.b_team, p_team: v.a_emp && v.b_team, team_co: v.a_team, group: v.members.length >= 3 }[v.kind];
+  const submit = async () => {
+    setBusy(true); setErr("");
+    const { error } = await supabase.rpc("duel_propose", { p: { ...v, exp: num(v.exp), mode: teamOn ? "mandatory" : v.mode } });
+    setBusy(false); if (error) setErr(errText(error)); else onDone();
+  };
+  const expWho = { person: "ผู้ชนะ", team: "ทุกคนในทีมที่ชนะ", p_team: "พนักงาน ถ้าชนะค่าเฉลี่ยทีม", team_co: "ทุกคนในทีม ถ้าชนะค่าเฉลี่ยบริษัท", group: "อันดับ 1 ของกลุ่ม (เสมอกันไม่มีใครได้)" }[v.kind];
+  return (
+    <Modal title="เสนอท้าดวล" onClose={onClose} wide>
+      <div className="ms-form">
+        <div className="seg ar-kinds">{KINDS.map(([k, l]) => <button key={k} className={"seg-btn" + (v.kind === k ? " on" : "")} onClick={() => set("kind", k)}>{l}</button>)}</div>
+        {v.kind === "person" && <div className="ms-row"><Person k="a_emp" label="ฝั่ง A" /><Person k="b_emp" label="ฝั่ง B" /></div>}
+        {v.kind === "team" && <div className="ms-row"><Team k="a_team" label="ทีม" /><Team k="b_team" label="ปะทะทีม" /></div>}
+        {v.kind === "p_team" && <div className="ms-row"><Person k="a_emp" label="พนักงาน" /><Team k="b_team" label="เทียบกับค่าเฉลี่ยของทีม" /></div>}
+        {v.kind === "team_co" && <div className="ms-row"><Team k="a_team" label="ทีม (ค่าเฉลี่ยต่อคน)" /><label className="field"><span>เทียบกับ</span><input value="ค่าเฉลี่ยทั้งบริษัท" disabled /></label></div>}
+        {v.kind === "group" && <div className="field"><span>สมาชิกกลุ่ม (อย่างน้อย 3 คน · เลือกแล้ว {v.members.length})</span>
+          <div className="ar-pick">{teams.map((t) => <div key={t}><b className="small"><TeamDot t={t} /> ทีม {t}</b>{people.filter((p) => p.team === t).map((p) =>
+            <label key={p.employee_id} className="ar-tog"><input type="checkbox" checked={v.members.includes(p.employee_id)} onChange={() => toggle(p.employee_id)} /> {p.nickname}</label>)}</div>)}</div></div>}
+        <div className="ms-row">
+          <label className="field"><span>วัดกันที่</span><select value={v.metric} onChange={(e) => set("metric", e.target.value)}>{PROPOSE_METRICS.map((m) => <option key={m} value={m}>{metricName(m)}</option>)}</select></label>
+          <label className="field"><span>ตั้งแต่</span><input type="date" value={v.d_from} onChange={(e) => set("d_from", e.target.value)} /></label>
+          <label className="field"><span>ถึง</span><input type="date" value={v.d_to} min={v.d_from} onChange={(e) => set("d_to", e.target.value)} /></label>
+          <label className="field"><span>EXP ผู้ชนะ</span><input type="number" min={0} max={1000} value={v.exp} onChange={(e) => set("exp", e.target.value)} /></label>
+        </div>
+        {!teamOn ? <div className="seg">{[["optional", "พนักงานรับ/ปฏิเสธได้"], ["mandatory", "ดวลบังคับ (เริ่มทันที)"]].map(([k, l]) => <button key={k} className={"seg-btn" + (v.mode === k ? " on" : "")} onClick={() => set("mode", k)}>{l}</button>)}</div>
+          : <p className="muted small" style={{ margin: 0 }}>ดวลระดับทีมเริ่มทันที ไม่ต้องรอตอบรับ</p>}
+        <label className="field"><span>ข้อความถึงผู้เข้าดวล (ไม่บังคับ)</span><input value={v.note} maxLength={160} onChange={(e) => set("note", e.target.value)} placeholder="เช่น สัปดาห์นี้ใครโทรได้มากกว่า" /></label>
+        <p className="muted small" style={{ margin: 0 }}>+{num(v.exp)} EXP ให้{expWho} · {!teamOn && v.mode === "optional" ? (v.kind === "group" ? "เริ่มเมื่อทุกคนตอบแล้ว และรับอย่างน้อย 2 คน" : "เริ่มเมื่อทุกคนรับ ถ้ามีคนปฏิเสธดวลจะยกเลิก") : "เริ่มตามวันที่ตั้งไว้"} · ไม่ใช้ยอดขายเป็นบาท</p>
+        {err && <div className="banner-error">{err}</div>}
+        <div className="modal-actions"><button className="btn-ghost" onClick={onClose}>ยกเลิก</button><button className="btn-primary" disabled={busy || !ready} onClick={submit}><Swords size={15} /> เสนอท้าดวล</button></div>
+      </div>
+    </Modal>
+  );
+}
+
+function DuelCard({ d, viewing, admin, act }) {
+  const a = +d.a_value || 0, b = +d.b_value || 0, tot = a + b || 1, mine = d.me;
+  const tag = d.proposed ? (d.mode === "mandatory" ? "ดวลบังคับ" : "หัวหน้าเสนอ") : "ท้ากันเอง";
+  const res = d.results || [];
+  const gWin = d.kind === "group" && d.status === "done" && d.winner !== "tie" ? res.find((r) => r.id === d.winner) : null;
+  return (
+    <div className={"ar-duel s-" + d.status + (mine ? " mine" : "")}>
+      <div className="ar-duel-h"><span className="muted small"><b className="ar-tag">{tag}</b> {metricName(d.metric)} · {dShort(d.d_from)}{d.d_to !== d.d_from ? `–${dShort(d.d_to)}` : ""} · +{d.exp} EXP</span>
+        <span className="ar-st">{ST[d.status]}</span></div>
+      {d.kind === "group" ? <div className="ar-grp">{res.map((r, i) => <div key={r.id} className={gWin?.id === r.id ? "win" : ""}><span className="muted small">{d.status === "done" || d.status === "active" ? `#${i + 1}` : ""}</span><TeamDot t={r.team} /><b>{r.name}</b>
+          {d.status === "pending" && <em className="small muted">{ANS(r.answer)}</em>}<strong>{r.value != null ? fmtMetric(d.metric, r.value) : "–"}</strong></div>)}</div>
+        : <>
+          <div className="ar-vs">
+            <div className={d.winner === "a" ? "win" : ""}><TeamDot t={d.a_team} /><b>{d.a_name}</b><strong>{d.a_value != null ? fmtMetric(d.metric, d.a_value) : "–"}</strong></div>
+            <span className="ar-x">VS</span>
+            <div className={"r" + (d.winner === "b" ? " win" : "")}><strong>{d.b_value != null ? fmtMetric(d.metric, d.b_value) : "–"}</strong><b>{d.b_name}</b>{d.b_team && <TeamDot t={d.b_team} />}</div>
+          </div>
+          {d.status !== "pending" && d.status !== "review" && <div className="ar-tug"><i style={{ width: `${(a / tot) * 100}%`, background: tc(d.a_team) }} /><i style={{ width: `${(b / tot) * 100}%`, background: d.kind === "team_co" ? "#64748B" : tc(d.b_team) }} /></div>}
+        </>}
+      {d.note && <p className="small muted" style={{ margin: "4px 0 0" }}>“{d.note}”</p>}
+      {d.status === "pending" && d.proposed && d.kind !== "group" && d.invited?.length > 0 && <p className="small muted" style={{ margin: 0 }}>{d.invited.map((x) => `${x.name}: ${ANS(x.answer)}`).join(" · ")}</p>}
+      {d.status === "done" && <p className="small" style={{ margin: "4px 0 0" }}>{d.winner === "tie" ? "เสมอ ไม่มีใครได้ EXP" : <><Flame size={13} color="#EA580C" /> {gWin ? gWin.name : d.winner === "a" ? d.a_name : d.b_name} ชนะ{!gWin && mine === d.winner ? " · คุณได้ EXP!" : ""}</>}</p>}
+      {!viewing && d.need_reply && <div className="ar-duel-act"><span className="muted small">{d.proposed ? "หัวหน้าเสนอดวลนี้ให้คุณ" : `${d.a_name} ท้าคุณ`}</span><button className="btn-primary small" onClick={() => act("respond", d.id, true)}><Check size={13} /> รับคำท้า</button><button className="btn-ghost small" onClick={() => act("respond", d.id, false)}><X size={13} /> ปฏิเสธ</button></div>}
+      {!viewing && !admin && !d.proposed && (d.status === "pending" || d.status === "review") && mine === "a" && <div className="ar-duel-act"><span className="muted small">{d.status === "review" ? "รอหัวหน้าอนุมัติ" : `รอ ${d.b_name} รับคำท้า`}</span><button className="btn-ghost small" onClick={() => act("respond", d.id, false)}>ยกเลิก</button></div>}
+      {admin && d.status === "review" && <div className="ar-duel-act"><span className="muted small">{d.a_name} ขอท้า {d.b_name}</span><button className="btn-primary small" onClick={() => act("review", d.id, true)}><Check size={13} /> อนุมัติ</button><button className="btn-ghost small" onClick={() => act("review", d.id, false)}><X size={13} /> ไม่อนุมัติ</button></div>}
+      {admin && (d.status === "pending" || d.status === "active") && <div className="ar-duel-act"><button className="btn-ghost small" onClick={() => act("cancel", d.id)}>ยกเลิกดวล</button></div>}
+    </div>);
+}
+
+function Duels({ supabase, viewing, admin, wide = false }) {
   const [list, setList] = useState(null);
   const [cfg] = useSetting(supabase, "arena");
   const [open, setOpen] = useState(false);
   const [err, setErr] = useState("");
+  const [f, setF] = useState("all");
   const load = () => supabase.rpc("arena_duels").then(({ data, error }) => (error ? setErr(errText(error)) : setList(data || [])));
   useEffect(() => { load(); }, []);
-  const respond = async (id, yes) => { const { error } = await supabase.rpc("duel_respond", { p_id: id, p_accept: yes }); if (error) setErr(errText(error)); else load(); };
+  const act = async (what, id, yes) => {
+    if (what === "cancel" && !window.confirm("ยกเลิกดวลนี้?")) return;
+    const { error } = what === "respond" ? await supabase.rpc("duel_respond", { p_id: id, p_accept: yes })
+      : what === "review" ? await supabase.rpc("duel_review", { p_id: id, p_ok: yes }) : await supabase.rpc("duel_cancel", { p_id: id });
+    if (error) setErr(errText(error)); else { setErr(""); load(); }
+  };
   const dc = cfg?.duels;
   if (dc && dc.enabled === false) return <div className="card muted">ปิดการท้าดวลอยู่</div>;
+  const cnt = (s) => (list || []).filter((d) => d.status === s).length;
+  const shown = (list || []).filter((d) => f === "all" || d.status === f || (f === "mine" && d.need_reply));
+  const filters = [["all", "ทั้งหมด"], ...(admin ? [["review", `รออนุมัติ (${cnt("review")})`]] : [["mine", `รอคุณตอบ (${(list || []).filter((d) => d.need_reply).length})`]]), ["pending", "รอตอบรับ"], ["active", "กำลังดวล"], ["done", "จบแล้ว"]];
+  const listEl = !list ? <p className="muted">กำลังโหลด…</p> : !shown.length ? <p className="muted small">{admin ? "ยังไม่มีดวล · กด เสนอท้าดวล เพื่อจัดคู่ให้พนักงาน" : "ยังไม่มีการดวล · ท้าเพื่อนต่างทีมดูสิ"}</p>
+    : <div className={"ar-duels" + (wide ? " wide" : "")}>{shown.map((d) => <DuelCard key={d.id} d={d} viewing={viewing} admin={admin} act={act} />)}</div>;
+  const kinds = KINDS.map(([k, l]) => [l, (list || []).filter((d) => d.kind === k).length]);
+  const maxK = Math.max(1, ...kinds.map((x) => x[1]));
   return (
-    <div className="card">
-      <div className="ar-sec"><h4><Swords size={16} /> ท้าดวล</h4>{!viewing && <button className="btn-primary" onClick={() => setOpen(true)}><Plus size={15} /> ท้าดวล</button>}</div>
-      {err && <div className="banner-error">{err}</div>}
-      {!list ? <p className="muted">กำลังโหลด…</p> : !list.length ? <p className="muted small">ยังไม่มีการดวล · ท้าเพื่อนต่างทีมดูสิ</p> : <div className="ar-duels">{list.map((d) => {
-        const a = +d.a_value || 0, b = +d.b_value || 0, tot = a + b || 1, mine = d.me;
-        return (
-          <div key={d.id} className={"ar-duel s-" + d.status + (mine ? " mine" : "")}>
-            <div className="ar-duel-h"><span className="muted small">{metricName(d.metric)} · {dShort(d.d_from)}{d.d_to !== d.d_from ? `–${dShort(d.d_to)}` : ""} · +{d.exp} EXP</span>
-              <span className={"ar-st"}>{{ pending: "รอรับคำท้า", active: "กำลังดวล", done: "จบแล้ว" }[d.status]}</span></div>
-            <div className="ar-vs">
-              <div className={d.winner === "a" ? "win" : ""}><TeamDot t={d.a_team} /><b>{d.a_name}</b><strong>{d.a_value != null ? fmtMetric(d.metric, d.a_value) : "–"}</strong></div>
-              <span className="ar-x">VS</span>
-              <div className={"r" + (d.winner === "b" ? " win" : "")}><strong>{d.b_value != null ? fmtMetric(d.metric, d.b_value) : "–"}</strong><b>{d.b_name}</b><TeamDot t={d.b_team} /></div>
-            </div>
-            {d.status !== "pending" && <div className="ar-tug"><i style={{ width: `${(a / tot) * 100}%`, background: tc(d.a_team) }} /><i style={{ width: `${(b / tot) * 100}%`, background: tc(d.b_team) }} /></div>}
-            {d.note && <p className="small muted" style={{ margin: "4px 0 0" }}>“{d.note}”</p>}
-            {d.status === "done" && <p className="small" style={{ margin: "4px 0 0" }}>{d.winner === "tie" ? "เสมอ" : <><Flame size={13} color="#EA580C" /> {d.winner === "a" ? d.a_name : d.b_name} ชนะ{mine === d.winner ? " · คุณได้ EXP!" : ""}</>}</p>}
-            {d.status === "pending" && !viewing && mine === "b" && <div className="ar-duel-act"><button className="btn-primary small" onClick={() => respond(d.id, true)}><Check size={13} /> รับคำท้า</button><button className="btn-ghost small" onClick={() => respond(d.id, false)}><X size={13} /> ปฏิเสธ</button></div>}
-            {d.status === "pending" && !viewing && mine === "a" && <div className="ar-duel-act"><span className="muted small">รอ {d.b_name} รับคำท้า</span><button className="btn-ghost small" onClick={() => respond(d.id, false)}>ยกเลิก</button></div>}
-          </div>); })}</div>}
-      {open && <DuelModal supabase={supabase} cfg={dc} canTeam={canTeam} onClose={() => setOpen(false)} onDone={() => { setOpen(false); load(); }} />}
+    <div className={wide ? "ar-dl" : ""}>
+      <div className="card">
+        <div className="ar-sec"><h4><Swords size={16} /> {admin ? "เสนอท้าดวล" : "ท้าดวล"}</h4>{!viewing && <button className="btn-primary" onClick={() => setOpen(true)}><Plus size={15} /> {admin ? "เสนอท้าดวล" : "ท้าดวล"}</button>}</div>
+        {wide && <div className="seg" style={{ marginBottom: 10 }}>{filters.map(([k, l]) => <button key={k} className={"seg-btn" + (f === k ? " on" : "")} onClick={() => setF(k)}>{l}</button>)}</div>}
+        {err && <div className="banner-error">{err}</div>}
+        {listEl}
+      </div>
+      {wide && <div className="sx-stack">
+        <div className="card"><h4>ภาพรวมดวล (14 วันล่าสุด)</h4><div className="ar-stat">{["review", "pending", "active", "done"].map((s) => <div key={s}><strong>{cnt(s)}</strong><span>{ST[s]}</span></div>)}</div></div>
+        <div className="card"><h4>รูปแบบคู่ดวล</h4>{kinds.map(([l, n]) => <div key={l} className="ar-bar"><span className="small">{l}</span><i><b style={{ width: `${(n / maxK) * 100}%` }} /></i><strong className="small">{n}</strong></div>)}</div>
+        <div className="card small muted">{admin ? "ผู้ดูแลและหัวหน้าไม่ลงดวลเอง แต่จัดคู่ให้พนักงาน เลือกได้ว่าให้รับ/ปฏิเสธได้ หรือเป็นดวลบังคับ · พนักงานยังท้ากันเองได้" + (dc?.approve_staff ? " และต้องผ่านการอนุมัติจากหัวหน้าก่อน" : "") : "ชนะดวลได้ EXP · เสมอไม่มีใครได้ · ไม่มีการแสดงยอดขายเป็นบาท"}</div>
+      </div>}
+      {open && (admin ? <ProposeModal supabase={supabase} cfg={dc} onClose={() => setOpen(false)} onDone={() => { setOpen(false); load(); }} />
+        : <DuelModal supabase={supabase} cfg={dc} onClose={() => setOpen(false)} onDone={() => { setOpen(false); load(); }} />)}
     </div>
   );
 }
@@ -207,7 +293,7 @@ function ArenaSettings({ supabase, flash, fail }) {
     <div className="sx-stack">
       <div className="card"><h4>เปิด/ปิด</h4><div className="ar-togs">
         <Tog path={["enabled"]} label="เปิด Telesale Arena" /><Tog path={["cross_board"]} label="อันดับทั้งบริษัท" /><Tog path={["cross_feed"]} label="ความเคลื่อนไหวรวม + ส่งกำลังใจข้ามทีม" />
-        <Tog path={["league", "enabled"]} label="ลีกทีม + แชมป์ประจำสัปดาห์" /><Tog path={["duels", "enabled"]} label="ท้าดวล" />
+        <Tog path={["league", "enabled"]} label="ลีกทีม + แชมป์ประจำสัปดาห์" /><Tog path={["duels", "enabled"]} label="ท้าดวล" /><Tog path={["duels", "approve_staff"]} label="ดวลที่พนักงานท้ากันเอง ต้องให้หัวหน้าอนุมัติก่อน" />
         <Tog path={["rooms", "all"]} label="ห้องแชทรวมทุกทีม" obj={chat} onSet={setChatK} /><Tog path={["dm_cross"]} label="คุยส่วนตัวข้ามทีม" obj={chat} onSet={setChatK} />
       </div></div>
       <div className="card"><h4>แต้มและรางวัล</h4><div className="ms-row">
@@ -223,17 +309,17 @@ function ArenaSettings({ supabase, flash, fail }) {
   );
 }
 
-export default function Arena({ supabase, viewing = false, canTeam = false, canSettings = false, flash = () => {}, fail = () => {} }) {
-  const tabs = [["battle", "ศึกทีม"], ["board", "อันดับทั้งบริษัท"], ["feed", "ความเคลื่อนไหวรวม"], ["duels", "ท้าดวล"], ...(canSettings ? [["settings", "ตั้งค่า"]] : [])];
+export default function Arena({ supabase, viewing = false, admin = false, canSettings = false, flash = () => {}, fail = () => {} }) {
+  const tabs = [["battle", "ศึกทีม"], ["board", "อันดับทั้งบริษัท"], ["feed", "ความเคลื่อนไหวรวม"], ["duels", admin ? "เสนอท้าดวล" : "ท้าดวล"], ...(canSettings ? [["settings", "ตั้งค่า"]] : [])];
   const [tab, setTab] = useState("battle");
   return (
     <div className="sx-stack ar">
       <div className="ar-hero"><div><b>Telesale Arena</b><span>3 ทีม 1 สนาม · แข่ง ท้าทาย และให้กำลังใจกันข้ามทีม</span></div>
         <div className="seg">{tabs.map(([k, l]) => <button key={k} className={"seg-btn" + (tab === k ? " on" : "")} onClick={() => setTab(k)}>{l}</button>)}</div></div>
-      {tab === "battle" && <><ArenaToday supabase={supabase} /><div className="ar-two"><League supabase={supabase} /><Duels supabase={supabase} viewing={viewing} canTeam={canTeam} /></div><Feed supabase={supabase} viewing={viewing} /></>}
+      {tab === "battle" && <><ArenaToday supabase={supabase} /><div className="ar-two"><League supabase={supabase} /><Duels supabase={supabase} viewing={viewing} admin={admin} /></div><Feed supabase={supabase} viewing={viewing} /></>}
       {tab === "board" && <Board supabase={supabase} />}
       {tab === "feed" && <Feed supabase={supabase} viewing={viewing} />}
-      {tab === "duels" && <Duels supabase={supabase} viewing={viewing} canTeam={canTeam} />}
+      {tab === "duels" && <Duels supabase={supabase} viewing={viewing} admin={admin} wide />}
       {tab === "settings" && <ArenaSettings supabase={supabase} flash={flash} fail={fail} />}
     </div>
   );

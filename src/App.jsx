@@ -380,7 +380,7 @@ export default function App() {
         {tab === "stock" && <StockPage supabase={supabase} canImport={!!(perms.manageLeads || perms.manageSales || perms.manageUsers)} flash={flash} fail={fail} />}
         {tab === "promos" && <Promotions supabase={supabase} canEdit={!!(perms.manageLeads || perms.manageSales || perms.manageUsers)} />}
         {tab === "daily" && <DailyReport app={app} />}
-        {tab === "arena" && <Arena supabase={supabase} canTeam={!!(perms.assignMissions || perms.manageUsers)} canSettings={!!perms.manageUsers} flash={flash} fail={fail} />}
+        {tab === "arena" && <Arena supabase={supabase} admin={!!(perms.assignMissions || perms.manageUsers)} canSettings={!!perms.manageUsers} flash={flash} fail={fail} />}
         {tab === "missions" && (perms.assignMissions || perms.manageUsers) && <MissionAdmin app={app} />}
         {tab === "level" && perms.manageUsers && <LevelAdmin app={app} />}
         {tab === "employees" && <Employees app={app} />}
