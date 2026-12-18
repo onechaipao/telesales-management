@@ -6,12 +6,15 @@ import { thb, contrastText } from "./lib/helpers";
 // Training Record System unchanged).
 
 export function Modal({ title, onClose, children, wide }) {
+  // ปิดได้ด้วย Esc (นอกจาก ✕ และกดนอกกรอบ)
+  const closeRef = useRef(onClose); closeRef.current = onClose;
+  useEffect(() => { const k = (e) => { if (e.key === "Escape") closeRef.current?.(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, []);
   return (
     <div className="modal-overlay no-print" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={"modal-panel" + (wide ? " wide" : "") + (wide === "xl" ? " xl" : "")}>
         <div className="modal-head">
           <h3>{title}</h3>
-          <button className="icon-btn" onClick={onClose}><X size={18} /></button>
+          <button className="icon-btn" aria-label="ปิดหน้าต่าง" title="ปิดหน้าต่าง (Esc)" onClick={onClose}><X size={18} /></button>
         </div>
         <div className="modal-body">{children}</div>
       </div>

@@ -3,6 +3,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import "../../src/styles.css";
 import StaffTickets, { TicketForm } from "../../src/screens/StaffTickets";
+import TicketsPage from "../../src/screens/TicketsPage";
 const now = Date.now(), iso = (h) => new Date(now - h * 3600e3).toISOString();
 const tks = [
   { id: "t1", ref: 12, subject: "ลูกค้าถามสถานะพัสดุ ยังไม่ได้รับของ 5 วัน", category: "ติดตามการจัดส่ง", urgency: "urgent", status: "doing", unread: true, created_at: iso(30), updated_at: iso(1),
@@ -13,8 +14,8 @@ const tks = [
     items: [["D3", "4580001", "2026-12-01", "rt", 500]], msgs: [[false, "หัวหน้า", "", "closed", iso(80)]] },
 ];
 const q = () => { const o = { select: () => o, eq: () => o, order: () => Promise.resolve({ data: [{ id: "c1", label: "ติดตามการจัดส่ง" }, { id: "c2", label: "ขอโปร" }] }) }; return o; };
-const supabase = { from: q, rpc: async (fn) => fn === "my_tickets" ? { data: tks } : fn === "my_order_status" ? { data: { orders: [["D1", "2026-12-10", "tr", 990, "", "", "", "", "", "4588142"], ["D9", "2026-12-12", "dl", 500, "", "", "", "", "", "4588199"]] } } : { data: null } };
+const supabase = { from: q, rpc: async (fn) => fn === "ticket_list" ? { data: { can_edit: true, tickets: tks.map((t) => ({ ...t, nickname: "ดา", emp_code: "CTLS_0002", team: "C", category_id: t.category ? "c1" : null })) } } : fn === "my_tickets" ? { data: tks } : fn === "my_order_status" ? { data: { orders: [["D1", "2026-12-10", "tr", 990, "", "", "", "", "", "4588142"], ["D9", "2026-12-12", "dl", 500, "", "", "", "", "", "4588199"]] } } : { data: null } };
 const m = new URLSearchParams(location.search).get("m");
 ReactDOM.createRoot(document.getElementById("root")).render(<div className="ts-root"><main className="content" style={{ padding: 24 }}>
-  {m === "form" ? <TicketForm supabase={supabase} initial={[{ id: "D1", no: "4588142" }]} onClose={() => {}} onDone={() => {}} /> : <StaffTickets supabase={supabase} openId={m === "sel" ? "t1" : null} />}
+  {m === "sup" ? <TicketsPage app={{ supabase, perms: { ticketCategories: true }, m: { teams: [{ code: "C", name: "ทีม C" }] }, flash: () => {}, fail: () => {} }} /> : m === "form" ? <TicketForm supabase={supabase} initial={[{ id: "D1", no: "4588142" }]} onClose={() => {}} onDone={() => {}} /> : <StaffTickets supabase={supabase} openId={m === "sel" ? "t1" : null} />}
 </main></div>);

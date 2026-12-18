@@ -2148,3 +2148,42 @@ button.hero-stat { cursor:pointer; } button.hero-stat:hover { transform:translat
 .tk-d-head .tk-d-title { flex:1; min-width:0; }
 .tk-x { display:inline-flex; align-items:center; gap:4px; margin-left:auto; flex:none; }
 @media (max-width: 1100px) { .tk-mine .tk-x { display:none; } }
+/* v1.33.35 หน้าต่าง Ticket (ทั้งพนักงานและหัวหน้า) */
+.tkm-overlay { position:fixed; inset:0; z-index:1000; background:rgba(16,24,40,.55); display:flex; align-items:center; justify-content:center; padding:24px; }
+.tkm-panel { display:flex; flex-direction:column; width:min(980px, 100%); height:min(880px, calc(100vh - 48px)); background:#fff; border-radius:16px; box-shadow:0 24px 48px -12px rgba(16,24,40,.35); overflow:hidden; outline:none; }
+.tkm-head { display:flex; align-items:flex-start; gap:12px; padding:16px 20px; border-bottom:1px solid #EAECF0; flex:none; }
+.tkm-title { flex:1; min-width:0; }
+.tkm-title h3 { margin:0 0 6px; font-size:19px; line-height:1.35; overflow-wrap:anywhere; }
+.tkm-meta { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; }
+.tkm-closed { margin-top:6px; color:#05603A; }
+.tkm-x { flex:none; display:inline-flex; align-items:center; justify-content:center; width:44px; height:44px; border:1px solid #D0D5DD; border-radius:10px; background:#fff; color:#344054; cursor:pointer; }
+.tkm-x:hover { background:#F2F4F7; } .tkm-x:focus-visible { outline:2px solid #2E90FA; outline-offset:2px; }
+.tkm-scroll { flex:1; min-height:0; overflow-y:auto; padding:16px 20px; background:#FAFBFC; display:flex; flex-direction:column; gap:12px; }
+.tkm-orders { margin:0; }
+.tkm-orders-btn { display:inline-flex; align-items:center; gap:6px; padding:6px 10px; border:1px solid #D0D5DD; border-radius:8px; background:#fff; font:inherit; font-size:13.5px; cursor:pointer; text-align:left; }
+.tkm-orders-btn:hover { background:#F2F4F7; }
+.tkm-orders .tk-items { margin-top:8px; background:#fff; }
+.tkm-scroll .tk-msg { max-width:min(78%, 640px); font-size:15px; line-height:1.55; }
+.tkm-scroll .tk-msg p { margin:2px 0 0; }
+.tk-msg.me { align-self:flex-end; background:#E6F4F1; } .tk-msg.them { align-self:flex-start; background:#fff; border:1px solid #EAECF0; }
+.tkm-foot { flex:none; display:flex; flex-direction:column; gap:8px; padding:12px 20px 16px; border-top:1px solid #EAECF0; background:#fff; }
+.tkm-input { width:100%; min-height:64px; max-height:200px; resize:vertical; box-sizing:border-box; font:inherit; font-size:15px; }
+.tkm-foot .tk-reply-row button { min-height:40px; }
+.btn-secondary.tk-close-out { color:#05603A; border-color:#ABEFC6; }
+.tkm-foot .tk-close-box { border-top:0; padding-top:0; }
+@media (max-width: 720px) {
+  .tkm-overlay { padding:0; }
+  .tkm-panel { width:100%; height:100%; border-radius:0; }
+  .tkm-head, .tkm-scroll, .tkm-foot { padding-left:14px; padding-right:14px; }
+  .tkm-scroll .tk-msg { max-width:90%; }
+}
+/* รายการ Ticket ของฉัน: เต็มความกว้าง */
+.tk-row { display:grid; grid-template-columns:minmax(0, 1fr) auto auto; align-items:center; gap:6px 16px; }
+.tk-row-main { display:flex; flex-direction:column; gap:4px; min-width:0; }
+.tk-row-time { white-space:nowrap; }
+.tk-new { flex:none; display:inline-block; padding:1px 8px; border-radius:999px; background:#D92D20; color:#fff; font-size:12px; font-weight:700; vertical-align:middle; margin-right:4px; }
+@media (max-width: 760px) { .tk-row { grid-template-columns:1fr; } }
+/* ฟอร์มเปิด Ticket */
+.tkf-req { color:#D92D20; }
+.tkf-err { color:#B42318; font-size:12.5px; font-weight:500; }
+.tkf-l [aria-invalid="true"] { border-color:#F04438; }

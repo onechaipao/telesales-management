@@ -1,6 +1,6 @@
 // Ticket ติดตามออเดอร์: ค่าคงที่ + ส่วนแสดงรายการออเดอร์ / หมายเหตุ / การตอบกลับ ใช้ร่วมกันทั้งฝั่งพนักงานและหัวหน้า
-import { useState } from "react";
-import { CheckCircle2, PlayCircle, RotateCcw, Send } from "lucide-react";
+import { useState, useEffect, useRef } from "react";
+import { CheckCircle2, PlayCircle, RotateCcw, Send, X, ChevronDown, ChevronRight } from "lucide-react";
 import { thb, fmtDMY } from "../lib/helpers";
 
 export const URG = { normal: ["ปกติ", "#667085"], urgent: ["ด่วน", "#B8791F"], critical: ["ด่วนมาก", "#B42318"] };
@@ -14,55 +14,82 @@ const pad = (n) => String(n).padStart(2, "0");
 export const fmtDT = (ts) => { if (!ts) return ""; const d = new Date(new Date(ts).getTime() + 7 * 3600e3); return `${fmtDMY(d.toISOString().slice(0, 10))} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`; };
 export const tkDate = (ts) => (ts ? new Date(new Date(ts).getTime() + 7 * 3600e3).toISOString().slice(0, 10) : "");
 
-// โฟลว์: แถบสถานะด้านบน (ปุ่มเปลี่ยนสถานะ / ปิด Ticket แยกชัด) → รายการออเดอร์ → ประวัติข้อความ → ช่องตอบกลับ (ส่งข้อความอย่างเดียว)
-// mgr: onSend({ body, status }) · พนักงาน: onSend({ body }) และ onClose(body) เมื่อมีสิทธิ์ปิด (canClose)
-export function TicketBody({ t, onSend, onClose, canReply, canClose, mgr, busy }) {
+// หน้าต่าง Ticket (ใช้ทั้งพนักงานและหัวหน้า): หัวคงที่ (หัวข้อ สถานะ ✕) · ข้อความเลื่อนตรงกลาง · ช่องตอบ/ปุ่มอยู่ล่างเสมอ
+// ปิดหน้าต่างได้ด้วย ✕ / Esc / กดนอกกรอบ · "ปิด Ticket" (จบเรื่อง) แยกไว้ล่าง และต้องยืนยันก่อน
+// mgr: onSend({ body, status }) · พนักงาน: onSend({ body }) และ onClose(note) เมื่อมีสิทธิ์ปิด (canClose)
+export function TicketModal({ t, onDismiss, onSend, onClose, canReply, canClose, mgr, busy, who, msg }) {
   const [body, setBody] = useState("");
   const [closing, setClosing] = useState(false);
   const [note, setNote] = useState("");
+  const [showItems, setShowItems] = useState(false);
+  const scroller = useRef(null), panel = useRef(null);
   const closed = t.status === "closed";
+  const allowClose = !closed && (mgr ? canReply : canClose);
+  const canWrite = canReply && (mgr || !closed);
+  useEffect(() => { const el = scroller.current; if (el) el.scrollTop = el.scrollHeight; }, [t.id, t.msgs.length]);
+  useEffect(() => { setClosing(false); setNote(""); setBody(""); setShowItems(false); }, [t.id]);
+  useEffect(() => {
+    panel.current?.focus();
+    const k = (e) => { if (e.key !== "Escape") return; e.stopPropagation(); if (closing) setClosing(false); else onDismiss(); };
+    window.addEventListener("keydown", k); const ov = document.body.style.overflow; document.body.style.overflow = "hidden";
+    return () => { window.removeEventListener("keydown", k); document.body.style.overflow = ov; };
+  }, [closing, onDismiss]);
   const send = async () => { if (await onSend({ body })) setBody(""); };
   const setStatus = (status) => onSend({ body: "", status });
   const doClose = async () => {
     const ok = mgr ? await onSend({ body: note, status: "closed" }) : await onClose(note);
     if (ok) { setClosing(false); setNote(""); }
   };
-  const allowClose = !closed && (mgr ? canReply : canClose);
+  const nos = t.items.map((x) => x[1] || x[0]);
   return (
-    <div className="tk-body">
-      <div className={"tk-state" + (closed ? " done" : "")}>
-        <div className="tk-state-txt">
-          <span className="muted small">สถานะ</span> <Pill m={TST} k={t.status} />
-          {closed && <span className="small">ปิดเมื่อ {fmtDT(t.closed_at)}{t.closed_by ? ` โดย ${t.closed_by}` : ""}</span>}
+    <div className="tkm-overlay" onMouseDown={(e) => e.target === e.currentTarget && onDismiss()}>
+      <div className="tkm-panel" role="dialog" aria-modal="true" aria-labelledby="tkm-title" tabIndex={-1} ref={panel}>
+        <header className="tkm-head">
+          <div className="tkm-title">
+            <h3 id="tkm-title">{t.subject || (nos.length ? `ออเดอร์ ${nos.slice(0, 3).join(", ")}` : tkRef(t.ref))}</h3>
+            <div className="tkm-meta"><Pill m={TST} k={t.status} /><Pill m={URG} k={t.urgency} /><CatChip t={t} />
+              <span className="muted small">{tkRef(t.ref)} · เปิด {fmtDT(t.created_at)}{who ? ` · ${who}` : ""}</span></div>
+            {closed && <div className="tkm-closed small">ปิดเมื่อ {fmtDT(t.closed_at)}{t.closed_by ? ` โดย ${t.closed_by}` : ""}</div>}
+          </div>
+          <button type="button" className="tkm-x" aria-label="ปิดหน้าต่าง" title="ปิดหน้าต่าง (Esc)" onClick={onDismiss}><X size={20} /></button>
+        </header>
+        <div className="tkm-scroll" ref={scroller}>
+          {nos.length > 0 ? <div className="tkm-orders">
+            <button type="button" className="tkm-orders-btn" aria-expanded={showItems} onClick={() => setShowItems((v) => !v)}>
+              {showItems ? <ChevronDown size={15} /> : <ChevronRight size={15} />} แนบ {thb(nos.length)} ออเดอร์: <b>{nos.slice(0, 4).join(", ")}{nos.length > 4 ? " …" : ""}</b></button>
+            {showItems && <table className="tbl tk-items"><thead><tr><th>เลขออเดอร์</th><th>วันที่สั่งซื้อ</th><th>สถานะตอนเปิด Ticket</th><th className="num">ยอดเงิน</th></tr></thead>
+              <tbody>{t.items.map(([doc, no, d, st, amt]) => <tr key={doc}><td><b>{no || doc}</b></td><td>{fmtDMY(d)}</td><td><Pill m={OST} k={st} /></td><td className="num">฿{thb(Math.round(+amt || 0))}</td></tr>)}</tbody></table>}
+          </div> : <p className="muted small tkm-orders">ไม่ได้แนบออเดอร์</p>}
+          <div className="tk-msgs">
+            <div className={"tk-msg " + (mgr ? "them" : "me")}><small>{fmtDT(t.created_at)} · เปิด Ticket</small><p>{t.note || <span className="muted">ไม่มีรายละเอียดเพิ่ม</span>}</p></div>
+            {t.msgs.map(([staff, by, b, ns, at], i) => (
+              <div key={i} className={"tk-msg " + (staff === !mgr ? "me" : "them") + (ns === "closed" ? " tk-msg-close" : "")}>
+                <small>{fmtDT(at)} · {by}{ns === "closed" ? <> · ปิด Ticket</> : ns ? <> · เปลี่ยนสถานะเป็น <Pill m={TST} k={ns} /></> : null}</small>
+                {b && <p>{b}</p>}
+              </div>))}
+          </div>
         </div>
-        <div className="tk-state-acts">
-          {mgr && canReply && t.status === "open" && <button type="button" className="btn-secondary" disabled={busy} onClick={() => setStatus("doing")}><PlayCircle size={15} /> รับเรื่อง / กำลังดำเนินการ</button>}
-          {mgr && canReply && closed && <button type="button" className="btn-secondary" disabled={busy} onClick={() => setStatus("open")}><RotateCcw size={15} /> เปิด Ticket อีกครั้ง</button>}
-          {allowClose && !closing && <button type="button" className="btn-primary tk-close-btn" disabled={busy} onClick={() => setClosing(true)}><CheckCircle2 size={15} /> ปิด Ticket</button>}
-        </div>
-        {closing && <div className="tk-close-box">
-          <b>ปิด {tkRef(t.ref)}?</b> <span className="muted small">{mgr ? "พนักงานจะเห็นว่าปิดแล้ว และตอบกลับใน Ticket นี้ไม่ได้อีก" : "หัวหน้าจะเห็นว่าคุณปิดเรื่องนี้แล้ว ถ้ามีปัญหาอีกให้เปิด Ticket ใหม่"}</span>
-          <textarea rows={2} value={note} maxLength={2000} placeholder="หมายเหตุตอนปิด (ไม่บังคับ) เช่น ลูกค้าได้รับของแล้ว" onChange={(e) => setNote(e.target.value)} />
-          <div className="tk-reply-row"><button type="button" className="btn-secondary" onClick={() => { setClosing(false); setNote(""); }}>ยกเลิก</button>
-            <button type="button" className="btn-primary tk-close-btn" disabled={busy} onClick={doClose}><CheckCircle2 size={15} /> ยืนยันปิด Ticket</button></div>
-        </div>}
+        <footer className="tkm-foot">
+          {msg && <p className="os-warn" style={{ margin: 0 }}>{msg}</p>}
+          {closing ? <div className="tk-close-box">
+            <b>ปิด {tkRef(t.ref)} เพราะเรื่องจบแล้วใช่ไหม</b>
+            <span className="muted small">{mgr ? "พนักงานจะเห็นว่าปิดแล้ว และตอบกลับใน Ticket นี้ไม่ได้อีก" : "หัวหน้าจะเห็นว่าคุณปิดเรื่องนี้แล้ว ถ้ามีปัญหาอีกให้เปิด Ticket ใหม่"}</span>
+            <textarea rows={2} value={note} maxLength={2000} placeholder="หมายเหตุตอนปิด (ไม่บังคับ) เช่น ลูกค้าได้รับของแล้ว" onChange={(e) => setNote(e.target.value)} autoFocus />
+            <div className="tk-reply-row"><button type="button" className="btn-secondary" onClick={() => { setClosing(false); setNote(""); }}>ยกเลิก</button>
+              <button type="button" className="btn-primary tk-close-btn" disabled={busy} onClick={doClose}><CheckCircle2 size={15} /> ยืนยันปิด Ticket</button></div>
+          </div> : <>
+            {canWrite && <textarea className="tkm-input" rows={2} value={body} maxLength={2000} aria-label="ข้อความตอบกลับ" placeholder={mgr ? "พิมพ์ข้อความตอบพนักงาน" : "พิมพ์ข้อความถึงหัวหน้า"} onChange={(e) => setBody(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && body.trim() && !busy) send(); }} />}
+            {!canWrite && closed && <p className="muted small" style={{ margin: 0 }}>Ticket นี้ปิดแล้ว{mgr ? "" : " · ถ้ามีปัญหาอีก เปิด Ticket ใหม่ได้ที่ปุ่ม เปิด Ticket ใหม่"}</p>}
+            <div className="tk-reply-row">
+              {mgr && canReply && t.status === "open" && <button type="button" className="btn-secondary" disabled={busy} onClick={() => setStatus("doing")}><PlayCircle size={15} /> รับเรื่อง / กำลังดำเนินการ</button>}
+              {mgr && canReply && closed && <button type="button" className="btn-secondary" disabled={busy} onClick={() => setStatus("open")}><RotateCcw size={15} /> เปิด Ticket อีกครั้ง</button>}
+              {allowClose && <button type="button" className="btn-secondary tk-close-out" disabled={busy} onClick={() => setClosing(true)}><CheckCircle2 size={15} /> ปิด Ticket</button>}
+              {canWrite && <button type="button" className="btn-primary" disabled={busy || !body.trim()} onClick={send}><Send size={15} /> {busy ? "กำลังส่ง…" : "ส่งข้อความ"}</button>}
+            </div>
+          </>}
+        </footer>
       </div>
-      {t.items.length > 0 && <table className="tbl tk-items"><thead><tr><th>เลขออเดอร์</th><th>วันที่สั่งซื้อ</th><th>สถานะตอนเปิด Ticket</th><th className="num">ยอดเงิน</th></tr></thead>
-        <tbody>{t.items.map(([doc, no, d, s, amt]) => <tr key={doc}><td><b>{no || doc}</b></td><td>{fmtDMY(d)}</td><td><Pill m={OST} k={s} /></td><td className="num">฿{thb(Math.round(+amt || 0))}</td></tr>)}</tbody></table>}
-      <div className="tk-msgs">
-        <div className="tk-msg me"><small>{fmtDT(t.created_at)} · เปิด Ticket · <Pill m={URG} k={t.urgency} /></small><p>{t.note || <span className="muted">ไม่มีหมายเหตุ</span>}</p></div>
-        {t.msgs.map(([staff, who, b, ns, at], i) => (
-          <div key={i} className={"tk-msg" + (staff ? " me" : " sup") + (ns === "closed" ? " tk-msg-close" : "")}>
-            <small>{fmtDT(at)} · {who}{ns === "closed" ? <> · ปิด Ticket</> : ns ? <> · เปลี่ยนสถานะเป็น <Pill m={TST} k={ns} /></> : null}</small>
-            {b && <p>{b}</p>}
-          </div>))}
-      </div>
-      {canReply && (mgr || !closed) && <div className="tk-reply">
-        <textarea rows={2} value={body} maxLength={2000} placeholder={mgr ? "ตอบกลับพนักงาน" : "เพิ่มข้อความถึงหัวหน้า"} onChange={(e) => setBody(e.target.value)} />
-        <div className="tk-reply-row">
-          <button type="button" className="btn-primary" disabled={busy || !body.trim()} onClick={send}><Send size={15} /> ส่งข้อความ</button>
-        </div>
-      </div>}
     </div>
   );
 }
