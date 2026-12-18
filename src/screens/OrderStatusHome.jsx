@@ -3,14 +3,13 @@
 import { useState, useEffect, useMemo } from "react";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Cell } from "recharts";
 import { Package } from "lucide-react";
-import { thb, addDays, monthStart } from "../lib/helpers";
+import { thb, addDays, monthStart, fmtDMY } from "../lib/helpers";
 import { returnsDailyStats, statusOf } from "./SalesAnalytics";
 
 const ST = [["dl", "จัดส่งสำเร็จ", "#0E8A6A"], ["tr", "อยู่ระหว่างขนส่ง", "#3E7CB1"], ["rt", "ตีกลับ", "#B8791F"], ["cn", "ยกเลิก", "#667085"]];
 const MON = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 const money = (v) => (v == null || !Number.isFinite(v) ? "—" : `฿${thb(Math.round(v))}`);
 const pc = (v) => (v == null || !Number.isFinite(v) ? "—" : `${(v * 100).toFixed(1)}%`);
-const dl = (s) => `${+s.slice(8)}/${+s.slice(5, 7)}`;
 const monEnd = (m) => addDays(monthStart(addDays(m, 32)), -1);
 
 // from = วันที่ 1 ของเดือน · fallback: เดือนนี้ยังไม่มีข้อมูล ให้แสดงเดือนล่าสุดที่มีข้อมูลแทน (หน้าพนักงาน)
@@ -34,7 +33,7 @@ export default function OrderStatusHome({ supabase, from, team = "", fallback = 
   const T = useMemo(() => (R ? statusOf(R) : null), [R]);
   const mLabel = `${MON[+rng.slice(5, 7) - 1]} ${+rng.slice(0, 4) + 543}`;
   const head = <div className="card-head-row"><h4 style={{ margin: 0 }}><Package size={16} style={{ verticalAlign: -3 }} /> สถานะออเดอร์ {mLabel}{rng !== from ? " (ข้อมูลล่าสุด)" : ""}</h4>
-    <span className="muted small">{R?.lastD ? `จาก BC ข้อมูลถึง ${dl(R.lastD)} · นับตามวันที่สั่งซื้อ` : ""}</span>
+    <span className="muted small">{R?.lastD ? `จาก BC ข้อมูลถึง ${fmtDMY(R.lastD)} · นับตามวันที่สั่งซื้อ` : ""}</span>
     {onMore && <button type="button" className="btn-link" onClick={onMore}>{moreLabel}</button>}</div>;
   if (!rd) return <div className="card os-home">{head}<p className="muted">กำลังโหลด…</p></div>;
   if (!R || !T || !T.to) return <div className="card os-home">{head}<p className="muted">{rd.err ? "โหลดข้อมูลสถานะออเดอร์ไม่สำเร็จ" : "ยังไม่มีข้อมูลสถานะออเดอร์ในเดือนนี้ ผู้ดูแลนำเข้าไฟล์ Sales Lines จาก BC ที่เมนู นำเข้าข้อมูล"}</p></div>;

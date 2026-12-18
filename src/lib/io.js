@@ -14,6 +14,9 @@ export const readWorkbook = (file) => new Promise((resolve, reject) => {
   if (isCsv) reader.readAsText(file, "utf-8"); else reader.readAsArrayBuffer(file);
 });
 
+// วันที่แบบ ISO → เซลล์วันที่จริงของ Excel (มีปีครบ เรียงและกรองได้)
+export const xlDate = (iso) => { if (!iso) return ""; const [y, m, d] = String(iso).slice(0, 10).split("-").map(Number); return { t: "n", v: (Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 864e5, z: "dd/mm/yyyy" }; };
+
 // sheets: [{ name, aoa, widths? }]  (aoa = array of rows)
 export function downloadXlsx(fileName, sheets) {
   const wb = XLSX.utils.book_new();

@@ -34,6 +34,8 @@ export const monthStart = (iso) => iso.slice(0, 8) + "01";
 export const monthEnd = (iso) => { const [y, m] = iso.split("-").map(Number); return isoDate(y, m, daysInMonth(y, m)); };
 export const fmtDate = (iso) => { if (!iso) return "-"; const [y, m, d] = iso.split("-").map(Number); return `${d} ${TH_MONTHS_SHORT[m - 1]} ${y + 543}`; };
 export const fmtDateDow = (iso) => (iso ? `${TH_DOW[dowOf(iso)]} ${fmtDate(iso)}` : "-");
+// วัน/เดือน/ปี พ.ศ. ครบ เช่น 09/12/2569 (ใช้กับวันที่จาก BC ทุกจุดของสถานะออเดอร์)
+export const fmtDMY = (iso) => { if (!iso) return ""; const [y, m, d] = String(iso).slice(0, 10).split("-"); return `${d}/${m}/${+y + 543}`; };
 export const fmtShort = (iso) => { if (!iso) return ""; const [, m, d] = iso.split("-").map(Number); return `${d} ${TH_MONTHS_SHORT[m - 1]}`; };
 export const fmtMonth = (y, m) => `${TH_MONTHS_FULL[m - 1]} ${y + 543}`;
 export const fmtTime = (t) => (t ? String(t).slice(0, 5).replace(/^00:00$/, "24:00") : "");

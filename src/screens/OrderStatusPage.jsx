@@ -3,16 +3,15 @@
 import { useState, useEffect, useMemo } from "react";
 import { Download, Package } from "lucide-react";
 import SortTable from "../components/SortTable";
-import { thb, todayIso, fmtDateDow, errText } from "../lib/helpers";
+import { thb, todayIso, fmtDateDow, fmtDMY, errText } from "../lib/helpers";
 import DateRangeBar, { monthRange } from "../components/DateRangeBar";
-import { downloadXlsx } from "../lib/io";
+import { downloadXlsx, xlDate } from "../lib/io";
 import { OrderStatus, statusOf } from "./SalesAnalytics";
 
 const ST = [["dl", "จัดส่งสำเร็จ", "#0E8A6A"], ["tr", "อยู่ระหว่างขนส่ง", "#3E7CB1"], ["rt", "ตีกลับ", "#B8791F"], ["cn", "ยกเลิก", "#667085"]];
 const STN = Object.fromEntries(ST.map(([k, l, c]) => [k, { l, c }]));
 const money = (v) => (v == null || !Number.isFinite(+v) ? "—" : `฿${thb(Math.round(v))}`);
 const pc = (v) => (v == null || !Number.isFinite(v) ? "—" : `${(v * 100).toFixed(1)}%`);
-const dshort = (s) => (s ? `${+s.slice(8)}/${+s.slice(5, 7)}` : "");
 const Badge = ({ s }) => <span className="os-badge" style={{ background: STN[s]?.c || "#999" }}>{STN[s]?.l || s}</span>;
 
 export default function OrderStatusPage({ app }) {
@@ -73,13 +72,13 @@ export default function OrderStatusPage({ app }) {
   const exportXlsx = () => {
     const sel = [day && `วันที่ ${day}`, st && STN[st].l, emp && people.get(emp)?.emp_code, team && `ทีม ${team}`].filter(Boolean).join(" ");
     const head = ["วันที่สั่งซื้อ", "เลขออเดอร์", "รหัสพนักงาน", "ชื่อเล่น", "ทีม", "สถานะ", "สถานะใน BC", "ยอดเงิน (รวม VAT)", "วันที่ตีกลับ (ใบ SR)", ...(hasRs ? ["สาเหตุ / หมายเหตุ"] : []), ...(hasSd ? ["วันที่จัดส่ง"] : [])];
-    const rows = [...view].sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : a.no < b.no ? -1 : 1)).map((o) => { const p = people.get(o.e); return [o.d, o.no, p?.emp_code || "", p?.nickname || "", o.team, STN[o.s]?.l || o.s, o.bs, o.amt, o.rdt, ...(hasRs ? [o.rs] : []), ...(hasSd ? [o.sd] : [])]; });
+    const rows = [...view].sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : a.no < b.no ? -1 : 1)).map((o) => { const p = people.get(o.e); return [xlDate(o.d), o.no, p?.emp_code || "", p?.nickname || "", o.team, STN[o.s]?.l || o.s, o.bs, o.amt, xlDate(o.rdt), ...(hasRs ? [o.rs] : []), ...(hasSd ? [xlDate(o.sd)] : [])]; });
     const sum = (list, k) => { const m = new Map(); for (const o of list) { const key = k(o); const x = m.get(key) || { n: 0, a: 0, dl: 0, tr: 0, rt: 0, cn: 0, adl: 0, atr: 0, art: 0, acn: 0 }; x.n++; x.a += o.amt; x[o.s]++; x["a" + o.s] += o.amt; m.set(key, x); } return m; };
     const line = (x) => [x.n, x.dl, x.tr, x.rt, x.cn, Math.round(x.a * 100) / 100, Math.round(x.adl * 100) / 100, Math.round(x.atr * 100) / 100, Math.round(x.art * 100) / 100, Math.round(x.acn * 100) / 100];
     const sh = ["ออเดอร์ทั้งหมด", "จัดส่งสำเร็จ", "อยู่ระหว่างขนส่ง", "ตีกลับ", "ยกเลิก", "ยอดเงินทั้งหมด", "ยอด จัดส่งสำเร็จ", "ยอด อยู่ระหว่างขนส่ง", "ยอด ตีกลับ", "ยอด ยกเลิก"];
     const base = orders.filter((o) => !day || o.d === day);
     const byP = [...sum(base, (o) => o.e)].map(([e, x]) => { const p = people.get(e); return [p?.emp_code || "", p?.nickname || "", p?.team || "", ...line(x)]; }).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
-    const byD = [...sum(base, (o) => o.d)].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([d, x]) => [d, ...line(x)]);
+    const byD = [...sum(base, (o) => o.d)].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([d, x]) => [xlDate(d), ...line(x)]);
     downloadXlsx(`สถานะออเดอร์ ${from === to ? from : `${from} ถึง ${to}`}${sel ? " " + sel : ""}.xlsx`, [
       { name: "รายออเดอร์", aoa: [head, ...rows], widths: [12, 22, 22, 12, 14, 8, 16, 14, 14, 14] },
       { name: "รายคน", aoa: [["รหัสพนักงาน", "ชื่อเล่น", "ทีม", ...sh], ...byP], widths: [12, 14, 8, ...sh.map(() => 13)] },
@@ -103,7 +102,7 @@ export default function OrderStatusPage({ app }) {
           {emp && <button type="button" className="btn-link" onClick={() => setEmp("")}>ดูทุกคน</button>}
         </div>
         <p className="muted small" style={{ margin: "8px 0 0" }}>จากไฟล์ Sales Lines ของ BC ที่นำเข้าที่เมนู นำเข้าข้อมูล · นับตามวันที่สั่งซื้อ · ข้อมูลถึง {L?.last_date ? fmtDateDow(L.last_date) : "—"}{empName ? ` · กำลังดู ${empName}` : ""}</p>
-        {L && L.missing?.length > 0 && <p className="os-warn">วันที่ {L.missing.map(dshort).join(", ")} นำเข้าก่อนระบบเก็บเลขออเดอร์ ตัวเลขรวมยังถูกต้อง แต่ยังไม่มีรายการเลขออเดอร์ · นำเข้าไฟล์ Sales Lines ของวันเหล่านั้นใหม่อีกครั้งเพื่อดูและ Export เลขออเดอร์</p>}
+        {L && L.missing?.length > 0 && <p className="os-warn">วันที่ {L.missing.map(fmtDMY).join(", ")} นำเข้าก่อนระบบเก็บเลขออเดอร์ ตัวเลขรวมยังถูกต้อง แต่ยังไม่มีรายการเลขออเดอร์ · นำเข้าไฟล์ Sales Lines ของวันเหล่านั้นใหม่อีกครั้งเพื่อดูและ Export เลขออเดอร์</p>}
       </div>
 
       {!rd ? <div className="card"><p className="muted">กำลังโหลด…</p></div>
@@ -135,14 +134,14 @@ export default function OrderStatusPage({ app }) {
         {!L ? <p className="muted">กำลังโหลด…</p>
           : <SortTable rows={view} rowKey={(o) => o.id} limit={500} initialSort={{ key: "d", dir: -1 }} minWidth={1080}
               emptyText={orders.length ? "ไม่พบออเดอร์ตามตัวกรอง" : "ยังไม่มีเลขออเดอร์ในช่วงนี้ · นำเข้าไฟล์ Sales Lines ใหม่ที่เมนู นำเข้าข้อมูล"} columns={[
-              { key: "d", label: "วันที่สั่งซื้อ", value: (o) => o.d + o.no, render: (o) => dshort(o.d) },
+              { key: "d", label: "วันที่สั่งซื้อ", value: (o) => o.d + o.no, render: (o) => fmtDMY(o.d) },
               { key: "no", label: "เลขออเดอร์", render: (o) => <b>{o.no}</b> },
               { key: "name", label: "พนักงาน", render: (o) => <span>{o.name} <span className="muted small">{o.team}</span></span> },
               { key: "s", label: "สถานะ", value: (o) => ST.findIndex(([k]) => k === o.s), render: (o) => <Badge s={o.s} /> },
               { key: "bs", label: "สถานะใน BC" },
               { key: "amt", label: "ยอดเงิน", num: true, render: (o) => money(o.amt) },
-              { key: "rdt", label: "วันที่ตีกลับ (SR)", value: (o) => o.rdt || null, render: (o) => (o.s === "rt" ? (o.rdt ? dshort(o.rdt) : <span className="muted small">ยังไม่มีใบ SR</span>) : "") },
-              ...(hasSd ? [{ key: "sd", label: "วันที่จัดส่ง", value: (o) => o.sd || null, render: (o) => dshort(o.sd) }] : []),
+              { key: "rdt", label: "วันที่ตีกลับ (SR)", value: (o) => o.rdt || null, render: (o) => (o.s === "rt" ? (o.rdt ? fmtDMY(o.rdt) : <span className="muted small">ยังไม่มีใบ SR</span>) : "") },
+              ...(hasSd ? [{ key: "sd", label: "วันที่จัดส่ง", value: (o) => o.sd || null, render: (o) => fmtDMY(o.sd) }] : []),
               ...(hasRs ? [{ key: "rs", label: "สาเหตุ / หมายเหตุ" }] : []),
             ]} />}
         <p className="muted small" style={{ marginTop: 8 }}>ยอดเงินต่อออเดอร์ไม่รวมบรรทัดที่ยกเลิก (ยกเว้นออเดอร์ที่ยกเลิกทั้งใบ) · ออเดอร์ที่มีคนขาย 2 คน แสดงแยกแถวตามส่วนของแต่ละคน · Export ได้ทุกแถวตามตัวกรอง พร้อมแผ่นสรุปรายคนและรายวัน</p>

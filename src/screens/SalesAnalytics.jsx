@@ -6,7 +6,7 @@ import { ResponsiveContainer, ComposedChart, BarChart, ScatterChart, Scatter, Li
 import { TrendingUp, TrendingDown, AlertTriangle, Lightbulb, ThumbsUp, ThumbsDown } from "lucide-react";
 import { Modal } from "../ui";
 import SortTable from "../components/SortTable";
-import { thb } from "../lib/helpers";
+import { thb, fmtDMY } from "../lib/helpers";
 import { sum, mean, median, sd, cv, linreg, corr, histogram, rolling, quantile, corrWord, cvWord } from "../lib/salesStats";
 
 const C = { blue: "#3E7CB1", amber: "#B8791F", green: "#0E8A6A", red: "#C1443B", gray: "#667085", purple: "#6A4CE2", light: "#C9D7E8" };
@@ -15,7 +15,7 @@ const money = (v) => (v == null || !Number.isFinite(v) ? "—" : `฿${thb(Math.
 const pct = (v, d = 1) => (v == null || !Number.isFinite(v) ? "—" : `${(v * 100).toFixed(d)}%`);
 const sgn = (v, d = 1) => (v == null || !Number.isFinite(v) ? "—" : `${v > 0 ? "+" : ""}${(v * 100).toFixed(d)}%`);
 const kfmt = (v) => (Math.abs(v) >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : Math.abs(v) >= 1000 ? `${Math.round(v / 1000)}k` : `${Math.round(v)}`);
-const dl = (s) => `${+s.slice(8)}/${+s.slice(5, 7)}`;
+const dl = fmtDMY;
 const DOW = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
 const DOWF = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"];
 const MON = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
@@ -435,7 +435,7 @@ function ReturnsHeatmap({ rd, from, to, onPick, solo = false, kind = "ret" }) {
       <h4 style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>{solo ? K.solo : K.team}
         <span className="seg" style={{ margin: 0 }}>{[["o", "% ออเดอร์"], ["a", "% ยอดเงิน"]].map(([k, l]) => <button key={k} type="button" className={"seg-btn" + (by === k ? " on" : "")} onClick={() => setBy(k)}>{l}</button>)}</span> <span className="muted small">{K.hint} · ชี้ช่องเพื่อดูทั้งจำนวนและยอดเงิน · วันที่มี * = ภายใน 14 วันล่าสุด ตัวเลขยังไม่นิ่ง{!solo && onPick ? " · กดแถวเพื่อดูรายคน" : ""}</span></h4>
       <div className="preview-scroll">
-        <table className="tbl sort-tbl" style={{ fontSize: 12, minWidth: 260 + H.days.length * 52 }}>
+        <table className="tbl sort-tbl" style={{ fontSize: 12, minWidth: 260 + H.days.length * 76 }}>
           <thead><tr>{th("name", "พนักงาน")}{H.days.map((d) => th("d:" + d, `${dl(d)}${H.fresh(d) ? "*" : ""}`))}{th("rate", "รวมช่วง")}{K.cols.map(([k, l]) => th(k, l))}</tr></thead>
           <tbody>
             {rows.map((r) => <tr key={r.id} className={onPick ? "row-click" : undefined} onClick={onPick ? () => onPick(r.id) : undefined}>

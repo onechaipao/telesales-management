@@ -3,13 +3,12 @@
 import { useState, useEffect, useMemo } from "react";
 import { Package, AlertTriangle, ThumbsUp, Truck, RotateCcw, XCircle } from "lucide-react";
 import SortTable from "../components/SortTable";
-import { thb, todayIso, errText } from "../lib/helpers";
+import { thb, todayIso, errText, fmtDMY } from "../lib/helpers";
 import DateRangeBar, { monthRange } from "../components/DateRangeBar";
 
 const ST = { dl: ["จัดส่งสำเร็จ", "#0E8A6A"], tr: ["อยู่ระหว่างขนส่ง", "#3E7CB1"], rt: ["ตีกลับ", "#B8791F"], cn: ["ยกเลิก", "#667085"] };
 const money = (v) => (v == null || !Number.isFinite(+v) ? "—" : `฿${thb(Math.round(v))}`);
 const pc = (v) => (v == null || !Number.isFinite(v) ? "—" : `${(v * 100).toFixed(1)}%`);
-const dshort = (s) => (s ? `${+s.slice(8)}/${+s.slice(5, 7)}` : "");
 const days = (a, b) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 864e5);
 const Badge = ({ s }) => <span className="os-badge" style={{ background: ST[s]?.[1] || "#999" }}>{ST[s]?.[0] || s}</span>;
 const LATE = 3;
@@ -102,7 +101,7 @@ export default function StaffOrderStatus({ supabase }) {
   const problem = (o) => {
     const extra = o.rs ? <div className="muted small">{o.rs}</div> : null;
     if (o.s === "tr") return <span>ยังไม่ถึงลูกค้า · <b style={o.late ? { color: "#B42318" } : null}>{o.age} วัน</b>{o.late ? " เร่งประสานขนส่ง" : ""}{extra}</span>;
-    if (o.s === "rt") return <span>{o.rdt ? `ใบ SR ${dshort(o.rdt)}` : <span className="muted">ยังไม่มีใบ SR</span>}{extra}</span>;
+    if (o.s === "rt") return <span>{o.rdt ? `ใบ SR ${fmtDMY(o.rdt)}` : <span className="muted">ยังไม่มีใบ SR</span>}{extra}</span>;
     return <span>ยกเลิกทั้งออเดอร์{extra}</span>;
   };
   const TONE = { warn: "#B8791F", bad: "#B42318", good: "#0E8A6A" };
@@ -111,7 +110,7 @@ export default function StaffOrderStatus({ supabase }) {
     <div className="sx-stack os-page">
       <div className="card">
         <div className="card-head-row"><h4 style={{ margin: 0 }}><Package size={16} style={{ verticalAlign: -3 }} /> ออเดอร์ของฉัน</h4>{picker}
-          <span className="muted small">สถานะ ณ การนำเข้าล่าสุด{d.imported_at ? ` (${dshort(d.imported_at.slice(0, 10))})` : ""} · นับตามวันที่สั่งซื้อ</span></div>
+          <span className="muted small">สถานะ ณ การนำเข้าล่าสุด{d.imported_at ? ` (${fmtDMY(d.imported_at.slice(0, 10))})` : ""} · นับตามวันที่สั่งซื้อ</span></div>
         {(d.missing || []).length > 0 && <p className="os-warn">มี {d.missing.length} วันที่ยังไม่มีเลขออเดอร์ (ผู้ดูแลยังไม่นำเข้าไฟล์ใหม่) ตัวเลขรวมครบแล้ว แต่รายการด้านล่างอาจยังไม่ครบ</p>}
         <div className="os-tiles">{tiles.map(([l, c, n, amt, sub]) => <div key={l} className="os-tile" style={{ borderTopColor: c }}><span>{l}</span><b style={{ color: c }}>{thb(n)}</b><small>{money(amt)}</small><small className="muted">{sub}</small></div>)}</div>
         {!t && <p className="muted small" style={{ marginTop: 8 }}>ยังไม่แสดงค่าเฉลี่ยทีม เพราะทีมมีข้อมูลน้อยกว่า 3 คน</p>}
@@ -137,7 +136,7 @@ export default function StaffOrderStatus({ supabase }) {
         </div>
         <SortTable rows={view} rowKey={(o) => o.id} limit={500} initialSort={{ key: "d", dir: -1 }} minWidth={860}
           emptyText={orders.length ? "ไม่มีออเดอร์ในกลุ่มนี้" : "ไม่มีออเดอร์ที่ยังไม่สำเร็จ หรือยังไม่มีเลขออเดอร์ในช่วงนี้"} columns={[
-            { key: "d", label: "วันที่สั่งซื้อ", value: (o) => o.d + o.no, render: (o) => dshort(o.d) },
+            { key: "d", label: "วันที่สั่งซื้อ", value: (o) => o.d + o.no, render: (o) => fmtDMY(o.d) },
             { key: "no", label: "เลขออเดอร์", render: (o) => <b>{o.no}</b> },
             { key: "s", label: "สถานะ", value: (o) => o.s, render: (o) => <Badge s={o.s} /> },
             { key: "p", label: "ปัญหา", value: (o) => (o.s === "tr" ? 1000 + (o.age || 0) : o.s === "rt" ? 500 : 0), render: problem },
