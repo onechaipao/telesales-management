@@ -6,8 +6,8 @@ exception when others then if sqlerrm like 'FAIL%' then raise; end if;
   if sqlerrm not like '%' || expect || '%' then raise exception 'FAIL ข้อความผิด "%" (คาด "%")', sqlerrm, expect; end if; end; $$;
 select set_config('request.headers', '{}', false);
 -- ให้ลีดหนึ่งอยู่ในมือ ดา
-update public.lead_rounds set employee_id = 'e0000000-0000-0000-0000-000000000003', status = 'assigned' where id = (select id from public.lead_rounds order by id limit 1);
-select set_config('t.round', (select id::text from public.lead_rounds order by id limit 1), false);
+select set_config('t.round', (select r.id::text from public.lead_rounds r where not exists (select 1 from public.lead_rounds o where o.lead_id = r.lead_id and o.id <> r.id and o.status <> 'closed') order by r.id limit 1), false);
+update public.lead_rounds set employee_id = 'e0000000-0000-0000-0000-000000000003', status = 'assigned' where id = current_setting('t.round')::uuid;
 set role authenticated;
 do $$ declare rid uuid := current_setting('t.round')::uuid; j jsonb; pid uuid; s1 uuid; h record; c int; begin
   perform pg_temp.as_user('a0000000-0000-0000-0000-000000000001');

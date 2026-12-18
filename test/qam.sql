@@ -66,3 +66,49 @@ begin
   if (public.qam_status() ->> 'connected')::boolean then raise exception 'FAIL disconnect'; end if;
   raise notice 'OK QAM collect: only TSM employees kept, overview, errors logged, staff sees own staff_view only, disconnect';
 end $$;
+
+-- คิว: ส่งทีละเดือน · 5xx ลองใหม่ไม่เกิน 3 ครั้ง · แนวโน้มรวมเดือนที่เก็บไว้
+reset role;
+delete from public.qam_sync_log;
+set role authenticated;
+do $$ declare c0 bigint; c bigint; i int;
+begin
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000001');
+  perform public.qam_connect('https://abcqam.supabase.co/', 'anon-public', 'qam_secret_123');
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000002');
+  if public.qam_sync_months(3) <> 3 then raise exception 'FAIL months'; end if;
+  perform public.qam_sync_months(3);  -- กดซ้ำไม่เพิ่มคิว
+  if (select count(*) from public.qam_sync_log) <> 3 then raise exception 'FAIL dedupe %', (select count(*) from public.qam_sync_log); end if;
+  if (select count(*) from public.qam_sync_log where status = 'PENDING') <> 1 then raise exception 'FAIL one in flight'; end if;
+  perform pg_temp.fails($q$select public.qam_pump()$q$, 'permission denied');
+  raise notice 'OK QAM queue: one month at a time, no duplicates';
+end $$;
+reset role;
+do $$ declare l record; k int := 0;
+begin
+  -- เดือนแรก: QAM timeout 3 ครั้ง → ERROR แล้วไปเดือนต่อไป · เดือนอื่นตอบสำเร็จ
+  loop
+    select * into l from public.qam_sync_log where status = 'PENDING' order by id limit 1;
+    exit when l is null; k := k + 1; if k > 10 then raise exception 'FAIL loop'; end if;
+    if l.month = date_trunc('month', (now() at time zone 'Asia/Bangkok')::date)::date then
+      insert into net._http_response values (l.request_id, 500, '{"code":"57014","message":"canceling statement due to statement timeout"}', null);
+    else
+      insert into net._http_response values (l.request_id, 200, jsonb_build_object('month', to_char(l.month, 'YYYY-MM'), 'people', jsonb_build_array(
+        jsonb_build_object('emp_code', 'CTLS_0002', 'department', 'TELE', 'staff_view', jsonb_build_object('qa_score', 0.7 + extract(month from l.month) / 100.0, 'evaluations', 4))))::text, null);
+    end if;
+    perform public.qam_collect();
+  end loop;
+  if (select tries from public.qam_sync_log where month = date_trunc('month', (now() at time zone 'Asia/Bangkok')::date)::date) <> 3
+     or (select status from public.qam_sync_log where month = date_trunc('month', (now() at time zone 'Asia/Bangkok')::date)::date) <> 'ERROR' then raise exception 'FAIL retry cap'; end if;
+  if (select count(*) from public.qam_sync_log where status = 'DONE') <> 2 then raise exception 'FAIL others done'; end if;
+  raise notice 'OK QAM retry: 3 tries then next month';
+end $$;
+set role authenticated;
+do $$ declare j jsonb;
+begin
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000003');  -- ดา (CTLS_0002)
+  j := public.my_qa_detail((date_trunc('month', (now() at time zone 'Asia/Bangkok')::date) - interval '1 month')::date);
+  if jsonb_array_length(j -> 'view' -> 'trend') < 2 then raise exception 'FAIL trend from stored months %', j -> 'view' -> 'trend'; end if;
+  raise notice 'OK QA trend built from stored months';
+end $$;
+reset role;

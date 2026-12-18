@@ -51,7 +51,10 @@ export function SalesQuality({ supabase, askSup }) {
   const a = useMemo(() => (d?.view?.evaluations ? analyze(d.view, d.criteria || [], d.team_avg || {}, max, d.advice || {}) : null), [d]);
   const head = (
     <div className="sx-row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-      <div className="seg">{[0, 1, 2, 3, 4, 5].map((i) => <button key={i} className={"seg-btn" + (k === i ? " on" : "")} onClick={() => setK(i)}>{i === 0 ? "เดือนนี้" : mLabel(monthOf(i))}</button>)}</div>
+      <div className="seg">{[0, 1, 2, 3, 4, 5].map((i) => <button key={i} className={"seg-btn" + (k === i ? " on" : "")} onClick={() => setK(i)}>{i === 0 ? "เดือนนี้" : mLabel(monthOf(i))}</button>)}
+        <select className={"seg-sel" + (k >= 6 ? " on" : "")} value={k >= 6 ? k : ""} onChange={(e) => e.target.value && setK(+e.target.value)} aria-label="เดือนเก่ากว่า">
+          <option value="">เก่ากว่า…</option>{[6, 7, 8, 9, 10, 11].map((i) => <option key={i} value={i}>{mLabel(monthOf(i))}</option>)}
+        </select></div>
       {d?.fetched_at && <span className="muted small">ข้อมูลจาก QAM · {new Date(d.fetched_at).toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" })}</span>}
     </div>
   );

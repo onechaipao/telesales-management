@@ -13,7 +13,8 @@ const LEVEL = { "Critical Error": "#C1443B", "Risk Case": "#B2730D", Excellent: 
 const CASE = { OPEN: "เปิดเคส", IN_PROGRESS: "กำลังดำเนินการ", FOLLOW_UP: "ติดตามผล", CLOSED: "ปิดแล้ว" };
 const pct = (v) => (v == null ? "–" : `${(Number(v) * 100).toFixed(1)}%`);
 const bkkToday = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
-const monthOf = (kind) => { const [y, m] = bkkToday().split("-").map(Number); return new Date(Date.UTC(y, m - 1 - (kind === "prev" ? 1 : 0), 1)).toISOString().slice(0, 10); };
+const offsetOf = (kind) => (kind === "prev" ? 1 : kind === "this" ? 0 : +kind || 0);
+const monthOf = (kind) => { const [y, m] = bkkToday().split("-").map(Number); return new Date(Date.UTC(y, m - 1 - offsetOf(kind), 1)).toISOString().slice(0, 10); };
 const monthName = (iso) => new Date(iso).toLocaleDateString("th-TH", { month: "long", year: "numeric" });
 const asOf = (t) => (t ? new Date(t).toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" }) : "");
 
@@ -21,7 +22,16 @@ const Badge = ({ label, color }) => <span className="pill" style={{ background: 
 export const QualityBadge = ({ q }) => { const [l, c] = QUALITY[q] || QUALITY.NO_DATA; return <Badge label={l} color={c} />; };
 const LevelBadge = ({ level }) => (level ? <Badge label={level} color={LEVEL[level] || "#667085"} /> : <span className="muted small">–</span>);
 const Tile = ({ label, value, sub, color = "var(--ink)" }) => <div className="qa-tile" style={{ borderTopColor: color }}><div className="qa-tile-l">{label}</div><div className="qa-tile-v">{value}</div>{sub && <div className="qa-tile-s">{sub}</div>}</div>;
-const MonthSeg = ({ value, onChange }) => <div className="seg" style={{ margin: 0 }}>{[["this", "เดือนนี้"], ["prev", "เดือนก่อน"]].map(([k, l]) => <button key={k} type="button" className={"seg-btn" + (value === k ? " on" : "")} onClick={() => onChange(k)}>{l}</button>)}</div>;
+// เดือนนี้ / เดือนก่อน เป็นปุ่ม · ย้อนหลังได้ถึง 12 เดือนจากรายการ
+const MonthSeg = ({ value, onChange }) => {
+  const o = offsetOf(value);
+  return <div className="seg" style={{ margin: 0 }}>
+    {[["this", "เดือนนี้"], ["prev", "เดือนก่อน"]].map(([k, l]) => <button key={k} type="button" className={"seg-btn" + (o === offsetOf(k) ? " on" : "")} onClick={() => onChange(k)}>{l}</button>)}
+    <select className={"seg-sel" + (o >= 2 ? " on" : "")} value={o >= 2 ? o : ""} onChange={(e) => e.target.value && onChange(+e.target.value)} aria-label="เดือนย้อนหลัง">
+      <option value="">ย้อนหลัง…</option>{Array.from({ length: 10 }, (_, i) => i + 2).map((i) => <option key={i} value={i}>{monthName(monthOf(i))}</option>)}
+    </select>
+  </div>;
+};
 
 // รายละเอียดหนึ่งคน · sup = false แสดงเฉพาะส่วนที่พนักงานเห็นได้
 export function PersonView({ staffView, supView = null }) {
@@ -107,9 +117,9 @@ export default function QaScores({ app }) {
   useEffect(() => { load(); }, [load]);
 
   const syncBack = async () => {
-    setBusy(true); const { error } = await supabase.rpc("qam_sync_months", { p_months: 6 }); setBusy(false);
+    setBusy(true); const { error } = await supabase.rpc("qam_sync_months", { p_months: 12 }); setBusy(false);
     if (error) return fail("สั่งดึงข้อมูลไม่สำเร็จ: " + error.message);
-    flash("ขอข้อมูล 6 เดือนล่าสุดจาก QAM แล้ว จะเข้ามาภายในไม่กี่นาที (กดโหลดใหม่)");
+    flash("ขอข้อมูล 12 เดือนจาก QAM แล้ว ระบบดึงทีละเดือน เดือนละราว 1 นาที (กดโหลดใหม่เพื่อดูความคืบหน้า)");
   };
   const syncNow = async () => {
     setBusy(true); const { error } = await supabase.rpc("qam_sync_now"); setBusy(false);
@@ -143,7 +153,7 @@ export default function QaScores({ app }) {
         <select value={team} onChange={(e) => setTeam(e.target.value)} aria-label="ทีม"><option value="">ทุกทีม</option>{teams.map((t) => <option key={t.code} value={t.code}>{t.name}</option>)}</select>
         <button className="btn-secondary" onClick={load}><RefreshCw size={14} /> โหลดใหม่</button>
         {canSync && status?.connected && <button className="btn-secondary" onClick={syncNow} disabled={busy}>ดึงข้อมูลตอนนี้</button>}
-        {canSync && status?.connected && <button className="btn-ghost" onClick={syncBack} disabled={busy}>ดึงย้อนหลัง 6 เดือน</button>}
+        {canSync && status?.connected && <button className="btn-ghost" onClick={syncBack} disabled={busy}>ดึงย้อนหลัง 12 เดือน</button>}
         {perms.manageUsers && <button className="btn-secondary" onClick={() => setStaffSet(true)}><Eye size={14} /> สิ่งที่พนักงานเห็น</button>}
         {perms.manageUsers && <button className="btn-secondary" onClick={() => setConn(true)}><Link2 size={14} /> เชื่อม QAM</button>}
       </PageHead>

@@ -293,6 +293,8 @@ nav { display:flex; flex-direction:column; gap:2px; }
 .seg { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:0 0 16px; }
 .seg-btn { background:#fff; border:1px solid var(--border); border-radius:20px; padding:5px 14px; font:inherit; font-size:12.5px; cursor:pointer; color:var(--ink); }
 .seg-btn.on { background:var(--ink); border-color:var(--ink); color:#fff; }
+.seg-sel { background:#fff; border:1px solid var(--border); border-radius:20px; padding:4px 10px; font:inherit; font-size:12.5px; color:var(--ink); cursor:pointer; width:auto; }
+.seg-sel.on { background:var(--ink); border-color:var(--ink); color:#fff; }
 .tbl.pivot td, .tbl.pivot th { white-space:nowrap; }
 .tbl.pivot tr.total-row td { background:#FAF9F5; border-top:1px solid var(--border); }
 .delta { margin-left:6px; font-size:11px; color:var(--slate); }
