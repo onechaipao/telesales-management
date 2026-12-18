@@ -39,3 +39,5 @@ out=$($DB -f arena.sql 2>&1) || { echo "$out" | grep -E "FAIL|ERROR"; exit 1; }
 echo "$out" | grep -E "OK"
 out=$($DB -f promo.sql 2>&1) || { echo "$out" | grep -E "FAIL|ERROR"; exit 1; }
 echo "$out" | grep -E "OK"
+out=$($DB -f duel.sql 2>&1) || { echo "$out" | grep -E "FAIL|ERROR"; exit 1; }
+echo "$out" | grep -E "OK"
