@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react"
 import {
   LayoutDashboard, Users, CalendarDays, LayoutGrid, Upload, Store, Settings2, UserCog,
   LogOut, KeyRound, Eye, EyeOff, Save, AlertCircle, GitCompareArrows, Scale, TrendingUp, Microscope, Inbox, Megaphone, Coins, BookOpen, ShieldCheck,
-  FileSpreadsheet, Split, SlidersHorizontal, Columns3, Activity, ListChecks, MessageCircle, Award, Target, Package, ClipboardList, Gift, ChevronDown,
+  FileSpreadsheet, Split, SlidersHorizontal, Columns3, Activity, ListChecks, MessageCircle, Award, Target, Package, ClipboardList, Gift, Swords, ChevronDown,
 } from "lucide-react";
 import { supabase, isSupabaseConfigured, setViewAs } from "./supabaseClient";
 import { Modal, Field, NavItem } from "./ui";
@@ -37,6 +37,7 @@ const MissionAdmin = lazy(() => import("./screens/MissionAdmin"));
 const StockPage = lazy(() => import("./screens/Stock"));
 const Promotions = lazy(() => import("./screens/Promotions"));
 const DailyReport = lazy(() => import("./screens/DailyReport"));
+const Arena = lazy(() => import("./screens/Arena"));
 
 const APP_TITLE = "TSM · Telesales Management";
 const APP_SUB = "ระบบบริหารทีม Telesale";
@@ -304,7 +305,7 @@ export default function App() {
       { key: "qa", icon: ShieldCheck, label: "คะแนน QA" },
     ]],
     ["งานประจำวัน", [
-      { key: "daily", icon: ClipboardList, label: "รายงานประจำวัน" },
+      { key: "daily", icon: ClipboardList, label: "รายงานประจำวัน" }, { key: "arena", icon: Swords, label: "Telesale Arena" },
       { key: "imports", icon: Upload, label: "นำเข้าข้อมูล" },
       { key: "roster", icon: CalendarDays, label: "ตารางวันหยุด" },
       { key: "requests", icon: Inbox, label: "คำขอพนักงาน", badge: pendingReq },
@@ -379,6 +380,7 @@ export default function App() {
         {tab === "stock" && <StockPage supabase={supabase} canImport={!!(perms.manageLeads || perms.manageSales || perms.manageUsers)} flash={flash} fail={fail} />}
         {tab === "promos" && <Promotions supabase={supabase} canEdit={!!(perms.manageLeads || perms.manageSales || perms.manageUsers)} />}
         {tab === "daily" && <DailyReport app={app} />}
+        {tab === "arena" && <Arena supabase={supabase} canTeam={!!(perms.assignMissions || perms.manageUsers)} canSettings={!!perms.manageUsers} flash={flash} fail={fail} />}
         {tab === "missions" && (perms.assignMissions || perms.manageUsers) && <MissionAdmin app={app} />}
         {tab === "level" && perms.manageUsers && <LevelAdmin app={app} />}
         {tab === "employees" && <Employees app={app} />}

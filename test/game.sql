@@ -44,7 +44,13 @@ do $$ declare g jsonb; n int; lb record; c int; rid uuid; rid2 uuid; mid bigint;
   -- ส่งกำลังใจ / ปรบมือ
   perform public.kudos_send('e0000000-0000-0000-0000-000000000004', 'สู้ๆ');
   perform pg_temp.fails($q$select public.kudos_send('e0000000-0000-0000-0000-000000000003', 'x')$q$, 'ตัวเองไม่ได้');
+  -- ข้ามทีม: ปิด cross_feed แล้วต้องส่งไม่ได้ (ค่าเริ่มต้น Telesale Arena เปิดให้ส่งข้ามทีม)
+  perform set_config('t.who', current_setting('request.jwt.claim.sub'), false);
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000001'); perform public.game_set_setting('arena', '{"cross_feed": false}');
+  perform pg_temp.as_user(current_setting('t.who'));
   perform pg_temp.fails($q$select public.kudos_send('e0000000-0000-0000-0000-000000000006', 'x')$q$, 'เฉพาะเพื่อนในทีม');
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000001'); perform public.game_set_setting('arena', '{}');
+  perform pg_temp.as_user(current_setting('t.who'));
   perform pg_temp.as_user('a0000000-0000-0000-0000-000000000004');  -- แอน
   select f.id into mid from public.my_feed() f where f.kind = 'kudos' limit 1;
   if not public.feed_clap(mid) then raise exception 'FAIL clap'; end if;

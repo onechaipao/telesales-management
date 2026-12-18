@@ -243,7 +243,7 @@ function MissionTile({ m }) {
       <Ring pct={p} color={done ? "#0F766E" : team ? "#7C3AED" : "#D97706"} label={done ? "✓" : `${Math.round(p)}%`} />
       <div>
         <b>{m.title}{m.new && <span className="new-dot">ใหม่</span>}</b>
-        <span>{team ? `ทีม${m.team ? " " + m.team : ""} รวมกัน · ` : ""}{metricName(m.metric)}{isLead(m.metric) && m.params?.product ? ` (${m.params.product})` : ""} {fmtMetric(m.metric, v)} / {fmtMetric(m.metric, m.target)}</span>
+        <span>{team ? (m.team === "*" ? "ทั้งบริษัทรวมกัน · " : `ทีม${m.team ? " " + m.team : ""} รวมกัน · `) : ""}{metricName(m.metric)}{isLead(m.metric) && m.params?.product ? ` (${m.params.product})` : ""} {fmtMetric(m.metric, v)} / {fmtMetric(m.metric, m.target)}</span>
         <span>{when} · จาก {m.by || "หัวหน้า"}</span>
         {m.note && <span className="mission-msg">“{m.note}”</span>}
         <em>{done ? `สำเร็จแล้ว ได้ +${m.exp} EXP` : ended ? "ไม่สำเร็จ ครั้งหน้าเอาใหม่" : p >= 100 ? `ถึงเป้าแล้ว! รับ +${m.exp} EXP ตอนระบบคำนวณคืนนี้` : `สำเร็จ รับ +${m.exp} EXP`}</em>

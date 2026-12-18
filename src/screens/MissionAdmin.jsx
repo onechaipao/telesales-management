@@ -69,7 +69,7 @@ function MissionCard({ m, days, onCancel, onCopy }) {
       </div>
       {m.note && <p className="ms-note">“{m.note}”</p>}
       {m.mode === "team_sum" ? (
-        <div className="ms-team"><Users size={15} /> ทีม {m.team} ({m.members.length} คน) · ยอดรวม <b>{fmtMetric(m.metric, m.team_value)}</b>
+        <div className="ms-team"><Users size={15} /> {m.team === "*" ? "ทั้งบริษัท" : `ทีม ${m.team}`} ({m.members.length} คน) · ยอดรวม <b>{fmtMetric(m.metric, m.team_value)}</b>
           <div className="level-bar small"><i style={{ width: `${teamPct}%`, background: teamPct >= 100 ? "#0F766E" : "#2563EB" }} /></div></div>
       ) : (
         <table className="rp-tbl ms-tbl"><tbody>{m.members.map((x) => { const p = pctOf(x.value, m.target, m.compare); return (
@@ -103,16 +103,16 @@ function MissionModal({ app, copy, onClose, onSaved }) {
   const teams = master.teams.filter((t) => emps.some((e) => e.team === t.code));
   const [v, setV] = useState(() => {
     const [f, t] = presetRange(PRESETS[3]);
-    return copy ? { ...copy, d_from: f, d_to: t, employee_ids: copy.mode === "each" && !copy.team ? copy.members.map((x) => x.employee_id) : [], product: copy.params?.product || "", who: copy.mode === "team_sum" ? "team_sum" : copy.team ? "team" : "people" }
+    return copy ? { ...copy, d_from: f, d_to: t, employee_ids: copy.mode === "each" && !copy.team ? copy.members.map((x) => x.employee_id) : [], product: copy.params?.product || "", who: copy.team === "*" ? "all_sum" : copy.mode === "team_sum" ? "team_sum" : copy.team ? "team" : "people" }
       : { title: "", note: "", metric: "orders", target: "", compare: ">=", d_from: f, d_to: t, who: "people", team: teams[0]?.code || "", employee_ids: [], exp: "", product: "", repeat: "" };
   });
   const [sug, setSug] = useState(null);
   const [products, setProducts] = useState([]);
   const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
   const set = (k, x) => setV((o) => ({ ...o, [k]: x }));
-  const mode = v.who === "team_sum" ? "team_sum" : "each";
+  const mode = v.who === "team_sum" || v.who === "all_sum" ? "team_sum" : "each";
   const pickEmps = v.who === "people" ? v.employee_ids : null;
-  const teamOf = v.who === "people" ? null : v.team;
+  const teamOf = v.who === "people" ? null : v.who === "all_sum" ? "*" : v.team;
   const enabled = new Set(cfg?.metrics || Object.keys(METRICS));
   useEffect(() => {
     setSug(null);
@@ -132,7 +132,7 @@ function MissionModal({ app, copy, onClose, onSaved }) {
     setErr(""); setBusy(true);
     const { error } = await supabase.rpc("mission_create", { p: {
       title: v.title.trim() || autoTitle, note: v.note, repeat: v.repeat || null, metric: v.metric, target: num(v.target), compare: v.compare, d_from: v.d_from, d_to: v.d_to, mode,
-      team: v.who === "people" ? null : v.team, employee_ids: v.who === "people" ? v.employee_ids : [], exp: v.exp === "" ? null : num(v.exp),
+      team: v.who === "people" ? null : v.who === "all_sum" ? "*" : v.team, employee_ids: v.who === "people" ? v.employee_ids : [], exp: v.exp === "" ? null : num(v.exp),
       params: isLead(v.metric) && v.product ? { product: v.product } : {} } });
     setBusy(false);
     if (error) setErr(errText(error)); else onSaved();
@@ -143,7 +143,7 @@ function MissionModal({ app, copy, onClose, onSaved }) {
     <Modal title="มอบหมายภารกิจ" onClose={onClose} wide>
       <div className="ms-form">
         <Field label="มอบหมายให้">
-          <Seg value={v.who} onChange={(x) => set("who", x)} options={[{ value: "people", label: "เลือกรายคน" }, { value: "team", label: "ทั้งทีม · วัดรายคน" }, { value: "team_sum", label: "ทั้งทีม · นับยอดรวม" }]} />
+          <Seg value={v.who} onChange={(x) => set("who", x)} options={[{ value: "people", label: "เลือกรายคน" }, { value: "team", label: "ทั้งทีม · วัดรายคน" }, { value: "team_sum", label: "ทั้งทีม · นับยอดรวม" }, { value: "all_sum", label: "ทั้งบริษัท · นับยอดรวม" }]} />
         </Field>
         {v.who === "people" ? (
           <div className="ms-people">{teams.map((t) => (
@@ -154,7 +154,7 @@ function MissionModal({ app, copy, onClose, onSaved }) {
                 <button type="button" key={e.id} className={"ms-chip" + (v.employee_ids.includes(e.id) ? " on" : "")} aria-pressed={v.employee_ids.includes(e.id)} onClick={() => toggleEmp(e.id)}>
                   <User size={12} /> {e.nickname || e.emp_code} <small>{e.emp_code}</small></button>))}</div></div>))}
             <p className="muted small">เลือกแล้ว {v.employee_ids.length} คน · แต่ละคนวัดผลของตัวเอง</p></div>
-        ) : (
+        ) : v.who === "all_sum" ? <p className="small muted" style={{ margin: 0 }}>ทุกคนทุกทีมช่วยกันดันตัวเลขเดียว ถึงเป้าแล้วได้ EXP ทุกคน · ใช้ได้เฉพาะคนที่มอบหมายได้ทุกทีม</p> : (
           <Field label="ทีม"><select value={v.team} onChange={(e) => set("team", e.target.value)}>{teams.map((t) => <option key={t.code} value={t.code}>ทีม {t.code} ({emps.filter((e) => e.team === t.code).length} คน)</option>)}</select>
             <span className="muted small">{v.who === "team_sum" ? "รวมยอดของทุกคนในทีม ถึงเป้าแล้วทุกคนได้ EXP · พนักงานเห็นแค่ยอดรวมทีม" : "ทุกคนในทีมได้ภารกิจเดียวกัน วัดผลแยกรายคน"}</span></Field>
         )}

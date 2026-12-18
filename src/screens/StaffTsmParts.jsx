@@ -5,6 +5,7 @@ import { Modal } from "../ui";
 import { thb, todayIso, fmtDateDow, fmtShort, addDays, monthStart } from "../lib/helpers";
 import { monthScores } from "../lib/scores";
 import { LevelCard } from "./StaffGame";
+import { ArenaToday } from "./Arena";
 
 const money = (v) => `฿${thb(v || 0)}`;
 const lastDay = (m) => { const [y, mm] = m.split("-").map(Number); return new Date(Date.UTC(y, mm, 0)).toISOString().slice(0, 10); };
@@ -43,6 +44,7 @@ export function TsmHome({ supabase, info, go, openDay, unread }) {
         </div>
       </div>
       {d.game && <button type="button" className="level-link" onClick={() => go("perf")} aria-label="ดูผลงานของฉัน"><LevelCard g={d.game} compact /></button>}
+      <ArenaToday supabase={supabase} compact go={() => go("arena")} />
       {d.live && <div className="card live-card">
         <div className="card-head-row"><h4 style={{ margin: 0 }}><span className="live-dot" aria-hidden="true" /> วันนี้ (จากลีด)</h4><span className="muted small">อัปเดตทันทีที่บันทึกผลลีด</span></div>
         <div className="live-nums">

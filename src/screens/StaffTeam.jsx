@@ -1,6 +1,6 @@
 // แอปพนักงาน: ทีมของฉัน · ฟีดทีม (ขึ้นเลเวล / เลื่อนยศ / ทีมถึงเป้า / กำลังใจ) + ปรบมือ + ส่งกำลังใจให้เพื่อน
 import { useState, useEffect, useCallback } from "react";
-import { Heart, HandHeart, PartyPopper, Trophy, Users, Send } from "lucide-react";
+import { Heart, HandHeart, PartyPopper, Trophy, Users, Send , Swords } from "lucide-react";
 import { Modal } from "../ui";
 import { RANK_STYLE } from "./StaffGame";
 
@@ -10,15 +10,18 @@ const ago = (iso) => {
   if (h < 24) return `${h} ชม.ที่แล้ว`; return `${Math.round(h / 24)} วันที่แล้ว`;
 };
 
-function feedText(f) {
+export function feedText(f) {
     if (f.kind === "level_up") return <><b>{f.nickname}</b> ขึ้น <b>Lv.{f.body.level}</b> แล้ว</>;
     if (f.kind === "rank_up") return <><b>{f.nickname}</b> เลื่อนยศเป็น <b style={{ color: (RANK_STYLE[f.body.rank] || [])[0] }}>{f.body.rank}</b> (Lv.{f.body.level}) 🎉</>;
     if (f.kind === "mission_team") return <>ทีมเราทำภารกิจ <b>“{f.body.title}”</b> สำเร็จ! 🎯</>;
     if (f.kind === "team_target") return <>ทีมเราถึงเป้ารวมของวันแล้ว <b>{f.body.pct}%</b> ทุกคนเก่งมาก</>;
+    if (f.kind === "league_champion") return <><b>ทีม {f.body.team}</b> คว้าแชมป์ลีกประจำสัปดาห์ ({f.body.points} แต้ม) 🏆</>;
+    if (f.kind === "duel_new") return f.body.a_team ? <>เปิดศึก <b>ทีม {f.body.a_team}</b> ปะทะ <b>ทีม {f.body.b_team}</b> ⚔️</> : <><b>{f.nickname}</b> ท้าดวลเพื่อน ⚔️</>;
+    if (f.kind === "duel_won") return f.body.winner === "tie" ? <>ดวล <b>{f.body.a}</b> vs <b>{f.body.b}</b> จบเสมอ</> : <><b>{f.body.winner === "a" ? f.body.a : f.body.b}</b> ชนะดวลกับ <b>{f.body.winner === "a" ? f.body.b : f.body.a}</b> ({f.body.a_value ?? 0} : {f.body.b_value ?? 0}) ⚔️</>;
     if (f.kind === "kudos") return <><b>{f.nickname}</b> ส่งกำลังใจให้ <b>{f.body.to_nickname}</b>{f.body.note ? <> · “{f.body.note}”</> : null}</>;
     return f.kind;
 }
-function feedIcon(k) { return (k === "rank_up" ? <Trophy size={18} /> : k === "level_up" ? <PartyPopper size={18} /> : k === "team_target" ? <Users size={18} /> : <HandHeart size={18} />); }
+export function feedIcon(k) { return (k === "rank_up" || k === "league_champion" ? <Trophy size={18} /> : k === "duel_new" || k === "duel_won" ? <Swords size={18} /> : k === "level_up" ? <PartyPopper size={18} /> : k === "team_target" ? <Users size={18} /> : <HandHeart size={18} />); }
 
 export function TeamFeed({ supabase, viewing = false }) {
   const [feed, setFeed] = useState(null);
@@ -73,7 +76,7 @@ export function TeamPulse({ supabase, viewing = false, go }) {
 }
 
 const QUICK = ["สู้ๆ นะ 💪", "วันนี้ปิดสวยมาก 👏", "ขอบคุณที่ช่วยกัน 🙏", "เก่งมาก ไปต่อ! 🚀"];
-function KudosModal({ supabase, to, onClose, onDone }) {
+export function KudosModal({ supabase, to, onClose, onDone }) {
   const [note, setNote] = useState(QUICK[0]);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
