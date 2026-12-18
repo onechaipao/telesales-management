@@ -1814,4 +1814,3 @@ th.num .th-sort { justify-content:flex-end; }
 .lp-adv-h { display:flex; align-items:center; gap:6px; width:100%; background:none; border:0; padding:0 0 6px; font-weight:700; cursor:pointer; text-align:left; }
 .lp-rel { display:grid; gap:4px; } .lp-rel-i { display:flex; align-items:center; gap:8px; justify-content:space-between; background:#fff; border:1px solid #EEF0F3; border-radius:8px; padding:5px 8px; }
 .lp-rel-i > div:first-child { flex:1; min-width:0; }
-.lp-say { background:#fff; border:1px dashed #F59E0B; border-radius:8px; padding:6px 8px; }

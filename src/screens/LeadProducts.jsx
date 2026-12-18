@@ -2,7 +2,7 @@
 // พนักงานเห็นยอดเงินของตัวเองเท่านั้น · ของทีมเป็นชิ้น/ออเดอร์
 import { useState, useEffect, useMemo } from "react";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Legend } from "recharts";
-import { Package, Lightbulb, AlertTriangle, CheckCircle2, Clock, MessageSquareText, Pin, Trash2, Sparkles } from "lucide-react";
+import { Package, Lightbulb, AlertTriangle, CheckCircle2, Clock, Pin, Trash2, Sparkles } from "lucide-react";
 import { thb, todayIso, addDays } from "../lib/helpers";
 import SortTable from "../components/SortTable";
 import { useLeadStats } from "./LeadDeep";
@@ -175,13 +175,6 @@ export function LeadAdvice({ supabase, roundId }) {
   const bought = withStock(d.bought).slice(0, 3).map((p) => ({ ...p, why: `ลูกค้าแบบเดียวกันซื้อ ${p.orders} ออเดอร์` }));
   const mine = withStock(d.mine).slice(0, 3).map((p) => ({ ...p, why: `คุณขายได้ ${p.orders} ออเดอร์ใน 60 วัน` }));
   const sim = (d.products?.similar || []).slice(0, 4), rel = (d.products?.related || []).slice(0, 4);
-  const okRel = rel.find((p) => p.status !== "out"), okBuy = bought.find((p) => p.status !== "out");
-  const promo = d.promos?.[0]?.name;
-  const lines = [
-    `สวัสดี${c.product ? `ค่ะ/ครับ ขอบคุณที่เคยสั่ง ${c.product}${d.age_days != null ? ` เมื่อ ${d.age_days} วันก่อน` : ""} ใช้แล้วเป็นอย่างไรบ้างคะ/ครับ` : "ค่ะ/ครับ"}`,
-    okRel ? `ลูกค้าที่ใช้ ${c.product || "สินค้านี้"} ส่วนใหญ่จะใช้ ${okRel.name} คู่กัน ช่วยให้ได้ผลดีขึ้น` : okBuy ? `ช่วงนี้ลูกค้าที่เคยซื้อแบบเดียวกันนิยมสั่ง ${okBuy.name} เพิ่ม` : null,
-    promo ? `ตอนนี้มีโปร "${promo}" สำหรับลูกค้าเดิมโดยเฉพาะ` : null,
-  ].filter(Boolean);
   return (
     <div className="lp-adv">
       <button type="button" className="lp-adv-h" onClick={() => setOpen(!open)}><Lightbulb size={15} /> คำแนะนำสำหรับลีดนี้ <span className="muted small">(แนะนำจากข้อมูลจริง ใช้ประกอบการตัดสินใจ)</span><span className="muted small" style={{ marginLeft: "auto" }}>{open ? "ซ่อน" : "แสดง"}</span></button>
@@ -199,7 +192,6 @@ export function LeadAdvice({ supabase, roundId }) {
         <RelatedList title="สินค้าที่ขายคู่กัน" rows={rel} />
         <RelatedList title="สินค้าที่คุณขายเก่ง" rows={mine} />
         {d.promos?.length > 0 && <div className="small"><b>โปรที่เข้าเงื่อนไข:</b> {d.promos.map((p) => p.name).join(" · ")} (ดูรายละเอียดด้านล่าง)</div>}
-        <div className="lp-say"><div className="small" style={{ fontWeight: 600 }}><MessageSquareText size={13} /> ตัวอย่างประโยคเปิดการสนทนา</div>{lines.map((l, i) => <p key={i} className="small" style={{ margin: "2px 0" }}>{l}</p>)}</div>
       </div>}
     </div>
   );
