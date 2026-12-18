@@ -18,7 +18,7 @@ import { TeamFeed } from "./StaffTeam";
 import { Chat } from "./Chat";
 import StaffLeads from "./StaffLeads";
 import { TsmHome, TsmDayDetail } from "./StaffTsmParts";
-import { CommissionCard, NewsRail, Knowledge, newsWhen, CopyPages } from "./StaffParts";
+import { CommissionCard, Knowledge, newsWhen, CopyPages } from "./StaffParts";
 
 const n = (v) => Number(v) || 0;
 const div = (a, b) => (b ? a / b : null);

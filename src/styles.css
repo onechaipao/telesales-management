@@ -701,7 +701,7 @@ nav { display:flex; flex-direction:column; gap:2px; }
 .sx-nav .staff-tab .nav-badge { margin-left:auto; }
 .sx-logout { display:flex; align-items:center; gap:10px; border:0; background:rgba(255,255,255,.06); color:#C3D8D5; padding:10px 12px; border-radius:10px; font:inherit; font-size:13.5px; cursor:pointer; }
 .sx-logout:hover { background:rgba(255,255,255,.12); color:#fff; }
-.sx-body { display:grid; grid-template-columns:minmax(0,1fr) 320px; min-width:0; transition:filter .15s; }
+.sx-body { display:grid; grid-template-columns:minmax(0,1fr); align-content:start; min-width:0; transition:filter .15s; }
 .staff-main.shielded { filter:blur(14px); }
 .sx-center { min-width:0; display:flex; flex-direction:column; }
 .sx-top { position:sticky; top:0; z-index:20; display:flex; align-items:center; gap:10px; padding:16px 26px 12px; background:rgba(243,245,247,.92); backdrop-filter:blur(8px); }
