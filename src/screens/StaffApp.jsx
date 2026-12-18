@@ -63,7 +63,8 @@ function useScreenGuard(supabase, info) {
       if (e.type !== "keydown") return;
       const mod = e.ctrlKey || e.metaKey;
       if (mod && !e.shiftKey && key.toLowerCase() === "p") { e.preventDefault(); setShield("capture"); log("print"); return; }
-      if (mod && !e.shiftKey && ["s", "c"].includes(key.toLowerCase())) { e.preventDefault(); return; }
+      const allow = e.target?.closest?.("[data-allow-copy]");
+      if (mod && !e.shiftKey && ["s", "c"].includes(key.toLowerCase()) && !(allow && key.toLowerCase() === "c")) { e.preventDefault(); return; }
       if (e.metaKey && e.shiftKey && ["3", "4", "5"].includes(key)) { setShield("capture"); log("shortcut", key); }
     };
     // Only hide when the whole window really lost focus for a moment (e.g. a snipping tool took over).
@@ -82,7 +83,7 @@ function useScreenGuard(supabase, info) {
     };
     const onFocus = () => { clearTimeout(blurTimer); setVeil(false); };
     const onVis = () => { if (document.visibilityState === "hidden") setShield((s) => s || "away"); };
-    const stop = (e) => { if (e.type === "copy" && window.__scAllowCopy) return; e.preventDefault(); };
+    const stop = (e) => { if (e.type === "copy" && (window.__scAllowCopy || e.target?.closest?.("[data-allow-copy]"))) return; e.preventDefault(); };
     const onPrint = () => { setShield("capture"); log("print"); };
     window.addEventListener("keydown", onKey, true); window.addEventListener("keyup", onKey, true);
     window.addEventListener("blur", onBlur); window.addEventListener("focus", onFocus); document.addEventListener("visibilitychange", onVis);

@@ -4,15 +4,33 @@ import { useState, useEffect, useRef } from "react";
 import { Plus, Trash2, Copy, Check, Pencil, Gift, Search, X } from "lucide-react";
 import { thb } from "../lib/helpers";
 import { StockThumb, StockBadge } from "./Stock";
+import { copyText } from "./StaffParts";
 import { KINDS, priceOrder, condGap, notePreview, benefitText, ruleText } from "../lib/promo";
 
 const empty = (pay) => ({ jst_order: "", pay_type: pay || "", promo_ids: [], items: [{ sku: "", name: "", qty: 1, price: "" }] });
 const money2 = (v) => `฿${Number(v || 0).toLocaleString("th-TH", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 
-function CopyBtn({ text, label = "คัดลอก" }) {
-  const [ok, setOk] = useState(false);
-  return <button type="button" className="btn-ghost small" onClick={async () => { try { await navigator.clipboard.writeText(text); } catch { /* ignore */ } setOk(true); setTimeout(() => setOk(false), 1500); }}>
-    {ok ? <Check size={13} /> : <Copy size={13} />} {ok ? "คัดลอกแล้ว" : label}</button>;
+// คัดลอกข้อความหมายเหตุไปวางใน JST: ใช้ clipboard ของเบราว์เซอร์ ถ้าไม่ได้ใช้วิธีสำรอง (แอปพนักงานบล็อกการคัดลอกทั่วไป แต่ปุ่มนี้อนุญาต)
+// ถ้ายังไม่สำเร็จ แสดงช่องข้อความที่เลือกไว้แล้ว ให้กด Ctrl+C / ค้างเพื่อคัดลอกเอง
+export function CopyBtn({ text, label = "คัดลอกไปใส่ใน JST", primary = true, disabled }) {
+  const [st, setSt] = useState("");
+  const taRef = useRef(null);
+  const run = async () => {
+    const ok = await copyText(text);
+    setSt(ok ? "ok" : "fail");
+    if (ok) setTimeout(() => setSt(""), 2000);
+  };
+  useEffect(() => { if (st === "fail" && taRef.current) { taRef.current.focus(); taRef.current.select(); } }, [st]);
+  return (
+    <span className="ls-copy">
+      <button type="button" className={(primary ? "btn-primary" : "btn-secondary") + " small"} disabled={disabled || !text} onClick={run} title="คัดลอกข้อความหมายเหตุจากผู้ขาย แล้วนำไปวางในช่องหมายเหตุของออเดอร์ใน JST">
+        {st === "ok" ? <Check size={13} /> : <Copy size={13} />} {st === "ok" ? "คัดลอกแล้ว ไปวางใน JST ได้เลย" : label}</button>
+      {st === "fail" && <span className="ls-copy-fail" data-allow-copy="">
+        <span className="small" style={{ color: "#B42318" }}>คัดลอกอัตโนมัติไม่สำเร็จ ข้อความถูกเลือกไว้แล้ว กด Ctrl+C (มือถือกดค้างแล้วเลือกคัดลอก)</span>
+        <textarea ref={taRef} readOnly rows={Math.min(4, String(text).split("\n").length)} value={text} onFocus={(e) => e.target.select()} />
+        <button type="button" className="btn-ghost small" onClick={() => setSt("")}>ปิด</button></span>}
+    </span>
+  );
 }
 
 // ช่องค้นหาสินค้า: พิมพ์รหัสหรือชื่อ แล้วเลือกจากรายการ (รูป สต็อก)
@@ -149,7 +167,7 @@ function SaleForm({ supabase, roundId, init, payOptions, promos, me, origOrder, 
           {detail.filter((d) => d.discount > 0).map((d) => <tr key={d.promo_id} className="ls-disc"><td colSpan={3}>โปร {d.code || d.name}{d.times > 1 ? ` ×${d.times}` : ""}</td><td className="num">-{money2(d.discount)}</td><td /></tr>)}
           <tr><td colSpan={3} className="num"><b>ยอดสุทธิ</b></td><td className="num"><b>{money2(total)}</b></td><td /></tr>
         </tfoot></table>
-      <div className="ls-preview"><span className="muted small">ข้อความหมายเหตุจากผู้ขาย (บัญชีใช้ตรวจราคา)</span><code>{preview}</code></div>
+      <div className="ls-preview"><span className="muted small">ข้อความหมายเหตุจากผู้ขาย (บัญชีใช้ตรวจราคา) · คัดลอกไปวางในช่องหมายเหตุของออเดอร์ใน JST</span><div className="ls-note"><code>{preview}</code><CopyBtn text={preview} disabled={!v.jst_order || calc.errors.length > 0} /></div></div>
       {calc.errors.map((e) => <div key={e} className="banner-error">{e}</div>)}
       {err && <div className="banner-error">{err}</div>}
       <div className="ls-actions"><button type="button" className="btn-ghost" onClick={onCancel}>ยกเลิก</button><button type="button" className="btn-primary" disabled={busy} onClick={save}>{busy ? "กำลังบันทึก…" : init.id ? "บันทึกการแก้ไข" : "บันทึกออเดอร์"}</button></div>
@@ -192,7 +210,7 @@ export default function LeadSales({ supabase, roundId, outcome, payOptions, me, 
   return (
     <div className="ls">
       <div className="ls-head"><b>ออเดอร์ที่ขายได้ {list.length ? `(${list.length} · ${money2(sum)})` : ""}</b>
-        {list.length > 1 && <CopyBtn text={all} label="คัดลอกทั้งหมด" />}
+        {list.length > 1 && <CopyBtn text={all} label="คัดลอกทั้งหมดไปใส่ใน JST" primary={false} />}
         {!readOnly && !edit && <button type="button" className="btn-secondary small" onClick={() => setEdit(empty(payOptions.includes(outcome) ? outcome : ""))}><Plus size={13} /> เพิ่มออเดอร์</button>}</div>
       {list.map((s) => edit?.id === s.id ? null : (
         <div key={s.id} className="ls-order">

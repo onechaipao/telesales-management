@@ -1787,3 +1787,9 @@ th.num .th-sort { justify-content:flex-end; }
 .ld-cmp { font-size:12px; } .ld-cmp .up { color:#067647; } .ld-cmp .down { color:#B42318; }
 .ld-live { display:inline-flex; gap:6px; align-items:center; font-size:12px; color:#475467; } .ld-live i { width:8px; height:8px; border-radius:50%; background:#17B26A; display:inline-block; animation: ldp 1.6s infinite; }
 @keyframes ldp { 0%,100% { opacity:1 } 50% { opacity:.3 } }
+/* v1.31.1 ปุ่มคัดลอกหมายเหตุไปใส่ใน JST */
+.ls-copy { display:inline-flex; flex-direction:column; gap:6px; align-items:flex-end; }
+.ls-copy > button { white-space:nowrap; }
+.ls-copy-fail { display:flex; flex-direction:column; gap:4px; width:min(420px, 80vw); }
+.ls-copy-fail textarea { width:100%; font:12px/1.4 ui-monospace, monospace; -webkit-user-select:text; user-select:text; }
+.ls-note { align-items:flex-start; }
