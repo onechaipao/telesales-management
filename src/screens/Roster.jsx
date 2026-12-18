@@ -332,9 +332,10 @@ export default function Roster({ app }) {
               })}
             </tbody>
             <tfoot>
-              {shifts.filter((s) => s.active).map((s) => (
+              {/* แถวนับคนต่อกะ: กะหลักแสดงเสมอ · กะอื่น (เช่น WO ทำงานในวันหยุด) แสดงเฉพาะเดือนที่มี · ชื่อแถวบอกกะชัดเจน */}
+              {shifts.filter((s) => s.active).filter((s, i, all) => i === 0 || all.length === 1 || emps.some((e) => dates.some((d) => rows.get(keyOf(d, e.id))?.shift_code === s.code))).map((s, i, shown) => (
                 <tr key={s.code}>
-                  <td className="rg-name"><span className="muted small">คนทำงาน</span></td>
+                  <td className="rg-name"><span className="muted small">{shown.length > 1 ? `${s.code === "WO" ? "ทำงานในวันหยุด" : "คนทำงาน"} (${s.code})` : "คนทำงาน"}</span></td>
                   {dates.map((d) => <td key={d} className="rg-count">{emps.filter((e) => rows.get(keyOf(d, e.id))?.shift_code === s.code).length || ""}</td>)}
                   <td colSpan={3} />
                 </tr>
