@@ -3,7 +3,8 @@ import { Plus, Pencil, Trash2, Save, CheckCircle2, Ban, ClipboardList, UserPlus,
 import * as XLSX from "xlsx";
 import { supabase, createSignupClient } from "../supabaseClient";
 import { Modal, Field, EmptyState, PageHead, SortTable } from "../ui";
-import { PERMISSION_FIELDS, errText, byKey } from "../lib/helpers";
+import { PERMISSION_FIELDS, STAFF_PERMISSION_FIELDS, errText, byKey } from "../lib/helpers";
+import { ADMIN_MENUS, STAFF_MENUS } from "../lib/menus";
 
 // readable random password: no look-alike characters (0/O, 1/l/I)
 export function genPassword(len = 10) {
@@ -174,15 +175,19 @@ function UserModal({ user, isSelf, roles, employees, onClose, onSave, onReset, o
   );
 }
 
-const TEAM_SCOPE = { viewAsStaff: "viewAsTeams", chatSup: "chatTeams", assignMissions: "missionTeams" };
+const TEAM_SCOPE = { viewAsStaff: "viewAsTeams", chatSup: "chatTeams", assignMissions: "missionTeams", ticketView: "ticketTeams" };
 function RoleModal({ role, teams = [], onClose, onSave }) {
   const [v, setV] = useState(role || { code: "", name: "", description: "", permissions: {}, sort_order: 100 });
+  const isStaff = v.code.trim().toUpperCase() === "STAFF";
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const submit = async () => {
     if (!v.code.trim() || !v.name.trim()) { setErr("กรุณากรอกรหัสและชื่อบทบาท"); return; }
     setBusy(true);
+    const P = v.permissions || {};
     const e = await onSave({ code: v.code.trim().toUpperCase(), name: v.name.trim(), description: v.description || null, sort_order: Number(v.sort_order) || 100,
-      permissions: { ...Object.fromEntries(PERMISSION_FIELDS.map((p) => [p.key, !!v.permissions?.[p.key]])), viewAsTeams: v.permissions?.viewAsStaff ? (v.permissions?.viewAsTeams || []) : [], chatTeams: v.permissions?.chatSup ? (v.permissions?.chatTeams || []) : [], missionTeams: v.permissions?.assignMissions ? (v.permissions?.missionTeams || []) : [] } });
+      permissions: { ...P, ...Object.fromEntries([...PERMISSION_FIELDS, ...STAFF_PERMISSION_FIELDS].map((p) => [p.key, !!P[p.key]])), ticketManage: !!(P.ticketView && P.ticketManage),
+        viewAsTeams: P.viewAsStaff ? (P.viewAsTeams || []) : [], chatTeams: P.chatSup ? (P.chatTeams || []) : [], missionTeams: P.assignMissions ? (P.missionTeams || []) : [],
+        ticketTeams: P.ticketView ? (P.ticketTeams || []) : [], hideMenus: (P.hideMenus || []).filter((k) => !(k === "admin" && P.manageUsers)) } });
     setBusy(false); if (e) setErr(e); else onClose();
   };
   return (
@@ -194,7 +199,7 @@ function RoleModal({ role, teams = [], onClose, onSave }) {
       <div style={{ height: 10 }} />
       <Field label="คำอธิบาย"><input value={v.description || ""} onChange={(e) => setV({ ...v, description: e.target.value })} /></Field>
       <div className="perm-grid" style={{ marginTop: 12 }}>
-        {PERMISSION_FIELDS.map((p) => (
+        {(isStaff ? STAFF_PERMISSION_FIELDS : PERMISSION_FIELDS).map((p) => (
           <label className="perm-row" key={p.key}>
             <input type="checkbox" checked={!!v.permissions?.[p.key]} onChange={(e) => setV({ ...v, permissions: { ...v.permissions, [p.key]: e.target.checked } })} />
             <div><div className="perm-label">{p.label}</div><div className="perm-hint">{p.hint}</div>
@@ -208,7 +213,15 @@ function RoleModal({ role, teams = [], onClose, onSave }) {
           </label>
         ))}
       </div>
-      <p className="muted small">ไม่ติ๊กเลย = ดูข้อมูลได้อย่างเดียว · แก้สิทธิ์แล้วมีผลกับทุกคนในบทบาทนี้ทันที</p>
+      <h4 style={{ margin: "16px 0 4px" }}>เมนูที่บทบาทนี้เห็น</h4>
+      <p className="muted small" style={{ margin: "0 0 8px" }}>เอาติ๊กออก = ซ่อนเมนูนั้น · เมนูที่ต้องใช้สิทธิ์ (เช่น ลีด ค่าคอม Ticket) แสดงเมื่อมีสิทธิ์นั้นด้วย{isStaff ? " · หน้าแรกซ่อนไม่ได้" : ""}</p>
+      <div className="menu-grid">{(isStaff ? STAFF_MENUS : ADMIN_MENUS).map(([g, items]) => (
+        <div key={g} className="menu-col"><b className="small">{g}</b>
+          {items.map(([k, label, need]) => { const hide = v.permissions?.hideMenus || [], locked = need === "fixed" || (k === "admin" && v.permissions?.manageUsers);
+            return <label key={k} className="small menu-chk"><input type="checkbox" disabled={locked} checked={locked || !hide.includes(k)}
+              onChange={(e) => setV({ ...v, permissions: { ...v.permissions, hideMenus: e.target.checked ? hide.filter((x) => x !== k) : [...hide, k] } })} /> {label}</label>; })}
+        </div>))}</div>
+      <p className="muted small">{isStaff ? "แก้สิทธิ์แล้วมีผลกับพนักงานทุกคนทันที" : "ไม่ติ๊กสิทธิ์เลย = ดูข้อมูลได้อย่างเดียว · แก้สิทธิ์แล้วมีผลกับทุกคนในบทบาทนี้ทันที"} · รับ Ticket เฉพาะหัวหน้าทีม: สร้างบทบาทแยก เช่น หัวหน้าทีม A แล้วเลือกทีม A ที่สิทธิ์ดู Ticket</p>
       {err && <div className="banner-error">{err}</div>}
       <div className="modal-foot">
         <button className="btn-ghost" onClick={onClose}>ยกเลิก</button>
@@ -419,8 +432,9 @@ export default function AdminPanel({ app, profiles, onChanged }) {
                   <div><ShieldCheck size={14} style={{ verticalAlign: -2, color: "var(--jade)" }} /> <strong>{r.name}</strong> <span className="muted small mono">{r.code}</span> <span className="muted small">· {countBy[r.code] || 0} คน</span></div>
                   {r.description && <div className="muted small">{r.description}</div>}
                   <div className="chip-row" style={{ marginTop: 2 }}>
-                    {PERMISSION_FIELDS.filter((p) => r.permissions?.[p.key]).map((p) => <span key={p.key} className="pill">{p.label}</span>)}
-                    {!PERMISSION_FIELDS.some((p) => r.permissions?.[p.key]) && <span className="pill" style={{ color: "var(--slate)", background: "#F0EEE6" }}>ดูอย่างเดียว</span>}
+                    {(r.code === "STAFF" ? STAFF_PERMISSION_FIELDS : PERMISSION_FIELDS).filter((p) => r.permissions?.[p.key]).map((p) => <span key={p.key} className="pill">{p.label}</span>)}
+                    {(r.permissions?.hideMenus || []).length > 0 && <span className="pill">ซ่อน {(r.permissions.hideMenus).length} เมนู</span>}
+                    {r.code !== "STAFF" && !PERMISSION_FIELDS.some((p) => r.permissions?.[p.key]) && <span className="pill" style={{ color: "var(--slate)", background: "#F0EEE6" }}>ดูอย่างเดียว</span>}
                   </div>
                 </div>
                 <div className="row-actions">

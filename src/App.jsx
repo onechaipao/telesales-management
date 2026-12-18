@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react"
 import {
   LayoutDashboard, Users, CalendarDays, LayoutGrid, Upload, Store, Settings2, UserCog,
   LogOut, KeyRound, Eye, EyeOff, Save, AlertCircle, GitCompareArrows, Scale, TrendingUp, Microscope, Inbox, Megaphone, Coins, BookOpen, ShieldCheck,
-  FileSpreadsheet, Split, SlidersHorizontal, Columns3, Activity, ListChecks, MessageCircle, Award, Target, Package, ClipboardList, Gift, Swords, ChevronDown, Truck,
+  FileSpreadsheet, Split, SlidersHorizontal, Columns3, Activity, ListChecks, MessageCircle, Award, Target, Package, ClipboardList, Gift, Swords, ChevronDown, Truck, Ticket,
 } from "lucide-react";
 import { supabase, isSupabaseConfigured, setViewAs } from "./supabaseClient";
 import { Modal, Field, NavItem } from "./ui";
@@ -12,6 +12,7 @@ import { fetchAll } from "./lib/db";
 import StaffApp, { staffLogin } from "./screens/StaffApp";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { VERSION_TEXT } from "./version";
+import { ADMIN_MENUS, canSee, useNavFold } from "./lib/menus";
 // แต่ละหน้าโหลดเมื่อเปิดใช้ (แอปเปิดเร็วขึ้น โดยเฉพาะบนมือถือ)
 const Dashboard = lazy(() => import("./screens/TsmDashboard"));
 const Targets = lazy(() => import("./screens/Targets"));
@@ -39,6 +40,7 @@ const Promotions = lazy(() => import("./screens/Promotions"));
 const DailyReport = lazy(() => import("./screens/DailyReport"));
 const Arena = lazy(() => import("./screens/Arena"));
 const OrderStatusPage = lazy(() => import("./screens/OrderStatusPage"));
+const TicketsPage = lazy(() => import("./screens/TicketsPage"));
 
 const APP_TITLE = "TSM · Telesales Management";
 const APP_SUB = "ระบบบริหารทีม Telesale";
@@ -177,10 +179,12 @@ export default function App() {
   const [pwModal, setPwModal] = useState(false);
   const [schemaMissing, setSchemaMissing] = useState(false);
   const [pendingReq, setPendingReq] = useState(0);
+  const [ticketBadge, setTicketBadge] = useState(0);
+  const loadTickets = useCallback(async () => { const { data, error: e } = await supabase.rpc("ticket_badge"); setTicketBadge(e ? 0 : data || 0); }, []);
   const loadPending = useCallback(async () => {
     const { count } = await supabase.from("staff_requests").select("id", { count: "exact" }).eq("status", "pending").limit(1);
-    setPendingReq(count || 0);
-  }, []);
+    setPendingReq(count || 0); loadTickets();
+  }, [loadTickets]);
   // keep the per-person lead cache filled in the background (new imports / roster edits mark their days for recompute)
   const warming = useRef(false);
   const warmCache = useCallback(async () => {
@@ -297,41 +301,15 @@ export default function App() {
   if (viewAs) return <div className="ts-root"><StaffApp key={viewAs.id} supabase={supabase} viewAs={viewAs} onLogout={stopViewAs} /></div>;
 
   const app = { supabase, perms, profile, profiles, reloadProfiles: loadProfiles, m: master, reload, flash, fail, setTab, canViewAs, viewAsStaff: startViewAs };
-  const canEditAny = PERMISSION_FIELDS.some((p) => p.key !== "manageUsers" && perms[p.key]);
-  // เมนูจัดกลุ่มตามงาน (ตาม UX/UI ที่ออกแบบ): ภาพรวม · งานประจำวัน · ยอดและค่าตอบแทน · สื่อสารกับทีม · จัดการ
-  const NAV = [
-    ["ภาพรวม", [
-      { key: "dashboard", icon: LayoutDashboard, label: "ภาพรวมผลงาน" },
-      { key: "deep", icon: Microscope, label: "วิเคราะห์เชิงลึก" },
-      { key: "orders", icon: Truck, label: "สถานะออเดอร์" },
-      { key: "qa", icon: ShieldCheck, label: "คะแนน QA" },
-    ]],
-    ["งานประจำวัน", [
-      { key: "daily", icon: ClipboardList, label: "รายงานประจำวัน" }, { key: "arena", icon: Swords, label: "Telesale Arena" },
-      { key: "imports", icon: Upload, label: "นำเข้าข้อมูล" },
-      { key: "roster", icon: CalendarDays, label: "ตารางวันหยุด" },
-      { key: "requests", icon: Inbox, label: "คำขอพนักงาน", badge: pendingReq },
-    ]],
-    ["ลีดและสินค้า", [
-      ...(perms.manageLeads ? [{ key: "leadimport", icon: FileSpreadsheet, label: "นำเข้าลีด" }, { key: "leadalloc", icon: Split, label: "แบ่งลีด" }, { key: "leadtrack", icon: Activity, label: "ติดตามลีดวันนี้" }, { key: "leadlist", icon: ListChecks, label: "รายการลีด" }] : []),
-      { key: "stock", icon: Package, label: "สต็อกสินค้า" }, { key: "promos", icon: Gift, label: "โปรโมชั่น" },
-      ...(perms.manageLeads ? [{ key: "leadrules", icon: SlidersHorizontal, label: "ตั้งค่าการแบ่งลีด" }] : []),
-      ...(perms.manageUsers ? [{ key: "leadfields", icon: Columns3, label: "จัดการคอลัมน์ลีด" }] : []),
-    ]],
-    ...(perms.manageCommission ? [["ยอดและค่าตอบแทน", [{ key: "targets", icon: TrendingUp, label: "เป้าหมาย" }, { key: "commission", icon: Coins, label: "ค่าคอม" }]]] : []),
-    ["สื่อสารกับทีม", [
-      { key: "news", icon: Megaphone, label: "ประกาศข่าวสาร" },
-      { key: "kb", icon: BookOpen, label: "คลังความรู้" },
-      ...(perms.chatSup || perms.manageUsers ? [{ key: "chat", icon: MessageCircle, label: "แชทพนักงาน" }] : []),
-      ...(perms.assignMissions || perms.manageUsers ? [{ key: "missions", icon: Target, label: "ภารกิจ" }] : []),
-    ]],
-    ["จัดการ", [
-      { key: "employees", icon: Users, label: "พนักงาน" },
-      ...(perms.manageUsers ? [{ key: "level", icon: Award, label: "เลเวลอาชีพ" }] : []),
-      { key: "master", icon: Settings2, label: "ตั้งค่า ลา / ทีม" },
-      ...(perms.manageUsers ? [{ key: "admin", icon: UserCog, label: "ผู้ดูแลระบบ" }] : []),
-    ]],
-  ];
+  const canEditAny = PERMISSION_FIELDS.some((p) => p.key !== "manageUsers" && !p.key.startsWith("ticket") && perms[p.key]);
+  // เมนูจัดกลุ่มตามงาน (ตั้งได้ว่าบทบาทไหนเห็นเมนูอะไร ที่ ผู้ดูแลระบบ > บทบาทและสิทธิ์)
+  const ICONS = { dashboard: LayoutDashboard, deep: Microscope, orders: Truck, tickets: Ticket, qa: ShieldCheck, daily: ClipboardList, arena: Swords, imports: Upload, roster: CalendarDays,
+    requests: Inbox, leadimport: FileSpreadsheet, leadalloc: Split, leadtrack: Activity, leadlist: ListChecks, stock: Package, promos: Gift, leadrules: SlidersHorizontal, leadfields: Columns3,
+    targets: TrendingUp, commission: Coins, news: Megaphone, kb: BookOpen, chat: MessageCircle, missions: Target, employees: Users, level: Award, master: Settings2, admin: UserCog };
+  const BADGE = { requests: pendingReq, tickets: ticketBadge };
+  const NAV = ADMIN_MENUS.map(([g, items]) => [g, items.filter(([k, , need]) => canSee(perms, k, need)).map(([key, label]) => ({ key, label, icon: ICONS[key], badge: BADGE[key] }))]).filter(([, items]) => items.length);
+  const navKeys = NAV.flatMap(([, items]) => items.map((n) => n.key));
+  const view = navKeys.includes(tab) || !navKeys.length ? tab : navKeys[0];
 
   return (
     <div className="ts-root">
@@ -340,7 +318,7 @@ export default function App() {
           <TsmLogo size={38} />
           <div><div className="brand-title">{APP_TITLE}</div><div className="brand-sub">{APP_SUB}</div></div>
         </div>
-        <SideNav groups={NAV} tab={tab} setTab={setTab} />
+        <SideNav groups={NAV} tab={view} setTab={setTab} storeKey={`tsm-nav:${profile.id}`} />
         <div className="sidebar-user">
           <div className="sidebar-user-row">
             <div className="sidebar-user-avatar">{(profile.display_name || profile.email || "?").slice(0, 1).toUpperCase()}</div>
@@ -362,33 +340,34 @@ export default function App() {
         {error && <div className="banner-error no-print" onClick={() => setError("")} style={{ cursor: "pointer" }}>{error} (คลิกเพื่อปิด)</div>}
         {notice && <div className="banner-ok no-print">{notice}</div>}
         <Suspense fallback={<div className="card muted">กำลังเปิดหน้า…</div>}>
-        {tab === "dashboard" && <Dashboard app={app} />}
-        {tab === "roster" && <Roster app={app} />}
-        {tab === "requests" && <StaffRequests app={app} onChanged={loadPending} />}
-        {tab === "deep" && <Deep app={app} />}
-        {tab === "orders" && <OrderStatusPage app={app} />}
-        {tab === "qa" && <QaScores app={app} />}
-        {tab === "news" && <News app={app} view="news" />}
-        {tab === "kb" && <News app={app} view="kb" />}
-        {tab === "commission" && perms.manageCommission && <Commission app={app} />}
-        {tab === "targets" && perms.manageCommission && <Targets app={app} />}
-        {tab === "imports" && <Imports app={app} />}
-        {tab === "leadimport" && perms.manageLeads && <LeadImport app={app} />}
-        {tab === "leadalloc" && perms.manageLeads && <LeadAllocate app={app} />}
-        {tab === "leadrules" && perms.manageLeads && <LeadRules app={app} />}
-        {tab === "leadtrack" && perms.manageLeads && <LeadTrack app={app} />}
-        {tab === "leadlist" && perms.manageLeads && <LeadList app={app} />}
-        {tab === "leadfields" && perms.manageUsers && <LeadFields app={app} />}
-        {tab === "chat" && (perms.chatSup || perms.manageUsers) && <ChatAdmin app={app} />}
-        {tab === "stock" && <StockPage supabase={supabase} canImport={!!(perms.manageLeads || perms.manageSales || perms.manageUsers)} flash={flash} fail={fail} />}
-        {tab === "promos" && <Promotions supabase={supabase} canEdit={!!(perms.manageLeads || perms.manageSales || perms.manageUsers)} />}
-        {tab === "daily" && <DailyReport app={app} />}
-        {tab === "arena" && <Arena supabase={supabase} admin={!!(perms.assignMissions || perms.manageUsers)} canSettings={!!perms.manageUsers} flash={flash} fail={fail} />}
-        {tab === "missions" && (perms.assignMissions || perms.manageUsers) && <MissionAdmin app={app} />}
-        {tab === "level" && perms.manageUsers && <LevelAdmin app={app} />}
-        {tab === "employees" && <Employees app={app} />}
-        {tab === "master" && <MasterData app={app} />}
-        {tab === "admin" && perms.manageUsers && <AdminPanel app={app} profiles={profiles} onChanged={async () => { await loadProfiles(); await reload("roles"); await refreshOwnProfile(); }} />}
+        {view === "dashboard" && <Dashboard app={app} />}
+        {view === "roster" && <Roster app={app} />}
+        {view === "requests" && <StaffRequests app={app} onChanged={loadPending} />}
+        {view === "deep" && <Deep app={app} />}
+        {view === "orders" && <OrderStatusPage app={app} />}
+        {view === "tickets" && <TicketsPage app={app} onBadge={loadTickets} />}
+        {view === "qa" && <QaScores app={app} />}
+        {view === "news" && <News app={app} view="news" />}
+        {view === "kb" && <News app={app} view="kb" />}
+        {view === "commission" && perms.manageCommission && <Commission app={app} />}
+        {view === "targets" && perms.manageCommission && <Targets app={app} />}
+        {view === "imports" && <Imports app={app} />}
+        {view === "leadimport" && perms.manageLeads && <LeadImport app={app} />}
+        {view === "leadalloc" && perms.manageLeads && <LeadAllocate app={app} />}
+        {view === "leadrules" && perms.manageLeads && <LeadRules app={app} />}
+        {view === "leadtrack" && perms.manageLeads && <LeadTrack app={app} />}
+        {view === "leadlist" && perms.manageLeads && <LeadList app={app} />}
+        {view === "leadfields" && perms.manageUsers && <LeadFields app={app} />}
+        {view === "chat" && (perms.chatSup || perms.manageUsers) && <ChatAdmin app={app} />}
+        {view === "stock" && <StockPage supabase={supabase} canImport={!!(perms.manageLeads || perms.manageSales || perms.manageUsers)} flash={flash} fail={fail} />}
+        {view === "promos" && <Promotions supabase={supabase} canEdit={!!(perms.manageLeads || perms.manageSales || perms.manageUsers)} />}
+        {view === "daily" && <DailyReport app={app} />}
+        {view === "arena" && <Arena supabase={supabase} admin={!!(perms.assignMissions || perms.manageUsers)} canSettings={!!perms.manageUsers} flash={flash} fail={fail} />}
+        {view === "missions" && (perms.assignMissions || perms.manageUsers) && <MissionAdmin app={app} />}
+        {view === "level" && perms.manageUsers && <LevelAdmin app={app} />}
+        {view === "employees" && <Employees app={app} />}
+        {view === "master" && <MasterData app={app} />}
+        {view === "admin" && perms.manageUsers && <AdminPanel app={app} profiles={profiles} onChanged={async () => { await loadProfiles(); await reload("roles"); await refreshOwnProfile(); }} />}
         </Suspense>
         </ErrorBoundary>
       </main>
@@ -398,17 +377,15 @@ export default function App() {
 }
 
 // เมนูด้านซ้าย: กลุ่มเปิด/ปิดได้ · กลุ่มของหน้าที่เปิดอยู่เปิดเสมอ · จำกลุ่มที่เปิดไว้ในเครื่อง · กลุ่มที่ปิดอยู่แสดงตัวเลขแจ้งเตือนรวม
-export function SideNav({ groups, tab, setTab }) {
-  // แบบหีบเพลง: กลุ่มของหน้าที่เปิดอยู่ + กลุ่มที่กดดูล่าสุด เปิดได้ทีละกลุ่ม เมนูจึงพอดีจอเสมอ
-  const [peek, setPeek] = useState(null);
-  useEffect(() => { setPeek(null); }, [tab]);
+export function SideNav({ groups, tab, setTab, storeKey = "tsm-nav" }) {
+  const f = useNavFold(storeKey, groups.map(([g, items]) => [g, items.map((n) => n.key)]), tab);
   return (
     <nav className="side-nav" aria-label="เมนูหลัก">
       {groups.map(([g, items]) => {
-        const here = items.some((n) => n.key === tab), isOpen = here || peek === g, badge = items.reduce((x, n) => x + (n.badge || 0), 0);
+        const isOpen = f.isOpen(g), badge = items.reduce((x, n) => x + (n.badge || 0), 0);
         return (
           <div key={g} role="group" aria-label={g} className="nav-sec">
-            <button type="button" className={"nav-group nav-toggle" + (here ? " here" : "")} aria-expanded={isOpen} onClick={() => !here && setPeek(peek === g ? null : g)}>
+            <button type="button" className={"nav-group nav-toggle" + (f.here === g ? " here" : "")} aria-expanded={isOpen} onClick={() => f.toggle(g)}>
               <span>{g}</span>{!isOpen && badge > 0 && <b className="nav-badge">{badge}</b>}<ChevronDown size={13} className="nav-chev" />
             </button>
             {isOpen && items.map((n) => <NavItem key={n.key} icon={n.icon} label={n.label} badge={n.badge} active={tab === n.key} onClick={() => setTab(n.key)} />)}

@@ -1,7 +1,7 @@
 import { VERSION_TEXT } from "../version";
 import TsmLogo from "../components/TsmLogo";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { Bell, MessageCircle, BarChart3, Users as UsersIcon, Eye, Settings, Copy, Check, LogOut, TrendingUp, CalendarDays, LayoutGrid, Inbox, KeyRound, ChevronLeft, ChevronRight, ShieldAlert, Send, X, Megaphone, Pin, AlertTriangle, Home as HomeIcon, Menu, BookOpen, PhoneCall, ShieldCheck , Package , Gift , Swords , Truck } from "lucide-react";
+import { ChevronDown, Bell, MessageCircle, BarChart3, Users as UsersIcon, Eye, Settings, Copy, Check, LogOut, TrendingUp, CalendarDays, LayoutGrid, Inbox, KeyRound, ChevronLeft, ChevronRight, ShieldAlert, Send, X, Megaphone, Pin, AlertTriangle, Home as HomeIcon, Menu, BookOpen, PhoneCall, ShieldCheck , Package , Gift , Swords , Truck } from "lucide-react";
 import {
   ComposedChart, LineChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ReferenceArea,
 } from "recharts";
@@ -10,6 +10,7 @@ import { thb, todayIso, monthStart, fmtShort, fmtDate, fmtDateDow, addDays, TH_D
 import { Tiles, Chart, ConversionChart, Donut, topN, roll7, money, pctS, k } from "./DeepDive";
 import { RichView, textOf } from "../lib/richText";
 import ErrorBoundary from "../components/ErrorBoundary";
+import { STAFF_MENUS, canSee, useNavFold } from "../lib/menus";
 import { MyPerformance, useLevelChange, LevelBanner } from "./StaffGame";
 import { MyCalendar } from "./StaffCalendar";
 import StockPage from "./Stock";
@@ -376,7 +377,6 @@ function NewsList({ news, onRead }) {
 
 /* ---------------- shell ---------------- */
 // เมนูด้านซ้ายแบ่งกลุ่ม ให้พอดีความสูงจอ (ปุ่มย่อตามพื้นที่ ไม่มีแถบเลื่อน)
-const NAV_GROUPS = [["งานของฉัน", ["home", "leads", "stock", "promos", "roster", "req"]], ["ผลงาน", ["arena", "perf", "orders", "deep", "qa"]], ["ทีมและข่าวสาร", ["team", "chat", "news", "kb"]]];
 const SECTIONS = {
   home: [HomeIcon, "หน้าแรก"], leads: [PhoneCall, "ลีดของฉัน"], perf: [TrendingUp, "ผลงานของฉัน"], orders: [Truck, "สถานะออเดอร์"], deep: [BarChart3, "วิเคราะห์เชิงลึก"], qa: [ShieldCheck, "คุณภาพการขาย"],
   roster: [CalendarDays, "ปฏิทินของฉัน"], team: [UsersIcon, "ทีมของฉัน"], chat: [MessageCircle, "แชท"], req: [Inbox, "ขอลา / สลับวันหยุด"], arena: [Swords, "Telesale Arena"], stock: [Package, "สต็อกสินค้า"], promos: [Gift, "โปรโมชั่น"], kb: [BookOpen, "คลังความรู้"], news: [Megaphone, "ข่าวสาร"], acc: [Settings, "โปรไฟล์ / ตั้งค่า"],
@@ -420,12 +420,22 @@ export default function StaffApp({ supabase, onLogout, viewAs = null }) {
   useEffect(() => { if (!info) return undefined; loadNews(); const t = setInterval(loadNews, 120000); return () => clearInterval(t); }, [info, loadNews]);
   const [incoming, setIncoming] = useState(null);
   const loadIncoming = useCallback(() => supabase.rpc("my_incoming_requests").then(({ data }) => setIncoming(data || [])), [supabase]);
+  const [tkBadge, setTkBadge] = useState(0);
+  const [sp, setSp] = useState({});
+  useEffect(() => { if (info) supabase.rpc("my_staff_perms").then(({ data }) => setSp(data || {}), () => {}); }, [info, supabase]);
+  const loadTkBadge = useCallback(() => supabase.rpc("my_ticket_badge").then(({ data }) => setTkBadge(+data || 0), () => {}), [supabase]);
+  useEffect(() => { if (!info) return undefined; loadTkBadge(); const t = setInterval(loadTkBadge, 120000); return () => clearInterval(t); }, [info, loadTkBadge]);
   useEffect(() => { if (!info) return undefined; loadIncoming(); const t = setInterval(loadIncoming, 120000); return () => clearInterval(t); }, [info, loadIncoming]);
   const readNews = async (a) => {
     if (a.is_read) return;
     setNews((l) => l.map((x) => (x.id === a.id ? { ...x, is_read: true } : x)));
     await supabase.rpc("mark_news_read", { p_id: a.id });
   };
+  // เมนูตามบทบาทพนักงาน (ซ่อนเมนูได้ที่ ผู้ดูแลระบบ > บทบาทและสิทธิ์) · พับกลุ่มได้ ไม่ต้องเลื่อน
+  const navGroups = STAFF_MENUS.map(([g, items]) => [g, items.filter(([k, , need]) => SECTIONS[k] && canSee(sp, k, need)).map(([k]) => k)]).filter(([, keys]) => keys.length);
+  const shown = (k) => k === "acc" || navGroups.some(([, keys]) => keys.includes(k));
+  const view = shown(tab) ? tab : "home";
+  const fold = useNavFold(`tsm-staffnav:${info?.emp_code || ""}`, navGroups, view);
   if (err) return <div className="login-wrap"><div className="login-card"><div className="banner-error">{err}</div><button className="btn-ghost login-btn" onClick={onLogout}><LogOut size={15} /> ออกจากระบบ</button></div></div>;
   if (!info) return <div className="loading-screen">กำลังโหลด…</div>;
   const mark = `${info.emp_code} · ${info.nickname || ""} · ${stamp.toLocaleString("th-TH", { dateStyle: "short", timeStyle: "short" })}`;
@@ -433,8 +443,8 @@ export default function StaffApp({ supabase, onLogout, viewAs = null }) {
   const popup = !shield && !info.must_change_password ? unread.find((a) => a.important) : null;
   const bar = (news || []).find((a) => !a.is_read) || (news || []).find((a) => a.pinned);
   const toAnswer = (incoming || []).filter((r) => r.status === "pending" && r.partner_status === "pending").length;
-  const badge = { news: unread.length, req: toAnswer, chat: chatUnread, perf: newMissions };
-  const [Icon, title] = SECTIONS[tab];
+  const badge = { news: unread.length, req: toAnswer, chat: chatUnread, perf: newMissions, orders: tkBadge };
+  const [Icon, title] = SECTIONS[view];
   const initial = (info.nickname || info.emp_code || "?").slice(0, 1);
   const forced = info.must_change_password;
   return (
@@ -446,11 +456,12 @@ export default function StaffApp({ supabase, onLogout, viewAs = null }) {
           <div><b>{info.nickname}</b><span>{info.emp_code} · {info.team_name || info.team}</span></div>
           {!forced && <Settings size={15} className="sx-me-gear" />}
         </button>
-        {!forced && <nav className="sx-nav" aria-label="เมนูพนักงาน">{NAV_GROUPS.map(([g, keys]) => (
-          <div key={g} className="sx-nav-group"><span className="sx-nav-h">{g}</span>
-            {keys.filter((key) => SECTIONS[key]).map((key) => { const [I, label] = SECTIONS[key]; return (
-              <button key={key} className={"staff-tab" + (tab === key ? " on" : "")} aria-current={tab === key ? "page" : undefined} onClick={() => setTab(key)}><I size={17} /><span>{label}</span>{badge[key] > 0 && <b className="nav-badge">{badge[key]}</b>}</button>); })}
-          </div>))}</nav>}
+        {!forced && <nav className="sx-nav" aria-label="เมนูพนักงาน">{navGroups.map(([g, keys]) => { const open = fold.isOpen(g), sum = keys.reduce((x, k) => x + (badge[k] || 0), 0); return (
+          <div key={g} className="sx-nav-group"><button type="button" className={"sx-nav-h" + (fold.here === g ? " here" : "")} aria-expanded={open} onClick={() => fold.toggle(g)}>
+            <span>{g}</span>{!open && sum > 0 && <b className="nav-badge">{sum}</b>}<ChevronDown size={13} className="nav-chev" /></button>
+            {open && keys.map((key) => { const [I, label] = SECTIONS[key]; return (
+              <button key={key} className={"staff-tab" + (view === key ? " on" : "")} aria-current={view === key ? "page" : undefined} onClick={() => setTab(key)}><I size={17} /><span>{label}</span>{badge[key] > 0 && <b className="nav-badge">{badge[key]}</b>}</button>); })}
+          </div>); })}</nav>}
         <div className="sx-foot">
           <button className="sx-logout" onClick={onLogout}><LogOut size={15} /> {viewAs ? "ออกจากมุมมองพนักงาน" : "ออกจากระบบ"}</button>
           <span className="app-version">{VERSION_TEXT}</span>
@@ -462,7 +473,7 @@ export default function StaffApp({ supabase, onLogout, viewAs = null }) {
           {viewAs && <div className="view-as-bar" role="status"><Eye size={16} /> <span>กำลังดูในมุมมองของ <b>{viewAs.nickname || ""} ({viewAs.emp_code})</b> · ดูอย่างเดียว แก้ไขอะไรไม่ได้</span><button className="btn-ghost" onClick={onLogout}><X size={14} /> ออก</button></div>}
           <header className="sx-top">
             <button className="icon-btn sx-burger" aria-label="เมนู" onClick={() => setMenu(true)}><Menu size={20} /></button>
-            <div className="sx-title"><Icon size={20} /><div><h1>{forced ? "ตั้งรหัสผ่านใหม่" : title}</h1>{!forced && <span>{SUBTITLE[tab]}</span>}</div></div>
+            <div className="sx-title"><Icon size={20} /><div><h1>{forced ? "ตั้งรหัสผ่านใหม่" : title}</h1>{!forced && <span>{SUBTITLE[view]}</span>}</div></div>
           {!forced && <div className="sx-top-icons">
               <button className={"top-ico" + (tab === "chat" ? " on" : "")} aria-label={`แชท${chatUnread ? ` ยังไม่อ่าน ${chatUnread}` : ""}`} onClick={() => setTab("chat")}><MessageCircle size={19} />{chatUnread > 0 && <b className="nav-badge">{chatUnread}</b>}</button>
               <button className={"top-ico" + (tab === "news" ? " on" : "")} aria-label={`ประกาศ${unread.length ? ` ยังไม่อ่าน ${unread.length}` : ""}`} onClick={() => setTab("news")}><Bell size={19} />{unread.length > 0 && <b className="nav-badge">{unread.length}</b>}</button>
@@ -471,31 +482,31 @@ export default function StaffApp({ supabase, onLogout, viewAs = null }) {
           {!forced && toAnswer > 0 && tab !== "req" && (
             <button className="sx-askbar" onClick={() => setTab("req")}><AlertTriangle size={15} /><b>เพื่อนขอสลับวันหยุดกับคุณ {toAnswer} รายการ</b><span>กดเพื่อตกลงหรือปฏิเสธ</span><i>ตอบ →</i></button>
           )}
-          <main className="sx-content">{lvMsg && <LevelBanner msg={lvMsg} onClose={closeLv} onOpen={() => { closeLv(); setTab("perf"); }} />}<ErrorBoundary resetKey={tab}>
+          <main className="sx-content">{lvMsg && <LevelBanner msg={lvMsg} onClose={closeLv} onOpen={() => { closeLv(); setTab("perf"); }} />}<ErrorBoundary resetKey={view}>
             {forced ? <Account supabase={supabase} forced onDone={loadInfo} /> : <>
-              {tab === "home" && <TsmHome supabase={supabase} info={info} go={setTab} openDay={setDay} unread={unread.length} />}
-              {tab === "news" && <NewsList news={news} onRead={readNews} />}
-              {tab === "leads" && <StaffLeads supabase={supabase} />}
-              {tab === "qa" && <SalesQuality supabase={supabase} askSup={askSup} />}
-              {tab === "orders" && <StaffOrderStatus supabase={supabase} />}
-              {tab === "perf" && <MyPerformance supabase={supabase} viewing={!!viewAs} go={setTab} />}
-              {tab === "deep" && <MyDeep supabase={supabase} />}
-              {tab === "roster" && <MyCalendar supabase={supabase} openDay={setDay} goLeads={() => setTab("leads")} />}
-              {tab === "team" && <TeamFeed supabase={supabase} viewing={!!viewAs} />}
-              {tab === "chat" && (viewAs ? <div className="card muted">แชทไม่แสดงในมุมมองพนักงาน เพื่อความเป็นส่วนตัวของพนักงาน</div> : <Chat supabase={supabase} draft={chatDraft} onDraftUsed={() => setChatDraft(null)} />)}
-              {tab === "req" && <MyRequests supabase={supabase} incoming={incoming} reloadIncoming={loadIncoming} />}
-              {tab === "kb" && <Knowledge supabase={supabase} info={info} />}
-              {tab === "stock" && <StockPage supabase={supabase} staff />}
-              {tab === "promos" && <Promotions supabase={supabase} />}
-              {tab === "arena" && <Arena supabase={supabase} viewing={!!viewAs} />}
-              {tab === "acc" && <Profile supabase={supabase} info={info} viewing={!!viewAs} />}
+              {view === "home" && <TsmHome supabase={supabase} info={info} go={setTab} openDay={setDay} unread={unread.length} />}
+              {view === "news" && <NewsList news={news} onRead={readNews} />}
+              {view === "leads" && <StaffLeads supabase={supabase} />}
+              {view === "qa" && <SalesQuality supabase={supabase} askSup={askSup} />}
+              {view === "orders" && <StaffOrderStatus supabase={supabase} onTickets={loadTkBadge} canTicket={sp.ticketOpen !== false} />}
+              {view === "perf" && <MyPerformance supabase={supabase} viewing={!!viewAs} go={setTab} />}
+              {view === "deep" && <MyDeep supabase={supabase} />}
+              {view === "roster" && <MyCalendar supabase={supabase} openDay={setDay} goLeads={() => setTab("leads")} />}
+              {view === "team" && <TeamFeed supabase={supabase} viewing={!!viewAs} />}
+              {view === "chat" && (viewAs ? <div className="card muted">แชทไม่แสดงในมุมมองพนักงาน เพื่อความเป็นส่วนตัวของพนักงาน</div> : <Chat supabase={supabase} draft={chatDraft} onDraftUsed={() => setChatDraft(null)} />)}
+              {view === "req" && <MyRequests supabase={supabase} incoming={incoming} reloadIncoming={loadIncoming} />}
+              {view === "kb" && <Knowledge supabase={supabase} info={info} />}
+              {view === "stock" && <StockPage supabase={supabase} staff />}
+              {view === "promos" && <Promotions supabase={supabase} />}
+              {view === "arena" && <Arena supabase={supabase} viewing={!!viewAs} />}
+              {view === "acc" && <Profile supabase={supabase} info={info} viewing={!!viewAs} />}
             </>}
           </ErrorBoundary></main>
         </div>
         {day && <TsmDayDetail supabase={supabase} day={day} onClose={() => setDay(null)} />}
       </div>
       {!forced && (
-        <nav className="sx-bottom">{["home", "leads", "perf", "chat", "roster"].map((key) => {
+        <nav className="sx-bottom">{["home", "leads", "perf", "chat", "roster"].filter(shown).map((key) => {
           const [I, label] = SECTIONS[key];
           return <button key={key} className={tab === key ? "on" : ""} onClick={() => setTab(key)}><I size={19} /><span>{label.replace("ของฉัน", "")}</span>{badge[key] > 0 && <b className="nav-badge">{badge[key]}</b>}</button>;
         })}</nav>

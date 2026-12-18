@@ -1,7 +1,9 @@
 // เมนู "สถานะออเดอร์" ของพนักงาน: เฉพาะออเดอร์ของตัวเอง + ค่าเฉลี่ยทีมเป็น % เท่านั้น (my_order_status บังคับ)
 // คำแนะนำอิงตัวเลขสถานะ + คะแนน QA (my_qa_detail) + อัตราปิดการขาย (my_compare) ของตัวเอง
 import { useState, useEffect, useMemo } from "react";
-import { Package, AlertTriangle, ThumbsUp, Truck, RotateCcw, XCircle } from "lucide-react";
+import { Package, AlertTriangle, ThumbsUp, Truck, RotateCcw, XCircle, Ticket } from "lucide-react";
+import { Modal } from "../ui";
+import { URG, TST, Pill, tkRef, fmtDT, TicketBody } from "../components/TicketThread";
 import SortTable from "../components/SortTable";
 import { thb, todayIso, errText, fmtDMY } from "../lib/helpers";
 import DateRangeBar, { monthRange } from "../components/DateRangeBar";
@@ -42,7 +44,16 @@ export function orderAdvice({ me, team, qa, conv, late }) {
   return { out, r };
 }
 
-export default function StaffOrderStatus({ supabase }) {
+export default function StaffOrderStatus({ supabase, onTickets, canTicket = true }) {
+  // Ticket ติดตามออเดอร์: ติ๊กเลือก 1 หรือหลายออเดอร์ → เปิด Ticket ถึงหัวหน้า พร้อมหมายเหตุ + ความเร่งด่วน
+  const [tks, setTks] = useState(null);
+  const [sel, setSel] = useState(() => new Set());
+  const [form, setForm] = useState(null); // { urgency, note }
+  const [openTk, setOpenTk] = useState(null);
+  const [tkBusy, setTkBusy] = useState(false);
+  const [tkMsg, setTkMsg] = useState("");
+  const loadTks = () => supabase.rpc("my_tickets").then(({ data, error }) => setTks(error ? { err: errText(error) } : data || []));
+  useEffect(() => { loadTks(); }, [supabase]); // eslint-disable-line react-hooks/exhaustive-deps
   const [rg, setRg] = useState(() => monthRange(todayIso()));
   const [first, setFirst] = useState(true);
   const [d, setD] = useState(null);
@@ -78,6 +89,44 @@ export default function StaffOrderStatus({ supabase }) {
     return { id: doc, no: on || doc, d: od, s, amt: +amt || 0, bs: bs || "", rdt: rdt || "", rs: rs || "", sd: sd || "", age, late: age != null && age > LATE };
   }), [d, today]);
   const hasSd = orders.some((o) => o.sd);
+  const inTk = useMemo(() => { const m = new Map(); for (const t of Array.isArray(tks) ? tks : []) if (t.status !== "closed") for (const [doc] of t.items) m.set(doc, t); return m; }, [tks]);
+  const toggle = (id) => setSel((x) => { const n = new Set(x); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const picked = orders.filter((o) => sel.has(o.id));
+  const submitTk = async () => {
+    setTkBusy(true); setTkMsg("");
+    const { data, error } = await supabase.rpc("my_ticket_open", { p_docs: picked.map((o) => o.id), p_urgency: form.urgency, p_note: form.note });
+    setTkBusy(false);
+    if (error) { setTkMsg(errText(error)); return; }
+    setForm(null); setSel(new Set()); setTkMsg(`เปิด ${tkRef(data.ref)} ถึงหัวหน้าแล้ว`); setOpenTk(data.id); loadTks();
+  };
+  const sendTk = async (t, { body }) => {
+    setTkBusy(true);
+    const { error } = await supabase.rpc("my_ticket_reply", { p_id: t.id, p_body: body });
+    setTkBusy(false);
+    if (error) { setTkMsg(errText(error)); return false; }
+    loadTks(); return true;
+  };
+  const expand = (t) => {
+    setOpenTk(openTk === t.id ? null : t.id);
+    if (t.unread) supabase.rpc("my_ticket_seen", { p_id: t.id }).then(() => { setTks((l) => l.map((x) => (x.id === t.id ? { ...x, unread: false } : x))); onTickets?.(); }, () => {});
+  };
+  const tkList = Array.isArray(tks) ? tks : [];
+  const ticketsCard = (
+    <div className="card" id="so-tickets">
+      <div className="card-head-row"><h4 style={{ margin: 0 }}><Ticket size={16} style={{ verticalAlign: -3 }} /> Ticket ของฉัน</h4>
+        <span className="muted small">ติ๊กเลือกออเดอร์ในรายการด้านบน แล้วกด เปิด Ticket ถึงหัวหน้า · หัวหน้าตอบกลับหรือเปลี่ยนสถานะ จะขึ้นตัวเลขที่เมนูสถานะออเดอร์</span></div>
+      {tkMsg && <p className="os-warn" style={{ marginTop: 8 }}>{tkMsg}</p>}
+      {tks?.err ? <p className="muted">โหลด Ticket ไม่สำเร็จ: {tks.err}</p> : !tks ? <p className="muted">กำลังโหลด…</p> : !tkList.length ? <p className="muted">ยังไม่มี Ticket</p> :
+        <div className="tk-list">{tkList.map((t) => (
+          <div key={t.id} className={"tk-card" + (openTk === t.id ? " on" : "")} style={{ borderLeftColor: URG[t.urgency]?.[1] }}>
+            <button type="button" className="tk-head" onClick={() => expand(t)}>
+              <b>{tkRef(t.ref)}</b>{t.unread && <i className="tk-dot" aria-label="มีอัปเดตใหม่" />}<Pill m={TST} k={t.status} /><Pill m={URG} k={t.urgency} />
+              <span className="tk-nos">{t.items.map((x) => x[1] || x[0]).join(", ")}</span>
+              <span className="muted small">เปิด {fmtDT(t.created_at)}{t.msgs.length ? ` · ล่าสุด ${fmtDT(t.updated_at)}` : ""}</span>
+            </button>
+            {openTk === t.id && <TicketBody t={t} canReply={t.status !== "closed"} busy={tkBusy} onSend={(x) => sendTk(t, x)} />}
+          </div>))}</div>}
+    </div>);
   const me = d?.me ? { dl: +d.me.dl || 0, rt: +d.me.rt || 0, tr: +d.me.tr || 0, cn: +d.me.cn || 0 } : null;
   const late = orders.filter((o) => o.late).length;
   const adv = useMemo(() => (me ? orderAdvice({ me, team: d.team, qa, conv, late }) : null), [d, qa, conv, late]); // eslint-disable-line
@@ -87,10 +136,10 @@ export default function StaffOrderStatus({ supabase }) {
   const go = (k) => { setTab(k === "ok" ? "all" : k); document.getElementById("so-list")?.scrollIntoView({ behavior: "smooth" }); };
 
   const picker = <DateRangeBar value={rg} onChange={setRg} max={today} />;
-  if (!d) return <div className="card">{picker}<p className="muted">กำลังโหลด…</p></div>;
-  if (d.err) return <div className="card">{picker}<p className="muted">โหลดสถานะออเดอร์ไม่สำเร็จ: {d.err}</p></div>;
+  if (!d) return <div className="sx-stack os-page"><div className="card">{picker}<p className="muted">กำลังโหลด…</p></div>{ticketsCard}</div>;
+  if (d.err) return <div className="sx-stack os-page"><div className="card">{picker}<p className="muted">โหลดสถานะออเดอร์ไม่สำเร็จ: {d.err}</p></div>{ticketsCard}</div>;
   const all = me.dl + me.rt + me.tr + me.cn, a = d.me;
-  if (!all) return <div className="card">{picker}<p className="muted">ยังไม่มีข้อมูลออเดอร์ของคุณในช่วงนี้ · ข้อมูลมาจากไฟล์ BC ที่ผู้ดูแลนำเข้า</p></div>;
+  if (!all) return <div className="sx-stack os-page"><div className="card">{picker}<p className="muted">ยังไม่มีข้อมูลออเดอร์ของคุณในช่วงนี้ · ข้อมูลมาจากไฟล์ BC ที่ผู้ดูแลนำเข้า</p></div>{ticketsCard}</div>;
   const t = d.team, tiles = [
     ["ออเดอร์ทั้งหมด", "#1F2937", all, a.a_dl + a.a_rt + a.a_tr + a.a_cn, "รวมทุกสถานะ"],
     [ST.dl[0], ST.dl[1], me.dl, a.a_dl, `${pc(me.dl / all)} ของออเดอร์`],
@@ -134,16 +183,37 @@ export default function StaffOrderStatus({ supabase }) {
           {[["all", "ทั้งหมดที่ยังไม่สำเร็จ"], ["late", `ขนส่งเกิน ${LATE} วัน`], ["tr", ST.tr[0]], ["rt", ST.rt[0]], ["cn", ST.cn[0]]].map(([k, l]) =>
             <button key={k} type="button" className={"seg-btn" + (tab === k ? " on" : "")} onClick={() => setTab(k)}>{l} {thb(cnt[k] || 0)}</button>)}
         </div>
-        <SortTable rows={view} rowKey={(o) => o.id} limit={500} initialSort={{ key: "d", dir: -1 }} minWidth={860}
+        <SortTable rows={view} rowKey={(o) => o.id} limit={500} initialSort={{ key: "d", dir: -1 }} minWidth={980}
           emptyText={orders.length ? "ไม่มีออเดอร์ในกลุ่มนี้" : "ไม่มีออเดอร์ที่ยังไม่สำเร็จ หรือยังไม่มีเลขออเดอร์ในช่วงนี้"} columns={[
+            ...(canTicket ? [{ key: "pick", sortable: false, style: { width: 34 }, label: <input type="checkbox" aria-label="เลือกทั้งหมดในกลุ่มนี้" checked={view.some((o) => !inTk.has(o.id)) && view.filter((o) => !inTk.has(o.id)).every((o) => sel.has(o.id))}
+                onChange={(e) => setSel((x) => { const n = new Set(x); for (const o of view) if (!inTk.has(o.id)) { if (e.target.checked) n.add(o.id); else n.delete(o.id); } return n; })} />,
+              render: (o) => <input type="checkbox" aria-label={`เลือก ${o.no}`} disabled={inTk.has(o.id)} checked={sel.has(o.id)} onChange={() => toggle(o.id)} /> }] : []),
             { key: "d", label: "วันที่สั่งซื้อ", value: (o) => o.d + o.no, render: (o) => fmtDMY(o.d) },
             { key: "no", label: "เลขออเดอร์", render: (o) => <b>{o.no}</b> },
             { key: "s", label: "สถานะ", value: (o) => o.s, render: (o) => <Badge s={o.s} /> },
+            { key: "tk", label: "Ticket", value: (o) => inTk.get(o.id)?.ref ?? null, render: (o) => { const t = inTk.get(o.id); return t ? <button type="button" className="btn-link" onClick={() => { setOpenTk(t.id); document.getElementById("so-tickets")?.scrollIntoView({ behavior: "smooth" }); }}>{tkRef(t.ref)} · {TST[t.status][0]}</button> : ""; } },
             { key: "p", label: "ปัญหา", value: (o) => (o.s === "tr" ? 1000 + (o.age || 0) : o.s === "rt" ? 500 : 0), render: problem },
             { key: "bs", label: "สถานะใน BC" },
             { key: "amt", label: "ยอดเงิน", num: true, render: (o) => money(o.amt) },
           ]} />
+        {canTicket && picked.length > 0 && <div className="tk-bar"><b>เลือก {thb(picked.length)} ออเดอร์</b><span className="muted small">{picked.map((o) => o.no).slice(0, 6).join(", ")}{picked.length > 6 ? " …" : ""}</span>
+          <button type="button" className="btn-primary" onClick={() => { setTkMsg(""); setForm({ urgency: "normal", note: "" }); }}><Ticket size={15} /> เปิด Ticket ถึงหัวหน้า</button>
+          <button type="button" className="btn-ghost" onClick={() => setSel(new Set())}>ล้างที่เลือก</button></div>}
       </div>
+      {ticketsCard}
+      {form && <Modal title={`เปิด Ticket ถึงหัวหน้า · ${thb(picked.length)} ออเดอร์`} onClose={() => !tkBusy && setForm(null)}>
+        <p className="small" style={{ marginTop: 0 }}>{picked.map((o) => o.no).join(", ")}</p>
+        <label className="small"><b>ความเร่งด่วน</b></label>
+        <div className="seg" style={{ margin: "6px 0 12px" }}>{Object.entries(URG).map(([k, [l]]) =>
+          <button key={k} type="button" className={"seg-btn" + (form.urgency === k ? " on" : "")} onClick={() => setForm({ ...form, urgency: k })}>{l}</button>)}</div>
+        <label className="small"><b>หมายเหตุถึงหัวหน้า</b></label>
+        <textarea rows={4} style={{ width: "100%", marginTop: 6 }} maxLength={2000} value={form.note} placeholder="เช่น ลูกค้าโทรตามของ ขอให้ช่วยประสานขนส่ง" onChange={(e) => setForm({ ...form, note: e.target.value })} />
+        {tkMsg && <p className="os-warn">{tkMsg}</p>}
+        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 12 }}>
+          <button type="button" className="btn-ghost" disabled={tkBusy} onClick={() => setForm(null)}>ยกเลิก</button>
+          <button type="button" className="btn-primary" disabled={tkBusy || !picked.length} onClick={submitTk}>{tkBusy ? "กำลังส่ง…" : "เปิด Ticket"}</button>
+        </div>
+      </Modal>}
     </div>
   );
 }
