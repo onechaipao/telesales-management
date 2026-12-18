@@ -3,9 +3,9 @@ import { useState, useEffect, useRef } from "react";
 import { CheckCircle2, PlayCircle, RotateCcw, Send, X, ChevronDown, ChevronRight } from "lucide-react";
 import { thb, fmtDMY } from "../lib/helpers";
 
-export const URG = { normal: ["ปกติ", "#667085"], urgent: ["ด่วน", "#B8791F"], critical: ["ด่วนมาก", "#B42318"] };
-export const TST = { open: ["เปิด", "#3E7CB1"], doing: ["กำลังดำเนินการ", "#B8791F"], closed: ["ปิดแล้ว", "#0E8A6A"] };
-export const OST = { dl: ["จัดส่งสำเร็จ", "#0E8A6A"], tr: ["อยู่ระหว่างขนส่ง", "#3E7CB1"], rt: ["ตีกลับ", "#B8791F"], cn: ["ยกเลิก", "#667085"] };
+export const URG = { normal: ["ปกติ", "#667085"], urgent: ["ด่วน", "#9A6212"], critical: ["ด่วนมาก", "#B42318"] };
+export const TST = { open: ["เปิด", "#2F6A9C"], doing: ["กำลังดำเนินการ", "#9A6212"], closed: ["ปิดแล้ว", "#0B7558"] };
+export const OST = { dl: ["จัดส่งสำเร็จ", "#0B7558"], tr: ["อยู่ระหว่างขนส่ง", "#2F6A9C"], rt: ["ตีกลับ", "#9A6212"], cn: ["ยกเลิก", "#667085"] };
 export const Pill = ({ m, k }) => <span className="os-badge" style={{ background: m[k]?.[1] || "#999" }}>{m[k]?.[0] || k}</span>;
 export const CatChip = ({ t }) => (t.category ? <span className="tk-cat">{t.category}</span> : null);
 export const tkRef = (r) => `TK-${String(r).padStart(4, "0")}`;
@@ -29,11 +29,22 @@ export function TicketModal({ t, onDismiss, onSend, onClose, canReply, canClose,
   useEffect(() => { const el = scroller.current; if (el) el.scrollTop = el.scrollHeight; }, [t.id, t.msgs.length]);
   useEffect(() => { setClosing(false); setNote(""); setBody(""); setShowItems(false); }, [t.id]);
   useEffect(() => {
-    panel.current?.focus();
-    const k = (e) => { if (e.key !== "Escape") return; e.stopPropagation(); if (closing) setClosing(false); else onDismiss(); };
-    window.addEventListener("keydown", k); const ov = document.body.style.overflow; document.body.style.overflow = "hidden";
-    return () => { window.removeEventListener("keydown", k); document.body.style.overflow = ov; };
+    const k = (e) => {
+      if (e.key === "Escape") { e.stopPropagation(); if (closing) setClosing(false); else onDismiss(); return; }
+      if (e.key !== "Tab" || !panel.current) return; // กัน Tab หลุดออกนอกหน้าต่าง
+      const f = [...panel.current.querySelectorAll("button:not([disabled]), textarea, input, select, [href]")].filter((x) => x.offsetParent !== null || x === document.activeElement);
+      if (!f.length) return; const first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === panel.current)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
   }, [closing, onDismiss]);
+  useEffect(() => { // เปิดแล้วโฟกัสหน้าต่าง · ปิดแล้วคืนโฟกัสให้ปุ่มที่กดเปิด · ล็อกการเลื่อนหน้าหลัง
+    const back = document.activeElement; panel.current?.focus();
+    const ov = document.body.style.overflow; document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = ov; if (back && back.focus && document.contains(back)) back.focus(); };
+  }, []);
   const send = async () => { if (await onSend({ body })) setBody(""); };
   const setStatus = (status) => onSend({ body: "", status });
   const doClose = async () => {

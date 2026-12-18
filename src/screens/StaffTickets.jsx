@@ -29,7 +29,7 @@ export function TicketForm({ supabase, initial = [], onClose, onDone }) {
     return all.filter((o) => !picked.has(o.id) && (String(o.no).toLowerCase().includes(s) || String(o.id).toLowerCase().includes(s))).slice(0, 8); }, [q, all, docs]); // eslint-disable-line react-hooks/exhaustive-deps
   const errS = !f.subject.trim() ? "ใส่หัวข้อ" : "", errC = !f.category ? "เลือกหมวดหมู่ปัญหา" : "";
   const submit = async () => {
-    setTried(true); if (errS || errC) return;
+    setTried(true); if (errS || errC) { document.getElementById(errS ? "tkf-subj" : "tkf-cat")?.focus(); return; }
     setBusy(true); setMsg("");
     const { data, error } = await supabase.rpc("my_ticket_open", { p_docs: docs.map((o) => o.id), p_urgency: f.urgency, p_note: f.note, p_subject: f.subject, p_category: f.category });
     setBusy(false);
@@ -40,16 +40,16 @@ export function TicketForm({ supabase, initial = [], onClose, onDone }) {
     <Modal title="เปิด Ticket ถึงหัวหน้า" wide onClose={() => !busy && onClose()}>
       <div className="tkf">
         <label className="tkf-l"><span>หัวข้อ <span className="tkf-req">*</span></span>
-          <input type="text" maxLength={150} value={f.subject} placeholder="เช่น ลูกค้าถามสถานะพัสดุ" aria-invalid={tried && !!errS} onChange={(e) => setF({ ...f, subject: e.target.value })} autoFocus />
-          {tried && errS && <span className="tkf-err">{errS}</span>}</label>
+          <input id="tkf-subj" type="text" maxLength={150} value={f.subject} aria-describedby={tried && errS ? "tkf-subj-err" : undefined} placeholder="เช่น ลูกค้าถามสถานะพัสดุ" aria-invalid={tried && !!errS} onChange={(e) => setF({ ...f, subject: e.target.value })} autoFocus />
+          {tried && errS && <span id="tkf-subj-err" className="tkf-err" role="alert">{errS}</span>}</label>
         <div className="tkf-row">
         <label className="tkf-l"><span>หมวดหมู่ปัญหา <span className="tkf-req">*</span></span>
-          <select value={f.category} aria-invalid={tried && !!errC} onChange={(e) => setF({ ...f, category: e.target.value })}>
+          <select id="tkf-cat" aria-describedby={tried && errC ? "tkf-cat-err" : undefined} value={f.category} aria-invalid={tried && !!errC} onChange={(e) => setF({ ...f, category: e.target.value })}>
             <option value="">— เลือกหมวดหมู่ —</option>{cats.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select>
-          {tried && errC && <span className="tkf-err">{errC}</span>}</label>
+          {tried && errC && <span id="tkf-cat-err" className="tkf-err" role="alert">{errC}</span>}</label>
         <div className="tkf-l"><span>ความเร่งด่วน</span>
           <div className="seg" style={{ margin: 0 }}>{Object.entries(URG).map(([k, [l]]) =>
-            <button key={k} type="button" className={"seg-btn" + (f.urgency === k ? " on" : "")} onClick={() => setF({ ...f, urgency: k })}>{l}</button>)}</div></div>
+            <button key={k} type="button" aria-pressed={f.urgency === k} className={"seg-btn" + (f.urgency === k ? " on" : "")} onClick={() => setF({ ...f, urgency: k })}>{l}</button>)}</div></div>
         </div>
         <div className="tkf-l"><span>ออเดอร์ที่เกี่ยวข้อง <span className="muted">(ไม่บังคับ)</span></span>
           {docs.length > 0 && <div className="tkf-chips">{docs.map((o) => <span key={o.id} className="tkf-chip">{o.no}
@@ -115,8 +115,8 @@ export default function StaffTickets({ supabase, onTickets, canTicket = true, ca
       <div className="card">
         <div className="card-head-row"><h3 style={{ margin: 0 }}><Ticket size={18} style={{ verticalAlign: -3 }} /> Ticket ของฉัน</h3>
           {canTicket && <button type="button" className="btn-primary" style={{ marginLeft: "auto" }} onClick={() => { setMsg(""); setForm(true); }}><Plus size={15} /> เปิด Ticket ใหม่</button>}</div>
-        <div className="seg" style={{ margin: "10px 0" }} role="tablist">{[["active", "ยังไม่ปิด"], ["closed", "ปิดแล้ว"]].map(([k, l]) =>
-          <button key={k} type="button" role="tab" aria-selected={tab === k} className={"seg-btn" + (tab === k ? " on" : "")} onClick={() => setTab(k)}>{l} <b>{thb(n[k])}</b></button>)}</div>
+        <div className="seg" style={{ margin: "10px 0" }}>{[["active", "ยังไม่ปิด"], ["closed", "ปิดแล้ว"]].map(([k, l]) =>
+          <button key={k} type="button" aria-pressed={tab === k} className={"seg-btn" + (tab === k ? " on" : "")} onClick={() => setTab(k)}>{l} <b>{thb(n[k])}</b></button>)}</div>
         {msg && !sel && <p className="os-warn" style={{ margin: "0 0 8px" }}>{msg}</p>}
         {tks?.err ? <p className="muted">โหลด Ticket ไม่สำเร็จ: {tks.err}</p> : !tks ? <p className="muted">กำลังโหลด…</p>
           : !view.length ? <p className="muted">{tab === "closed" ? "ยังไม่มี Ticket ที่ปิดแล้ว" : "ไม่มี Ticket ที่ยังไม่ปิด"}{canTicket && tab !== "closed" ? " · กด เปิด Ticket ใหม่ เพื่อแจ้งเรื่องถึงหัวหน้า" : ""}</p>

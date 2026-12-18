@@ -2196,3 +2196,6 @@ button.hero-stat { cursor:pointer; } button.hero-stat:hover { transform:translat
 @media (max-width: 640px) { .tkf-row { grid-template-columns:1fr; } }
 .modal-overlay .tkf-search input { border:0 !important; box-shadow:none !important; padding:0 !important; height:38px !important; background:transparent !important; }
 .tkf-search:focus-within { border-color:var(--jade); box-shadow:var(--ring); }
+.tkf-chip button { width:28px; height:28px; justify-content:center; align-items:center; }
+.tkf-hits button { min-height:32px; }
+.tkm-orders-btn { min-height:36px; }
