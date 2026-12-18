@@ -11,6 +11,7 @@ import { fetchAll } from "../lib/db";
 import { downloadXlsx } from "../lib/io";
 import { monthScores, GROUP } from "../lib/scores";
 import { weekdayFactor, attendanceGrid } from "../lib/deep";
+import SalesAnalytics from "./SalesAnalytics";
 import { stageStats, developPlan, issueSummary, ISSUES, median } from "../lib/develop";
 
 const money = (v) => (v == null ? "—" : `฿${thb(v)}`);
@@ -265,6 +266,11 @@ export default function TsmDeep({ app }) {
               </div>
             </div>
           </Modal>}
+
+          {/* 5.5) วิเคราะห์ยอดขายแบบนักวิเคราะห์ข้อมูล */}
+          <Section title="วิเคราะห์ยอดขายเชิงสถิติ" sub="แนวโน้ม ความถี่ ความผันผวน วันลา/วันหยุด กรวยการขาย ตีกลับ ค่าคอมคาดการณ์ พร้อมข้อดี ข้อเสีย ความเสี่ยงและคำแนะนำ · ใช้ช่วงเวลาและทีมจากตัวกรองด้านบน">
+            <SalesAnalytics supabase={app.supabase} from={from} to={to} team={team || null} />
+          </Section>
 
           {/* 6) ภาพรวมทีม */}
           <Section title="ภาพรวมทีม" sub="ทุกกราฟแสดงเฉพาะคนที่ผ่านตัวกรอง · กดจุดหรือชื่อเพื่อดูแผนพัฒนาของคนนั้น">

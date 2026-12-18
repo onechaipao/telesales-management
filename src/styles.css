@@ -1814,3 +1814,10 @@ th.num .th-sort { justify-content:flex-end; }
 .lp-adv-h { display:flex; align-items:center; gap:6px; width:100%; background:none; border:0; padding:0 0 6px; font-weight:700; cursor:pointer; text-align:left; }
 .lp-rel { display:grid; gap:4px; } .lp-rel-i { display:flex; align-items:center; gap:8px; justify-content:space-between; background:#fff; border:1px solid #EEF0F3; border-radius:8px; padding:5px 8px; }
 .lp-rel-i > div:first-child { flex:1; min-width:0; }
+/* v1.32.0 วิเคราะห์ยอดขายเชิงสถิติ */
+.sa-ins { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px; margin:8px 0 12px; }
+.sa-ins-col h4 { display:flex; align-items:center; gap:6px; }
+.sa-ins-col ul { margin:0; padding-left:18px; }
+.sa-ins-col li { margin:4px 0; font-size:13px; line-height:1.5; }
+.sa-flag { background:#FCE7E4; color:#9B2C24; margin-right:4px; font-size:11px; }
+.sa .grid-2 { margin-top:0; }

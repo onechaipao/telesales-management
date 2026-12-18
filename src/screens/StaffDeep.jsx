@@ -4,6 +4,7 @@ import { ResponsiveContainer, ComposedChart, BarChart, Bar, Line, XAxis, YAxis, 
 import { TrendingUp as Climb } from "lucide-react";
 import { thb, todayIso, addDays } from "../lib/helpers";
 import { MyLeadDeep } from "./LeadDeep";
+import SalesAnalytics from "./SalesAnalytics";
 
 const METRICS = {
   orders_per_day: ["ออเดอร์ต่อวัน", (v) => (v == null ? "–" : (+v).toFixed(1)), "ปิดการขายได้กี่ออเดอร์ต่อวันทำงาน"],
@@ -90,6 +91,8 @@ function MyPerfDeep({ supabase }) {
             <Bar isAnimationActive={false} dataKey="avg" radius={[3, 3, 0, 0]}>{dow.map((x, i) => <Cell key={i} fill={bestDow && x.l === bestDow.l ? "#0F766E" : "#9FC9C2"} />)}</Bar></BarChart></ResponsiveContainer>
           {bestDow && <p className="small muted">วันที่ขายดีที่สุดของคุณคือวัน{bestDow.l} · ใช้วันนี้โทรลีดสำคัญ</p>}
         </div>
+         <div className="deep-sec-h" style={{ marginTop: 12 }}><div><h3>วิเคราะห์ยอดขายเชิงสถิติของคุณ</h3><p className="muted small">แนวโน้ม ความผันผวน วันลา ตีกลับ ค่าคอมคาดการณ์ และเทียบค่ากลางทีม (ไม่แสดงยอดบาทของคนอื่น)</p></div></div>
+        <SalesAnalytics supabase={supabase} from={addDays(t, -range + 1)} to={t} staff />
       </>}
       <Leaderboard supabase={supabase} />
     </div>
