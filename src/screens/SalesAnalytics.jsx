@@ -93,14 +93,14 @@ export function analyze(data, { staff, people: peopleIn, rd } = {}) {
     const byE = {};
     for (const c of cells) (byE[c.e] ||= []).push(c);
     const retP = Object.fromEntries((data.returns_people || []).map((r) => [r.employee_id, r]));
-    for (const r of rd?.people || []) retP[r.employee_id] = { orders: +r.sold || 0, returned: +r.ret || 0 }; // ตีกลับรายวันแม่นกว่ารายเดือน
+    for (const r of rd?.people || []) retP[r.employee_id] = { orders: +r.sold || 0, returned: +r.ret || 0, sa: +r.sold_amt || 0, ra: +r.ret_amt || 0 }; // ตีกลับรายวันแม่นกว่ารายเดือน
     const comP = Object.fromEntries((data.commission_people || []).map((r) => [r.employee_id, r]));
     people = peopleIn.map((p) => {
       const xs = (byE[p.employee_id] || []).sort((a, b) => (a.d < b.d ? -1 : 1)); const ys = xs.map((c) => +c.s || 0);
       const st = seriesStats(xs.map((c) => ({ sales: +c.s || 0, people: 1 })));
       const ord = sum(xs.map((c) => +c.o || 0)), ans = sum(xs.map((c) => +c.a || 0)), calls = sum(xs.map((c) => +c.c || 0));
-      const rp = retP[p.employee_id]; const rr = rp?.orders ? rp.returned / rp.orders : null;
-      return { id: p.employee_id, name: p.nickname, team: p.team, days: xs.length, sales: sum(ys), avg: st.m, med: st.med, sd: st.sd, cv: st.cv, weekly: st.weekly, orders: ord, conv: ratio(ord, ans), calls: xs.length ? calls / xs.length : null, leave: +p.leave_days || 0, rr, com: comP[p.employee_id]?.projected_commission ?? null, plan: comP[p.employee_id]?.plan || null };
+      const rp = retP[p.employee_id]; const rr = rp?.orders ? rp.returned / rp.orders : null; const rra = rp?.sa ? rp.ra / rp.sa : null;
+      return { id: p.employee_id, name: p.nickname, team: p.team, days: xs.length, sales: sum(ys), avg: st.m, med: st.med, sd: st.sd, cv: st.cv, weekly: st.weekly, orders: ord, conv: ratio(ord, ans), calls: xs.length ? calls / xs.length : null, leave: +p.leave_days || 0, rr, rra, ret: rp?.returned ?? null, retAmt: rp?.ra ?? null, com: comP[p.employee_id]?.projected_commission ?? null, plan: comP[p.employee_id]?.plan || null };
     }).filter((p) => p.days);
     const rrAvg = mean(people.filter((p) => p.rr != null).map((p) => p.rr));
     for (const p of people) {
@@ -323,7 +323,7 @@ export default function SalesAnalytics({ supabase, from, to, team = null, emp = 
       </div>
       <ReturnsDaily rd={rd} from={from} to={to} staff={staff} />
       {isTeam && A.people.length > 0 && <div className="card" style={{ marginTop: 12 }}><h4>สถิติรายคน <span className="muted small">กดหัวคอลัมน์เพื่อเรียง · กดแถวเพื่อดูการวิเคราะห์ของคนนั้น</span></h4>
-        <SortTable rows={A.people} rowKey={(p) => p.id} onRowClick={(p) => setPick(p.id)} initialSort={{ key: "sales", dir: -1 }} minWidth={1100} columns={[
+        <SortTable rows={A.people} rowKey={(p) => p.id} onRowClick={(p) => setPick(p.id)} initialSort={{ key: "sales", dir: -1 }} minWidth={1320} columns={[
           { key: "name", label: "พนักงาน", render: (p) => <span><b>{p.name}</b> <span className="muted small">{p.team}</span></span> },
           { key: "sales", label: "ยอดขาย", num: true, render: (p) => money(p.sales) },
           { key: "days", label: "วันทำงาน", num: true },
@@ -335,7 +335,10 @@ export default function SalesAnalytics({ supabase, from, to, team = null, emp = 
           { key: "conv", label: "ปิดการขาย", num: true, render: (p) => pct(p.conv) },
           { key: "calls", label: "สาย/วัน", num: true, render: (p) => (p.calls == null ? "—" : p.calls.toFixed(0)) },
           { key: "leave", label: "วันลา", num: true },
-          { key: "rr", label: "ตีกลับ", num: true, render: (p) => pct(p.rr) },
+          { key: "ret", label: "ตีกลับ (ออเดอร์)", num: true, render: (p) => (p.ret == null ? "—" : thb(p.ret)) },
+          { key: "retAmt", label: "ตีกลับ (บาท)", num: true, render: (p) => (p.retAmt == null ? "—" : money(p.retAmt)) },
+          { key: "rr", label: "% ตีกลับ ออเดอร์", num: true, render: (p) => pct(p.rr) },
+          { key: "rra", label: "% ตีกลับ บาท", num: true, render: (p) => pct(p.rra) },
           { key: "com", label: "ค่าคอมคาดการณ์", num: true, render: (p) => money(p.com) },
           { key: "flags", label: "สัญญาณเสี่ยง", value: (p) => p.flags.length, num: true, render: (p) => p.flags.map((f) => <span key={f} className="pill sa-flag">{f}</span>) },
         ]} />
@@ -350,27 +353,29 @@ export default function SalesAnalytics({ supabase, from, to, team = null, emp = 
 
 // ---- ตีกลับรายวันจาก BC (นับตามวันที่สั่งซื้อ) ----
 export function returnsDailyStats(rd, from, to) {
-  const all = (rd?.days || []).map((x) => ({ d: x.d, sold: +x.sold || 0, ret: +x.ret || 0, sa: +x.sold_amt || 0, ra: +x.ret_amt || 0 }));
+  const all = (rd?.days || []).map((x) => ({ d: x.d, sold: +x.sold || 0, ret: +x.ret || 0, sa: +x.sold_amt || 0, ra: +x.ret_amt || 0, pe: +x.pend || 0, pa: +x.pend_amt || 0, cn: +x.canc || 0, ca: +x.canc_amt || 0 }));
+  const lastD = rd.last_date;
   if (!all.length) return null;
   // สะสมในเดือน (เริ่มใหม่ทุกต้นเดือน) และสะสม 30 วันย้อนหลัง
-  let m = "", cs = 0, cr = 0;
+  let m = "", cs = 0, cr = 0, csa = 0, cra = 0;
   const rows = all.map((x, i) => {
-    if (x.d.slice(0, 7) !== m) { m = x.d.slice(0, 7); cs = 0; cr = 0; }
-    cs += x.sold; cr += x.ret;
+    if (x.d.slice(0, 7) !== m) { m = x.d.slice(0, 7); cs = 0; cr = 0; csa = 0; cra = 0; }
+    cs += x.sold; cr += x.ret; csa += x.sa; cra += x.ra;
     const w = all.slice(0, i + 1).filter((y) => (new Date(x.d) - new Date(y.d)) / 864e5 < 30);
     const ws = sum(w.map((y) => y.sold)), wr = sum(w.map((y) => y.ret));
-    return { ...x, label: dl(x.d), dow: new Date(x.d + "T00:00:00").getDay(), rate: x.sold ? +((x.ret / x.sold) * 100).toFixed(2) : null, mtd: cs ? +((cr / cs) * 100).toFixed(2) : null, r30: ws ? +((wr / ws) * 100).toFixed(2) : null };
+    return { ...x, label: dl(x.d), dow: new Date(x.d + "T00:00:00").getDay(), rate: x.sold ? +((x.ret / x.sold) * 100).toFixed(2) : null, rateAmt: x.sa ? +((x.ra / x.sa) * 100).toFixed(2) : null, mtd: cs ? +((cr / cs) * 100).toFixed(2) : null, mtdAmt: csa ? +((cra / csa) * 100).toFixed(2) : null, r30: ws ? +((wr / ws) * 100).toFixed(2) : null, net: x.sold - x.ret, netAmt: x.sa - x.ra, fresh: !!lastD && (new Date(lastD) - new Date(x.d)) / 864e5 < 14 };
   }).filter((x) => x.d >= from && x.d <= to);
   if (!rows.length) return null;
   const sold = sum(rows.map((x) => x.sold)), ret = sum(rows.map((x) => x.ret)), sa = sum(rows.map((x) => x.sa)), ra = sum(rows.map((x) => x.ra));
+  const pe = sum(rows.map((x) => x.pe)), pa = sum(rows.map((x) => x.pa)), cn = sum(rows.map((x) => x.cn)), ca = sum(rows.map((x) => x.ca));
   const rates = rows.filter((x) => x.sold >= 3).map((x) => x.rate);
   const reg = rates.length >= 5 ? linreg(rates) : null;
-  const dow = [1, 2, 3, 4, 5, 6, 0].map((i) => { const xs = rows.filter((x) => x.dow === i); const s = sum(xs.map((x) => x.sold)), r = sum(xs.map((x) => x.ret)); return { l: DOW[i], f: DOWF[i], n: xs.length, sold: s, rate: s ? +((r / s) * 100).toFixed(2) : null }; }).filter((x) => x.n);
+  const dow = [1, 2, 3, 4, 5, 6, 0].map((i) => { const xs = rows.filter((x) => x.dow === i); const s = sum(xs.map((x) => x.sold)), r = sum(xs.map((x) => x.ret)), sA = sum(xs.map((x) => x.sa)), rA = sum(xs.map((x) => x.ra)); return { l: DOW[i], f: DOWF[i], n: xs.length, sold: s, rate: s ? +((r / s) * 100).toFixed(2) : null, rateAmt: sA ? +((rA / sA) * 100).toFixed(2) : null }; }).filter((x) => x.n);
   const worst = [...rows].filter((x) => x.sold >= 3).sort((a, b) => b.rate - a.rate)[0];
   // ออเดอร์ล่าสุดอาจยังไม่ถูกตีกลับ (ของยังไม่ถึงลูกค้า) · ใช้ 14 วันจากวันล่าสุดที่นำเข้าเป็นช่วงที่ยังไม่นิ่ง
-  const lastD = rd.last_date, fresh = lastD ? rows.filter((x) => (new Date(lastD) - new Date(x.d)) / 864e5 < 14) : [];
-  const settled = rows.filter((x) => !fresh.includes(x)); const ss = sum(settled.map((x) => x.sold)), sr = sum(settled.map((x) => x.ret));
-  return { rows, sold, ret, sa, ra, rate: ratio(ret, sold), amtRate: ratio(ra, sa), net: sold - ret, netAmt: sa - ra, sd: sd(rates), reg, dow, worst, lastD, freshN: fresh.length, settledRate: ratio(sr, ss) };
+  const fresh = rows.filter((x) => x.fresh), settled = rows.filter((x) => !x.fresh);
+  const ss = sum(settled.map((x) => x.sold)), sr = sum(settled.map((x) => x.ret)), ssa = sum(settled.map((x) => x.sa)), sra = sum(settled.map((x) => x.ra));
+  return { rows, sold, ret, sa, ra, pe, pa, cn, ca, rate: ratio(ret, sold), amtRate: ratio(ra, sa), net: sold - ret, netAmt: sa - ra, settledAmtRate: ratio(sra, ssa), sd: sd(rates), reg, dow, worst, lastD, freshN: fresh.length, settledRate: ratio(sr, ss) };
 }
 
 function ReturnsDaily({ rd, from, to, staff }) {
@@ -383,27 +388,32 @@ function ReturnsDaily({ rd, from, to, staff }) {
   const hi = [...R.dow].filter((x) => x.sold >= 10).sort((a, b) => b.rate - a.rate);
   if (hi.length >= 3 && hi[0].rate > (R.rate || 0) * 100 * 1.3) ins.push(`ออเดอร์ที่สั่งวัน${hi[0].f}ตีกลับสูงสุด (${hi[0].rate}%) เทียบเฉลี่ย ${pct(R.rate)} ควรดูว่าวันนั้นขายสินค้าหรือโปรอะไรเป็นพิเศษ`);
   if (R.amtRate != null && R.rate != null && R.amtRate > R.rate * 1.2) ins.push(`ยอดเงินที่ตีกลับ (${pct(R.amtRate)}) สูงกว่าสัดส่วนออเดอร์ (${pct(R.rate)}) แปลว่าออเดอร์ราคาสูงตีกลับบ่อยกว่า`);
-  if (R.freshN) ins.push(`ออเดอร์ ${R.freshN} วันล่าสุด (นับจากข้อมูลวันที่ ${R.lastD ? dl(R.lastD) : "—"}) ยังตีกลับไม่ครบ ตัวเลขช่วงนี้อาจต่ำกว่าจริง อัตราของช่วงที่ปิดแล้วคือ ${pct(R.settledRate)}`);
+  if (R.freshN) ins.push(`ออเดอร์ ${R.freshN} วันล่าสุด (นับจากข้อมูลวันที่ ${R.lastD ? dl(R.lastD) : "—"}) ยังตีกลับไม่ครบ ตัวเลขช่วงนี้อาจต่ำกว่าจริง อัตราของช่วงที่ปิดแล้วคือ ${pct(R.settledRate)} ของออเดอร์ และ ${pct(R.settledAmtRate)} ของยอดเงิน`);
+  if (R.pe) ins.push(`ยังมีออเดอร์สถานะรอสรุป (Question) ${thb(R.pe)} ออเดอร์ ${money(R.pa)} ที่ไม่อยู่ในตัวหาร เมื่อ BC สรุปแล้วนำเข้าช่วงวันเดิมซ้ำ ตัวเลขจะอัปเดตเอง`);
   if (staff && tc?.n && tc.rate != null && R.rate != null) ins.push(R.rate <= tc.rate ? `อัตราตีกลับของคุณ ${pct(R.rate)} ต่ำกว่าหรือเท่ากับค่ากลางทีม (${pct(tc.rate)})` : `อัตราตีกลับของคุณ ${pct(R.rate)} สูงกว่าค่ากลางทีม (${pct(tc.rate)}) ลองยืนยันชื่อ ที่อยู่ และเวลารับของกับลูกค้าทุกครั้ง`);
+  const last = R.rows[R.rows.length - 1];
   return (
     <div style={{ marginTop: 12 }}>
       <h4 style={{ margin: "4px 0 8px" }}>ตีกลับรายวันจาก BC <span className="muted small">นับตามวันที่สั่งซื้อ · ข้อมูลถึง {R.lastD ? dl(R.lastD) : "—"}</span></h4>
       <Tiles items={[
-        { k: "ออเดอร์ที่ขาย", v: thb(R.sold), s: money(R.sa) },
-        { k: "ตีกลับ", v: `${thb(R.ret)} · ${pct(R.rate)}`, s: `ยอดเงิน ${money(R.ra)} (${pct(R.amtRate)})`, c: C.red },
-        { k: "ขายสำเร็จ", v: pct(R.rate == null ? null : 1 - R.rate), s: `สุทธิ ${thb(R.net)} ออเดอร์ · ${money(R.netAmt)}`, c: C.green },
-        { k: "ตีกลับสะสมเดือนนี้", v: R.rows.length ? `${R.rows[R.rows.length - 1].mtd ?? "—"}%` : "—", s: `30 วันล่าสุด ${R.rows[R.rows.length - 1]?.r30 ?? "—"}%` },
+        { k: "ขาย (ส่งสำเร็จ + ตีกลับ)", v: `${thb(R.sold)} ออเดอร์`, s: money(R.sa) },
+        { k: "ตีกลับ", v: `${thb(R.ret)} ออเดอร์ · ${money(R.ra)}`, s: `${pct(R.rate)} ของออเดอร์ · ${pct(R.amtRate)} ของยอดเงิน`, c: C.red },
+        { k: "สุทธิ (ส่งสำเร็จ)", v: `${thb(R.net)} ออเดอร์ · ${money(R.netAmt)}`, s: `สำเร็จ ${pct(R.rate == null ? null : 1 - R.rate)} ของออเดอร์ · ${pct(R.amtRate == null ? null : 1 - R.amtRate)} ของยอดเงิน`, c: C.green },
+        { k: "รอสรุป (Question)", v: `${thb(R.pe)} ออเดอร์ · ${money(R.pa)}`, s: "แยกแสดง ไม่อยู่ในตัวหาร" },
+        { k: "ยกเลิก (ไม่นับ)", v: `${thb(R.cn)} ออเดอร์ · ${money(R.ca)}`, s: "ไม่อยู่ในยอดขายและตัวหาร" },
+        { k: "ตีกลับสะสมเดือนนี้", v: `${last?.mtd ?? "—"}% ออเดอร์ · ${last?.mtdAmt ?? "—"}% บาท`, s: `30 วันล่าสุด ${last?.r30 ?? "—"}% ของออเดอร์` },
         { k: "ความผันผวนอัตรารายวัน", v: R.sd ? `±${R.sd.toFixed(1)} จุด` : "—", s: R.worst ? `วันสูงสุด ${R.worst.label} (${R.worst.rate}%)` : "" },
-        ...(staff && tc?.n ? [{ k: "ค่ากลางทีม", v: pct(tc.rate), s: tc.better_than != null ? `คุณตีกลับน้อยกว่าหรือเท่ากับ ${Math.round(tc.better_than * 100)}% ของทีม` : `${tc.n} คน` }] : []),
+        ...(staff && tc?.n ? [{ k: "ค่ากลางทีม", v: `${pct(tc.rate)} ออเดอร์ · ${pct(tc.rate_amt)} บาท`, s: tc.better_than != null ? `คุณตีกลับน้อยกว่าหรือเท่ากับ ${Math.round(tc.better_than * 100)}% ของทีม` : `${tc.n} คน` }] : []),
       ]} />
       {ins.length > 0 && <div className="card" style={{ marginBottom: 12 }}><h4 style={{ color: C.blue }}><Lightbulb size={16} /> สิ่งที่เห็นจากตีกลับรายวัน</h4><ul className="sa-list">{ins.map((t, i) => <li key={i}>{t}</li>)}</ul></div>}
       <div className="grid-2">
-        <Card wide title="อัตราตีกลับรายวัน และสะสม" note="แท่ง = ออเดอร์ที่ขาย / ตีกลับ · เส้นแดง = % ตีกลับของวันนั้น · เส้นเขียว = % สะสมในเดือน · เส้นประ = % สะสม 30 วันย้อนหลัง">
+        <Card wide title="อัตราตีกลับรายวัน และสะสม" note="แท่ง = ออเดอร์ที่ขาย / ตีกลับ · เส้นแดง = % ตีกลับของวันนั้น (ออเดอร์) · เส้นม่วง = % ตีกลับของวันนั้น (บาท) · เส้นเขียว = % สะสมในเดือน · เส้นประ = % สะสม 30 วันย้อนหลัง">
           <ResponsiveContainer width="100%" height={300}><ComposedChart data={R.rows} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>{GRID}
             <XAxis dataKey="label" tick={{ fontSize: 11 }} minTickGap={12} /><YAxis yAxisId="o" tick={{ fontSize: 11 }} width={40} /><YAxis yAxisId="r" orientation="right" tickFormatter={(v) => `${v}%`} tick={{ fontSize: 11 }} width={40} />
             <Tooltip formatter={(v, n) => (n.includes("%") ? `${v}%` : thb(v))} /><Legend wrapperStyle={{ fontSize: 12 }} />
             <Bar yAxisId="o" dataKey="sold" name="ขาย" fill="#E4EAF2" /><Bar yAxisId="o" dataKey="ret" name="ตีกลับ" fill={C.amber} />
-            <Line yAxisId="r" dataKey="rate" name="% ตีกลับรายวัน" stroke={C.red} dot={false} connectNulls />
+            <Line yAxisId="r" dataKey="rate" name="% ตีกลับรายวัน (ออเดอร์)" stroke={C.red} dot={false} connectNulls />
+            <Line yAxisId="r" dataKey="rateAmt" name="% ตีกลับรายวัน (บาท)" stroke={C.purple} dot={false} connectNulls />
             <Line yAxisId="r" dataKey="mtd" name="% สะสมเดือน" stroke={C.green} strokeWidth={2} dot={false} />
             <Line yAxisId="r" dataKey="r30" name="% สะสม 30 วัน" stroke={C.gray} strokeDasharray="5 4" dot={false} />
           </ComposedChart></ResponsiveContainer>
@@ -412,7 +422,7 @@ function ReturnsDaily({ rd, from, to, staff }) {
           <ResponsiveContainer width="100%" height={240}><BarChart data={R.dow.map((x) => ({ ...x, l2: `${x.l} (${x.n})` }))}>{GRID}
             <XAxis dataKey="l2" tick={{ fontSize: 11 }} /><YAxis tickFormatter={(v) => `${v}%`} tick={{ fontSize: 11 }} width={40} /><Tooltip formatter={(v) => `${v}%`} />
             {R.rate != null && <ReferenceLine y={+(R.rate * 100).toFixed(2)} stroke="#9AA3AE" strokeDasharray="4 4" />}
-            <Bar dataKey="rate" name="% ตีกลับ" fill={C.amber} radius={[3, 3, 0, 0]} />
+            <Legend wrapperStyle={{ fontSize: 12 }} /><Bar dataKey="rate" name="% ตีกลับ (ออเดอร์)" fill={C.amber} radius={[3, 3, 0, 0]} /><Bar dataKey="rateAmt" name="% ตีกลับ (บาท)" fill={C.purple} radius={[3, 3, 0, 0]} />
           </BarChart></ResponsiveContainer>
         </Card>
         <Card title="ยอดเงินขายสุทธิ หลังหักตีกลับ" note="แท่งเขียว = ยอดที่ไม่ถูกตีกลับ · แท่งส้ม = ยอดที่ตีกลับ (ราคารวม VAT ตามไฟล์ BC)">
@@ -421,6 +431,23 @@ function ReturnsDaily({ rd, from, to, staff }) {
             <Bar dataKey="net" name="สุทธิ" stackId="a" fill={C.green} /><Bar dataKey="ra" name="ตีกลับ" stackId="a" fill={C.amber} />
           </BarChart></ResponsiveContainer>
         </Card>
+      </div>
+      <div className="card" style={{ marginTop: 12 }}><h4>ตีกลับรายวัน แยกตามวันที่สั่งซื้อ <span className="muted small">กดหัวคอลัมน์เพื่อเรียง · วันที่มีเครื่องหมาย * ยังไม่นิ่ง (ภายใน 14 วันจากข้อมูลล่าสุด)</span></h4>
+        <SortTable rows={[...R.rows].reverse()} rowKey={(x) => x.d} rowStyle={(x) => (x.fresh ? { color: "var(--muted, #8A94A3)" } : undefined)} initialSort={{ key: "d", dir: -1 }} minWidth={1100} columns={[
+          { key: "d", label: "วันที่สั่งซื้อ", render: (x) => `${x.label}${x.fresh ? " *" : ""}` },
+          { key: "sold", label: "ขาย (ออเดอร์)", num: true, render: (x) => thb(x.sold) },
+          { key: "sa", label: "ขาย (บาท)", num: true, render: (x) => money(x.sa) },
+          { key: "ret", label: "ตีกลับ (ออเดอร์)", num: true, render: (x) => thb(x.ret) },
+          { key: "ra", label: "ตีกลับ (บาท)", num: true, render: (x) => money(x.ra) },
+          { key: "rate", label: "% ออเดอร์", num: true, render: (x) => (x.rate == null ? "—" : `${x.rate}%`) },
+          { key: "rateAmt", label: "% บาท", num: true, render: (x) => (x.rateAmt == null ? "—" : `${x.rateAmt}%`) },
+          { key: "net", label: "สุทธิ (ออเดอร์)", num: true, render: (x) => thb(x.net) },
+          { key: "netAmt", label: "สุทธิ (บาท)", num: true, render: (x) => money(x.netAmt) },
+          { key: "mtd", label: "สะสมเดือน % ออเดอร์", num: true, render: (x) => (x.mtd == null ? "—" : `${x.mtd}%`) },
+          { key: "mtdAmt", label: "สะสมเดือน % บาท", num: true, render: (x) => (x.mtdAmt == null ? "—" : `${x.mtdAmt}%`) },
+          { key: "pe", label: "รอสรุป", num: true, render: (x) => (x.pe ? `${thb(x.pe)} · ${money(x.pa)}` : "—"), value: (x) => x.pe },
+          { key: "cn", label: "ยกเลิก", num: true, render: (x) => (x.cn ? `${thb(x.cn)} · ${money(x.ca)}` : "—"), value: (x) => x.cn },
+        ]} />
       </div>
     </div>
   );

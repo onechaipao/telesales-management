@@ -8272,7 +8272,10 @@ grant execute on function public.sales_analytics(date, date, text, uuid) to auth
 
 -- ----- migration 20270110_returns_daily -----
 -- v1.33.0 ตีกลับรายวันจาก BC (Sales Lines) — นับตามวันที่สั่งซื้อ (Order Date) รายพนักงาน
--- หน้าเว็บอ่านไฟล์ Sales Lines ที่ Export จาก BC แล้วรวมเป็น ออเดอร์ที่ขาย / ออเดอร์ที่ตีกลับ (จำนวนและยอดเงิน) ต่อวันต่อคน แล้วส่งมาที่นี่
+-- หน้าเว็บอ่านไฟล์ Sales Lines (view "TSM ตีกลับรายวัน") แล้วรวมต่อ Order Date ต่อรหัสพนักงาน (จาก Dim Salesperson Name ก่อน "/")
+-- กติกา (ตกลงกับผู้ใช้ 18 ธ.ค. ตรวจกับข้อมูลจริง 1 ธ.ค.): นับเฉพาะ Document Type = Order (ตัดเอกสาร Return Order/SR ที่ซ้ำกับออเดอร์ตีกลับ)
+--   นับเลขเอกสารไม่ซ้ำ + รวม Amount Including VAT ตาม Order Management Status: Delivered = ส่งสำเร็จ · Return = ตีกลับ · Cancelled = ยกเลิก (ไม่นับ) · Question = รอสรุป (ไม่อยู่ในตัวหาร)
+--   sold = Delivered + Return (ตัวหาร) · % ตีกลับ = Return ÷ (Delivered + Return) ทั้งแบบจำนวนออเดอร์และยอดเงิน
 -- นำเข้าซ้ำช่วงวันเดิม = แทนที่ช่วงนั้น · ทุกครั้งที่นำเข้า ระบบรวมยอดรายเดือนลง bc_returns ให้ด้วย (อันดับ/EXP/กราฟรายเดือนเดิมใช้ต่อได้)
 create table if not exists public.bc_return_daily (
   order_date date not null,
@@ -8281,9 +8284,15 @@ create table if not exists public.bc_return_daily (
   sold_amount numeric(14,2) not null default 0,
   returned_orders int not null default 0 check (returned_orders >= 0),
   returned_amount numeric(14,2) not null default 0,
+  pending_orders int not null default 0 check (pending_orders >= 0),
+  pending_amount numeric(14,2) not null default 0,
+  cancelled_orders int not null default 0 check (cancelled_orders >= 0),
+  cancelled_amount numeric(14,2) not null default 0,
   updated_at timestamptz not null default now(),
   updated_by uuid default auth.uid(),
   primary key (order_date, employee_id));
+alter table public.bc_return_daily add column if not exists pending_orders int not null default 0, add column if not exists pending_amount numeric(14,2) not null default 0,
+  add column if not exists cancelled_orders int not null default 0, add column if not exists cancelled_amount numeric(14,2) not null default 0;
 create index if not exists bc_return_daily_emp on public.bc_return_daily (employee_id, order_date);
 alter table public.bc_return_daily enable row level security;
 -- พนักงานเห็นเฉพาะของตัวเอง (มียอดเงิน) · หัวหน้า/ผู้ดูแลเห็นทั้งหมด
@@ -8291,7 +8300,7 @@ drop policy if exists bc_return_daily_select on public.bc_return_daily;
 create policy bc_return_daily_select on public.bc_return_daily for select using ((select public._lead_internal()) or employee_id = (select public.my_employee()));
 grant select on public.bc_return_daily to authenticated;
 
--- p_rows = [{"emp_code":"CTLS_0001","d":"2026-07-01","sold_orders":10,"sold_amount":12000,"returned_orders":1,"returned_amount":990}, …]
+-- p_rows = [{"emp_code":"CTLS_0001","d":"2026-07-01","sold_orders":10,"sold_amount":12000,"returned_orders":1,"returned_amount":990,"pending_orders":0,"pending_amount":0,"cancelled_orders":0,"cancelled_amount":0}, …]
 create or replace function public.returns_daily_import(p_from date, p_to date, p_rows jsonb)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare ok int := 0; miss text[] := '{}'; r jsonb; e uuid; d date; months date[];
@@ -8305,12 +8314,16 @@ begin
     if d is null or d < p_from or d > p_to then continue; end if;
     select id into e from public.employees where upper(emp_code) = upper(trim(r ->> 'emp_code'));
     if e is null then if not (r ->> 'emp_code') = any(miss) then miss := miss || (r ->> 'emp_code'); end if; continue; end if;
-    insert into public.bc_return_daily (order_date, employee_id, sold_orders, sold_amount, returned_orders, returned_amount)
+    insert into public.bc_return_daily (order_date, employee_id, sold_orders, sold_amount, returned_orders, returned_amount, pending_orders, pending_amount, cancelled_orders, cancelled_amount)
     values (d, e, greatest(coalesce((r ->> 'sold_orders')::int, 0), 0), coalesce((r ->> 'sold_amount')::numeric, 0),
-            greatest(coalesce((r ->> 'returned_orders')::int, 0), 0), coalesce((r ->> 'returned_amount')::numeric, 0))
+            greatest(coalesce((r ->> 'returned_orders')::int, 0), 0), coalesce((r ->> 'returned_amount')::numeric, 0),
+            greatest(coalesce((r ->> 'pending_orders')::int, 0), 0), coalesce((r ->> 'pending_amount')::numeric, 0),
+            greatest(coalesce((r ->> 'cancelled_orders')::int, 0), 0), coalesce((r ->> 'cancelled_amount')::numeric, 0))
     on conflict (order_date, employee_id) do update set sold_orders = public.bc_return_daily.sold_orders + excluded.sold_orders,
       sold_amount = public.bc_return_daily.sold_amount + excluded.sold_amount, returned_orders = public.bc_return_daily.returned_orders + excluded.returned_orders,
-      returned_amount = public.bc_return_daily.returned_amount + excluded.returned_amount, updated_at = now(), updated_by = auth.uid();
+      returned_amount = public.bc_return_daily.returned_amount + excluded.returned_amount,
+      pending_orders = public.bc_return_daily.pending_orders + excluded.pending_orders, pending_amount = public.bc_return_daily.pending_amount + excluded.pending_amount,
+      cancelled_orders = public.bc_return_daily.cancelled_orders + excluded.cancelled_orders, cancelled_amount = public.bc_return_daily.cancelled_amount + excluded.cancelled_amount, updated_at = now(), updated_by = auth.uid();
     ok := ok + 1;
   end loop;
   -- รวมเป็นรายเดือนลง bc_returns เฉพาะเดือนที่นำเข้า (ทั้งเดือนจากข้อมูลรายวันที่มีอยู่)
@@ -8344,18 +8357,19 @@ begin
   return jsonb_build_object(
     'scope', case when staff then 'me' when p_emp is not null then 'person' else 'team' end,
     'last_date', (select max(order_date) from public.bc_return_daily),
-    'days', coalesce((select jsonb_agg(jsonb_build_object('d', x.d, 'sold', x.so, 'sold_amt', x.sa, 'ret', x.ro, 'ret_amt', x.ra) order by x.d) from (
-        select order_date d, sum(sold_orders) so, sum(sold_amount) sa, sum(returned_orders) ro, sum(returned_amount) ra
+    'days', coalesce((select jsonb_agg(jsonb_build_object('d', x.d, 'sold', x.so, 'sold_amt', x.sa, 'ret', x.ro, 'ret_amt', x.ra, 'pend', x.po, 'pend_amt', x.pa, 'canc', x.co, 'canc_amt', x.ca) order by x.d) from (
+        select order_date d, sum(sold_orders) so, sum(sold_amount) sa, sum(returned_orders) ro, sum(returned_amount) ra,
+               sum(pending_orders) po, sum(pending_amount) pa, sum(cancelled_orders) co, sum(cancelled_amount) ca
         from public.bc_return_daily where employee_id = any(emps) and order_date between f and p_to group by 1) x), '[]'::jsonb),
     'people', case when staff then '[]'::jsonb else coalesce((select jsonb_agg(jsonb_build_object('employee_id', x.employee_id, 'nickname', coalesce(nullif(e.nickname, ''), e.emp_code), 'team', e.team,
-        'sold', x.so, 'sold_amt', x.sa, 'ret', x.ro, 'ret_amt', x.ra)) from (
-        select employee_id, sum(sold_orders) so, sum(sold_amount) sa, sum(returned_orders) ro, sum(returned_amount) ra
+        'sold', x.so, 'sold_amt', x.sa, 'ret', x.ro, 'ret_amt', x.ra, 'pend', x.po, 'pend_amt', x.pa)) from (
+        select employee_id, sum(sold_orders) so, sum(sold_amount) sa, sum(returned_orders) ro, sum(returned_amount) ra, sum(pending_orders) po, sum(pending_amount) pa
         from public.bc_return_daily where employee_id = any(emps) and order_date between p_from and p_to group by 1) x join public.employees e on e.id = x.employee_id), '[]'::jsonb) end,
     -- พนักงาน: ค่ากลางอัตราตีกลับของคนในทีมเดียวกัน (เฉพาะ % ไม่มียอดเงิน)
     'team_cmp', case when not staff then null else (
-        with z as (select x.employee_id, sum(x.returned_orders)::numeric / sum(x.sold_orders) rt from public.bc_return_daily x join public.employees e on e.id = x.employee_id
+        with z as (select x.employee_id, sum(x.returned_orders)::numeric / sum(x.sold_orders) rt, sum(x.returned_amount) / nullif(sum(x.sold_amount), 0) rta from public.bc_return_daily x join public.employees e on e.id = x.employee_id
                    where e.team = tm and x.order_date between p_from and p_to group by 1 having sum(x.sold_orders) > 0)
-        select jsonb_build_object('n', count(*), 'rate', percentile_cont(0.5) within group (order by z.rt),
+        select jsonb_build_object('n', count(*), 'rate', percentile_cont(0.5) within group (order by z.rt), 'rate_amt', percentile_cont(0.5) within group (order by z.rta),
           -- สัดส่วนคนในทีมที่ตีกลับมากกว่าหรือเท่ากับเรา (ยิ่งสูงยิ่งดี)
           'better_than', case when (select rt from z where employee_id = me) is null then null else avg(case when z.rt >= (select rt from z where employee_id = me) then 1.0 else 0 end) end) from z) end
   );
