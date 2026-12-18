@@ -20,6 +20,18 @@ assert.deepEqual(A.unknown, [{ emp: "ADM_0001", orders: 1, amount: 200 }]); asse
 const a = A.rows.find((r) => r.emp_code === "ATLS_0004"), c = A.rows.find((r) => r.emp_code === "CTLS_0002");
 assert.deepEqual([a.sold_orders, a.sold_amount, a.returned_orders, a.returned_amount], [2, 1800, 1, 800]); // SR ไม่ถูกนับซ้ำ
 assert.deepEqual([c.sold_orders, c.sold_amount, c.pending_orders, c.pending_amount, c.cancelled_orders, c.cancelled_amount], [1, 300, 1, 250, 1, 100]);
-assert.equal(A.bad.notOrder, 1); assert.equal(A.from, "2026-12-01");
+assert.equal(A.bad.notOrder, 0); assert.equal(A.sr.docs, 1); assert.equal(A.from, "2026-12-01");
 assert.equal(toIso("31/07/2569"), "2026-07-31"); assert.equal(toIso(46205), "2026-07-02"); assert.equal(empCode("ATLS_0004/สมชาย (ชาย)"), "ATLS_0004");
-console.log("OK bc returns parser (Delivered/Return/Cancelled/Question, SR excluded, Dim Salesperson Name)");
+// วันที่ตีกลับ = Posting Date ของใบ SR (ไม่ใช่ของ Order) จับคู่ด้วย Platform Order No. เอาวันแรก · ไม่มีใบ SR = ไม่ทราบวันที่
+const hd = ["Document Type", "Document No.", "Order Date", "Posting Date", "Platform Order No.", "Dim Salesperson Name", "Order Management Status", "Amount Including VAT"];
+const b2 = [hd, ["Order", "SO1", "01/12/2026", "02/12/2026", "P1", "ATLS_0004/ก", "Return", 300], ["Order", "SO2", "01/12/2026", "03/12/2026", "P2", "ATLS_0004/ก", "Return", 200],
+  ["Order", "SO3", "01/12/2026", "02/12/2026", "P3", "ATLS_0004/ก", "Delivered", 100],
+  ["Return Order", "SR1", "", "12/12/2026", "P1", "ATLS_0004/ก", "", 300], ["Return Order", "SR2", "", "09/12/2026", "P1", "ATLS_0004/ก", "", 1],
+  ["Return Order", "SR9", "", "10/12/2026", "P9", "ATLS_0004/ก", "", 50]];
+const H2 = findHeader(b2), A2 = aggregate(b2, H2, { roles: new Map() });
+assert.deepEqual(A2.rows.map((r) => [r.sold_orders, r.returned_orders, r.returned_amount]), [[3, 2, 500]]);
+assert.deepEqual(A2.ret_dates.sort((x, y) => String(x.rd).localeCompare(String(y.rd))), [{ emp_code: "ATLS_0004", d: "2026-12-01", rd: "2026-12-09", orders: 1, amount: 300 },
+  { emp_code: "ATLS_0004", d: "2026-12-01", rd: null, orders: 1, amount: 200 }]);
+assert.deepEqual(A2.noSr, [{ no: "SO2", emp: "ATLS_0004", d: "2026-12-01" }]); assert.deepEqual(A2.sr, { docs: 3, dated: 2, orphan: 1 });
+assert.equal(A2.from, "2026-12-01"); assert.equal(A2.to, "2026-12-01");
+console.log("OK bc returns parser (Delivered/Return/Cancelled/Question, SR excluded, SR posting date = return date, Dim Salesperson Name)");

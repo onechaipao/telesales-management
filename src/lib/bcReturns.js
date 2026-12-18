@@ -52,27 +52,43 @@ export function statusSummary(aoa, H) {
 // รวมเป็นรายวันรายคน · roles = Map(สถานะ → sold|ret|pend|cancel)
 // ออเดอร์ที่มีคนขาย 2 คน (เช่น แอดมินแชท + TLS) นับให้ทั้งสองคน คนละส่วนตามบรรทัดของตัวเอง
 // จำนวนออเดอร์ใช้ลำดับ ตีกลับ > ส่งสำเร็จ > รอสรุป > ยกเลิก · ยอดเงินคิดตามสถานะของแต่ละบรรทัด (บรรทัดที่ยกเลิกไม่นับเป็นยอดขาย)
+const SR_TYPE = /^(return\s*order|ใบสั่งคืน|ใบรับคืน)$/i;
 const RANK = { ret: 4, sold: 3, pend: 2, cancel: 1 };
 export function aggregate(aoa, H, { roles, dmy = true, known = null }) {
   const docs = new Map(); const bad = { noDate: 0, noEmp: 0, notOrder: 0 }; const empsOf = new Map();
+  // ใบ SR (Return Order): ไม่นับเป็นออเดอร์ ใช้แค่ Posting Date เป็นวันที่ตีกลับ จับคู่ด้วย Platform Order No. (เอาวันที่เร็วที่สุด)
+  const srDate = new Map(); const srDocs = new Set();
+  const plat = (r) => (H.idx.platform >= 0 ? String(r[H.idx.platform] ?? "").trim() : "");
   for (const r of aoa.slice(H.row + 1)) {
     const no = String(r[H.idx.docNo] ?? "").trim(); if (!no) continue;
     const type = H.idx.docType >= 0 ? String(r[H.idx.docType] ?? "").trim() : "Order";
+    if (SR_TYPE.test(type)) {
+      srDocs.add(no); const p = plat(r); const pd = H.idx.postDate >= 0 ? toIso(r[H.idx.postDate], dmy) : null;
+      if (p && pd && (!srDate.has(p) || pd < srDate.get(p))) srDate.set(p, pd);
+      continue;
+    }
     if (type && !/^(order|ใบสั่งขาย)$/i.test(type)) { bad.notOrder++; continue; }
     const st = String(r[H.idx.status] ?? "").trim() || "(ว่าง)";
     const role = roles.get(st) || defaultRole(st);
     const emp = H.idx.emp >= 0 ? empCode(r[H.idx.emp]) : "";
     const k = no + "|" + emp;
     const d = docs.get(k) || { no, d: null, emp, amt: { sold: 0, ret: 0, pend: 0, cancel: 0 }, role: null };
-    d.d ||= toIso(r[H.idx.orderDate], dmy);
+    d.d ||= toIso(r[H.idx.orderDate], dmy); d.plat ||= plat(r);
     d.amt[role] += H.idx.amount >= 0 ? num(r[H.idx.amount]) : 0;
     if (!d.role || RANK[role] > RANK[d.role]) d.role = role;
     docs.set(k, d);
     if (emp) (empsOf.get(no) || empsOf.set(no, new Set()).get(no)).add(emp);
   }
   const out = new Map(); let from = null, to = null; const unknown = new Map();
+  const rdates = new Map(); const noSr = []; const usedPlat = new Set();
   for (const d of docs.values()) {
     if (!d.d) { bad.noDate++; continue; } if (!d.emp) { bad.noEmp++; continue; }
+    if (d.plat) usedPlat.add(d.plat);
+    if (d.role === "ret") {
+      const rd = (d.plat && srDate.get(d.plat)) || null; if (!rd) noSr.push({ no: d.no, emp: d.emp, d: d.d });
+      const rk = d.d + "|" + d.emp + "|" + rd;
+      const x = rdates.get(rk) || { emp_code: d.emp, d: d.d, rd, orders: 0, amount: 0 }; x.orders++; x.amount += d.amt.ret; rdates.set(rk, x);
+    }
     const k = d.d + "|" + d.emp;
     const o = out.get(k) || { emp_code: d.emp, d: d.d, sold_orders: 0, sold_amount: 0, returned_orders: 0, returned_amount: 0, pending_orders: 0, pending_amount: 0, cancelled_orders: 0, cancelled_amount: 0 };
     if (d.role === "sold" || d.role === "ret") o.sold_orders++;
@@ -88,5 +104,7 @@ export function aggregate(aoa, H, { roles, dmy = true, known = null }) {
     .sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : a.emp_code < b.emp_code ? -1 : 1));
   const shared = [...empsOf].filter(([, s]) => s.size > 1).map(([no, s]) => ({ no, emps: [...s] }));
   const days = [...new Set(rows.map((r) => r.d))].sort();
-  return { rows, from, to, days, docs: new Set([...docs.values()].map((d) => d.no)).size, bad, shared, unknown: [...unknown.values()].sort((a, b) => b.orders - a.orders) };
+  const ret_dates = [...rdates.values()].map((x) => ({ ...x, amount: r2(x.amount) }));
+  const sr = { docs: srDocs.size, dated: srDate.size, orphan: [...srDate.keys()].filter((p) => !usedPlat.has(p)).length };
+  return { rows, ret_dates, sr, noSr, from, to, days, docs: new Set([...docs.values()].map((d) => d.no)).size, bad, shared, unknown: [...unknown.values()].sort((a, b) => b.orders - a.orders) };
 }

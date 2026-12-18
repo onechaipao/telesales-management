@@ -4,7 +4,7 @@ create or replace function pg_temp.as_user(u text) returns void language sql as 
 select set_config('request.headers', '{}', false);
 do $$
 declare old date := (date_trunc('month', current_date) - interval '3 month')::date;
-        cur date := date_trunc('month', current_date)::date; n int; p int; j jsonb;
+        cur date := date_trunc('month', current_date)::date; n int; p int; j jsonb; i int;
 begin
   perform set_config('request.jwt.claim.sub', '', false);
   delete from public.bc_returns where month in (old, cur) and employee_id = 'e0000000-0000-0000-0000-000000000003';
@@ -35,5 +35,20 @@ begin
   if not exists (select 1 from jsonb_array_elements(j) x where (x ->> 'month')::date = cur
                  and (x ->> 'settle_on')::date = public._returns_cutoff(cur)) then
     raise exception 'FAIL ไม่เห็นเดือนรอตัดรอบ %', j; end if;
-  raise notice 'OK returns EXP: settles once at cut-off (%), compute_month no longer awards, pending shown', public._returns_cutoff(cur);
+  -- นำเข้ารายวันเต็มเดือนเก่า: นับเฉพาะตีกลับที่ใบ SR ลงวันที่ก่อนวันตัดรอบ (2 จาก 4) = 4% = +400 · นำเข้าซ้ำได้ผลเท่าเดิม
+  perform set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000001', false);
+  for i in 1..2 loop
+    j := public.returns_daily_import(old, (old + interval '1 month - 1 day')::date,
+      jsonb_build_array(jsonb_build_object('emp_code', 'CTLS_0002', 'd', old + 3, 'sold_orders', 50, 'sold_amount', 50000, 'returned_orders', 4, 'returned_amount', 4000)),
+      jsonb_build_array(jsonb_build_object('emp_code', 'CTLS_0002', 'd', old + 3, 'rd', old + 12, 'orders', 1, 'amount', 1000),
+                        jsonb_build_object('emp_code', 'CTLS_0002', 'd', old + 3, 'rd', (old + interval '2 month - 1 day')::date, 'orders', 1, 'amount', 1000),
+                        jsonb_build_object('emp_code', 'CTLS_0002', 'd', old + 3, 'rd', (old + interval '2 month')::date, 'orders', 1, 'amount', 1000),
+                        jsonb_build_object('emp_code', 'CTLS_0002', 'd', old + 3, 'rd', null, 'orders', 1, 'amount', 1000)));
+    select points into p from public.exp_ledger where kind = 'returns' and ref = to_char(old, 'YYYY-MM')
+      and employee_id = 'e0000000-0000-0000-0000-000000000003';
+    if p is distinct from 400 then raise exception 'FAIL EXP จากวันที่ใบ SR รอบ % = % (คาด 400)', i, p; end if;
+  end loop;
+  if (select returned from public.bc_returns where month = old and employee_id = 'e0000000-0000-0000-0000-000000000003') <> 4 then
+    raise exception 'FAIL รายเดือนต้องนับตีกลับทั้งหมด 4'; end if;
+  raise notice 'OK returns EXP: settles once at cut-off (%), by SR return date, re-import same result, compute_month no longer awards, pending shown', public._returns_cutoff(cur);
 end $$;

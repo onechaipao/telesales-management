@@ -27,6 +27,21 @@ drop policy if exists bc_return_daily_select on public.bc_return_daily;
 create policy bc_return_daily_select on public.bc_return_daily for select using ((select public._lead_internal()) or employee_id = (select public.my_employee()));
 grant select on public.bc_return_daily to authenticated;
 
+-- วันที่ตีกลับต่อออเดอร์ตีกลับ = Posting Date ของใบ SR (จับคู่ด้วย Platform Order No.) · ret_date ว่าง = ยังไม่มีใบ SR
+-- ใช้คิด EXP ตีกลับ: นับเฉพาะตีกลับที่ลงวันที่ก่อนวันตัดรอบ จึงนำเข้าช้าได้ผลเท่าเดิม
+create table if not exists public.bc_return_dates (
+  id bigserial primary key,
+  order_date date not null,
+  employee_id uuid not null references public.employees(id) on delete cascade,
+  ret_date date,
+  orders int not null default 0 check (orders >= 0),
+  amount numeric(14,2) not null default 0);
+create index if not exists bc_return_dates_emp on public.bc_return_dates (employee_id, order_date);
+alter table public.bc_return_dates enable row level security;
+drop policy if exists bc_return_dates_select on public.bc_return_dates;
+create policy bc_return_dates_select on public.bc_return_dates for select using ((select public._lead_internal()) or employee_id = (select public.my_employee()));
+grant select on public.bc_return_dates to authenticated;
+
 -- วันที่นำเข้าแล้ว (ต่อทีม) ใช้ตัดสินว่าเดือนไหนข้อมูลรายวันครบทั้งเดือน จึงรวมเป็นรายเดือนแทนข้อมูลรายเดือนเดิม
 create table if not exists public.bc_return_daily_cover (
   order_date date not null, team text not null, imported_at timestamptz not null default now(), imported_by uuid default auth.uid(),
@@ -39,7 +54,8 @@ grant select on public.bc_return_daily_cover to authenticated;
 -- p_rows = [{"emp_code":"CTLS_0001","d":"2026-07-01","sold_orders":10,"sold_amount":12000,"returned_orders":1,"returned_amount":990,"pending_orders":0,"pending_amount":0,"cancelled_orders":0,"cancelled_amount":0}, …]
 -- แทนที่เฉพาะช่วงวันที่ p_from..p_to ของทีมที่มีพนักงานอยู่ในไฟล์ (ทีมอื่นไม่ถูกแตะ) · รหัสที่ไม่มีใน TSM ข้ามและแจ้งกลับ
 -- รวมเป็นรายเดือน (bc_returns) เฉพาะเดือนที่นำเข้ารายวันครบทุกวันของทีมนั้น เดือนที่ยังไม่ครบใช้ข้อมูลรายเดือนเดิมต่อ
-create or replace function public.returns_daily_import(p_from date, p_to date, p_rows jsonb)
+drop function if exists public.returns_daily_import(date, date, jsonb);
+create or replace function public.returns_daily_import(p_from date, p_to date, p_rows jsonb, p_dates jsonb default '[]'::jsonb)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare ok int := 0; miss text[] := '{}'; r jsonb; e uuid; d date; teams text[]; months date[]; synced date[] := '{}'; mo date; tm text;
 begin
@@ -51,6 +67,13 @@ begin
   if teams is null then raise exception 'ไม่พบรหัสพนักงานในไฟล์ที่ตรงกับระบบ TSM'; end if;
   delete from public.bc_return_daily x using public.employees em
    where em.id = x.employee_id and x.order_date between p_from and p_to and em.team = any(teams);
+  delete from public.bc_return_dates x using public.employees em
+   where em.id = x.employee_id and x.order_date between p_from and p_to and em.team = any(teams);
+  insert into public.bc_return_dates (order_date, employee_id, ret_date, orders, amount)
+  select (j ->> 'd')::date, em.id, nullif(j ->> 'rd', '')::date, greatest(coalesce((j ->> 'orders')::int, 0), 0), coalesce((j ->> 'amount')::numeric, 0)
+    from jsonb_array_elements(case when jsonb_typeof(p_dates) = 'array' then p_dates else '[]'::jsonb end) j
+    join public.employees em on upper(em.emp_code) = upper(trim(j ->> 'emp_code'))
+   where (j ->> 'd')::date between p_from and p_to and em.team = any(teams);
   for r in select * from jsonb_array_elements(p_rows) loop
     d := (r ->> 'd')::date;
     if d is null or d < p_from or d > p_to then continue; end if;
@@ -86,6 +109,11 @@ begin
       end if;
     end loop;
   end loop;
+  -- เดือนที่เลยวันตัดรอบแล้ว: คิด EXP ตีกลับใหม่จากไฟล์นี้ (ยึดวันที่ตีกลับ ผลเท่าเดิมไม่ว่านำเข้าวันไหน)
+  foreach mo in array months loop
+    if public._returns_cutoff(mo) <= public._bkk_today() then perform public._returns_settle(mo); end if;
+  end loop;
+  perform public._game_sync_levels();
   return jsonb_build_object('from', p_from, 'to', p_to, 'saved', ok, 'unknown', to_jsonb(miss), 'teams', to_jsonb(teams),
     'months_synced', (select coalesce(jsonb_agg(distinct m), '[]'::jsonb) from unnest(synced) m));
 end; $$;
@@ -130,4 +158,4 @@ begin
           'better_than', case when (select rt from z where employee_id = me) is null then null else avg(case when z.rt >= (select rt from z where employee_id = me) then 1.0 else 0 end) end) from z) end
   );
 end; $$;
-grant execute on function public.returns_daily_import(date, date, jsonb), public.returns_daily_stats(date, date, text, uuid) to authenticated;
+grant execute on function public.returns_daily_import(date, date, jsonb, jsonb), public.returns_daily_stats(date, date, text, uuid) to authenticated;

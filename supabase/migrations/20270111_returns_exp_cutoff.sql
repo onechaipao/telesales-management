@@ -1,14 +1,12 @@
--- v1.33.0 EXP ตีกลับ: ตัดรอบรายเดือน ให้ครั้งเดียว ไม่คิดใหม่ทุกคืน (ตกลงกับผู้ใช้ 18 ธ.ค.)
--- ยอดขายเดือน M ได้ EXP ตีกลับในวันตัดรอบ (_returns_cutoff) ครั้งเดียว แล้วไม่เปลี่ยนอีก
--- เกณฑ์เดิม: ออเดอร์ตั้งแต่ return_min_orders (30) · ต่ำกว่า 5% = return_lt5 (+400) · ต่ำกว่า 10% = return_lt10 (+200) · เกิน return_high_pct (15%) = return_high (−100)
+-- v1.33.0 EXP ตีกลับ: ตัดรอบรายเดือน ไม่คิดใหม่ทุกคืน (ตกลงกับผู้ใช้ 18 ธ.ค.)
+-- ยอดขายเดือน M: นับเฉพาะตีกลับที่ใบ SR ลงวันที่ (Posting Date) ไม่เกินสิ้นเดือน M+1 · ให้ EXP วันที่ 1 ของเดือน M+2
+-- นำเข้าไฟล์ของเดือนนั้นช้าเมื่อไร ระบบคิดใหม่ได้ผลเท่าเดิม เพราะตีกลับหลังวันตัดรอบไม่ถูกนับ
+-- ออเดอร์สถานะ Return ที่ยังไม่มีใบ SR ไม่นับใน EXP จนกว่าใบ SR จะมา · เดือนที่ไม่มีข้อมูลรายวันครบใช้ตัวเลขรายเดือนเดิม
+-- เกณฑ์เดิม: ออเดอร์ตั้งแต่ return_min_orders (30) · ต่ำกว่า 5% = +400 · ต่ำกว่า 10% = +200 · เกิน 15% = -100
 -- ระหว่างรอ แสดงเป็น "รอตัดรอบ" ในหน้า EXP ของพนักงาน
--- วันตัดรอบ EXP ตีกลับของยอดขายเดือน p_month (แก้ที่นี่ที่เดียว)
---   'end' = วันที่ 1 ของเดือนถัดไปอีกเดือน (ขาย มี.ค. ได้ 1 พ.ค.) · 'mid' = วันที่ 15 ของเดือนถัดไป (ขาย มี.ค. ได้ 15 เม.ย.)
+-- วันให้ EXP ตีกลับของยอดขายเดือน p_month = วันที่ 1 ของเดือน M+2 (นับตีกลับที่ลงวันที่ก่อนวันนี้)
 create or replace function public._returns_cutoff(p_month date)
-returns date language sql immutable as $$
-  select case 'end' when 'mid' then (date_trunc('month', p_month) + interval '1 month 14 days')::date
-                            else (date_trunc('month', p_month) + interval '2 month')::date end
-$$;
+returns date language sql immutable as $$ select (date_trunc('month', p_month) + interval '2 month')::date $$;
 
 create table if not exists public.game_returns_settled (
   month date primary key check (extract(day from month) = 1),
@@ -30,28 +28,47 @@ begin
   end if;
 end $$;
 
--- ให้ EXP ตีกลับของเดือนที่ถึงวันตัดรอบแล้วและยังไม่เคยให้ (เรียกจากงานประจำคืน) · ให้ครั้งเดียวต่อเดือน
+-- คิด EXP ตีกลับของยอดขายเดือนเดียว (แทนที่ของเดิม) แล้วบันทึกว่าตัดรอบแล้ว · ใช้ภายในเท่านั้น
+create or replace function public._returns_settle(p_month date)
+returns void language plpgsql security definer set search_path = public as $$
+declare m date := date_trunc('month', p_month)::date; me date := (date_trunc('month', p_month) + interval '1 month - 1 day')::date;
+  c date := public._returns_cutoff(p_month); mo jsonb := public._setting('game_rules') -> 'monthly'; r record; rate numeric; pts int;
+begin
+  delete from public.exp_ledger where kind = 'returns' and ref = to_char(m, 'YYYY-MM');
+  for r in
+    select b.employee_id, b.orders,
+           case when f.full_month then coalesce((select sum(x.orders) from public.bc_return_dates x
+                  where x.employee_id = b.employee_id and x.order_date between m and me and x.ret_date < c), 0)
+                else b.returned end as returned
+      from public.bc_returns b join public.employees em on em.id = b.employee_id
+      cross join lateral (select em.team is not null and (select count(*) from public.bc_return_daily_cover cv
+                   where cv.team = em.team and cv.order_date between m and me) = extract(day from me)::int as full_month) f
+     where b.month = m
+  loop
+    rate := case when r.orders >= (mo ->> 'return_min_orders')::int then r.returned::numeric / r.orders * 100 end;
+    if rate is null then continue; end if;
+    pts := case when rate < 5 then (mo ->> 'return_lt5')::int when rate < 10 then (mo ->> 'return_lt10')::int
+                when rate > (mo ->> 'return_high_pct')::numeric then (mo ->> 'return_high')::int else 0 end;
+    if pts <> 0 then
+      insert into public.exp_ledger (employee_id, day, kind, ref, points, note)
+      values (r.employee_id, c, 'returns', to_char(m, 'YYYY-MM'), pts,
+              'อัตราตีกลับยอดขายเดือน ' || to_char(m, 'MM/YYYY') || ' ' || round(rate, 1) || '% (' || r.returned || '/' || r.orders || ' ออเดอร์)');
+    end if;
+  end loop;
+  insert into public.game_returns_settled (month, settled_on) values (m, public._bkk_today())
+  on conflict (month) do update set settled_on = excluded.settled_on, settled_at = now();
+end; $$;
+revoke all on function public._returns_settle(date) from public, anon, authenticated;
+
+-- ให้ EXP ตีกลับของเดือนที่ถึงวันตัดรอบแล้วและยังไม่เคยให้ (เรียกจากงานประจำคืน)
 create or replace function public.game_settle_returns()
 returns int language plpgsql security definer set search_path = public as $$
-declare t date := public._bkk_today(); mo jsonb := public._setting('game_rules') -> 'monthly'; m date; r record; rate numeric; pts int; n int := 0;
+declare t date := public._bkk_today(); m date; n int := 0;
 begin
   perform public._game_guard();
   for m in select distinct b.month from public.bc_returns b
            where public._returns_cutoff(b.month) <= t and not exists (select 1 from public.game_returns_settled s where s.month = b.month) order by 1 loop
-    delete from public.exp_ledger where kind = 'returns' and ref = to_char(m, 'YYYY-MM');
-    for r in select b.employee_id, b.orders, b.returned from public.bc_returns b where b.month = m loop
-      rate := case when r.orders >= (mo ->> 'return_min_orders')::int then r.returned::numeric / r.orders * 100 end;
-      if rate is null then continue; end if;
-      pts := case when rate < 5 then (mo ->> 'return_lt5')::int when rate < 10 then (mo ->> 'return_lt10')::int
-                  when rate > (mo ->> 'return_high_pct')::numeric then (mo ->> 'return_high')::int else 0 end;
-      if pts <> 0 then
-        insert into public.exp_ledger (employee_id, day, kind, ref, points, note)
-        values (r.employee_id, public._returns_cutoff(m), 'returns', to_char(m, 'YYYY-MM'), pts,
-                'อัตราตีกลับยอดขายเดือน ' || to_char(m, 'MM/YYYY') || ' ' || round(rate, 1) || '% (' || r.returned || '/' || r.orders || ' ออเดอร์)');
-      end if;
-    end loop;
-    insert into public.game_returns_settled (month, settled_on) values (m, t);
-    n := n + 1;
+    perform public._returns_settle(m); n := n + 1;
   end loop;
   return n;
 end; $$;

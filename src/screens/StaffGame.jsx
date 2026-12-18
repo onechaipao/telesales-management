@@ -231,7 +231,7 @@ export function MyPerformance({ supabase, viewing = false, go }) {
             <span className="exp-note">ยอดขายเดือน {r.month.slice(5, 7)}/{r.month.slice(0, 4)} ตอนนี้ตีกลับ {r.rate == null ? "-" : Number(r.rate).toFixed(1) + "%"} ({r.returned}/{r.orders} ออเดอร์)</span>
             <span className="muted small">ให้ EXP {r.settle_on.slice(8)}/{r.settle_on.slice(5, 7)}</span></li>
         ))}</ul>}
-        <p className="muted small" style={{ marginTop: 8 }}>EXP ได้จากยอดเทียบเป้า Conversion วินัยลีด และคุณภาพการขาย ซึ่งคำนวณใหม่ทุกคืน · EXP จากอัตราตีกลับให้เดือนละครั้งเมื่อถึงวันตัดรอบ แล้วไม่เปลี่ยนอีก</p>
+        <p className="muted small" style={{ marginTop: 8 }}>EXP ได้จากยอดเทียบเป้า Conversion วินัยลีด และคุณภาพการขาย ซึ่งคำนวณใหม่ทุกคืน · EXP จากอัตราตีกลับให้เดือนละครั้ง: ยอดขายแต่ละเดือนนับเฉพาะตีกลับที่เกิดไม่เกินสิ้นเดือนถัดไป และให้ EXP วันที่ 1 ของเดือนถัดจากนั้น</p>
       </div>
     </div>
   );

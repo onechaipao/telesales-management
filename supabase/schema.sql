@@ -8300,6 +8300,21 @@ drop policy if exists bc_return_daily_select on public.bc_return_daily;
 create policy bc_return_daily_select on public.bc_return_daily for select using ((select public._lead_internal()) or employee_id = (select public.my_employee()));
 grant select on public.bc_return_daily to authenticated;
 
+-- วันที่ตีกลับต่อออเดอร์ตีกลับ = Posting Date ของใบ SR (จับคู่ด้วย Platform Order No.) · ret_date ว่าง = ยังไม่มีใบ SR
+-- ใช้คิด EXP ตีกลับ: นับเฉพาะตีกลับที่ลงวันที่ก่อนวันตัดรอบ จึงนำเข้าช้าได้ผลเท่าเดิม
+create table if not exists public.bc_return_dates (
+  id bigserial primary key,
+  order_date date not null,
+  employee_id uuid not null references public.employees(id) on delete cascade,
+  ret_date date,
+  orders int not null default 0 check (orders >= 0),
+  amount numeric(14,2) not null default 0);
+create index if not exists bc_return_dates_emp on public.bc_return_dates (employee_id, order_date);
+alter table public.bc_return_dates enable row level security;
+drop policy if exists bc_return_dates_select on public.bc_return_dates;
+create policy bc_return_dates_select on public.bc_return_dates for select using ((select public._lead_internal()) or employee_id = (select public.my_employee()));
+grant select on public.bc_return_dates to authenticated;
+
 -- วันที่นำเข้าแล้ว (ต่อทีม) ใช้ตัดสินว่าเดือนไหนข้อมูลรายวันครบทั้งเดือน จึงรวมเป็นรายเดือนแทนข้อมูลรายเดือนเดิม
 create table if not exists public.bc_return_daily_cover (
   order_date date not null, team text not null, imported_at timestamptz not null default now(), imported_by uuid default auth.uid(),
@@ -8313,7 +8328,7 @@ grant select on public.bc_return_daily_cover to authenticated;
 -- แทนที่เฉพาะช่วงวันที่ p_from..p_to ของทีมที่มีพนักงานอยู่ในไฟล์ (ทีมอื่นไม่ถูกแตะ) · รหัสที่ไม่มีใน TSM ข้ามและแจ้งกลับ
 -- รวมเป็นรายเดือน (bc_returns) เฉพาะเดือนที่นำเข้ารายวันครบทุกวันของทีมนั้น เดือนที่ยังไม่ครบใช้ข้อมูลรายเดือนเดิมต่อ
 drop function if exists public.returns_daily_import(date, date, jsonb);
-create or replace function public.returns_daily_import(p_from date, p_to date, p_rows jsonb)
+create or replace function public.returns_daily_import(p_from date, p_to date, p_rows jsonb, p_dates jsonb default '[]'::jsonb)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare ok int := 0; miss text[] := '{}'; r jsonb; e uuid; d date; teams text[]; months date[]; synced date[] := '{}'; mo date; tm text;
 begin
@@ -8325,6 +8340,13 @@ begin
   if teams is null then raise exception 'ไม่พบรหัสพนักงานในไฟล์ที่ตรงกับระบบ TSM'; end if;
   delete from public.bc_return_daily x using public.employees em
    where em.id = x.employee_id and x.order_date between p_from and p_to and em.team = any(teams);
+  delete from public.bc_return_dates x using public.employees em
+   where em.id = x.employee_id and x.order_date between p_from and p_to and em.team = any(teams);
+  insert into public.bc_return_dates (order_date, employee_id, ret_date, orders, amount)
+  select (j ->> 'd')::date, em.id, nullif(j ->> 'rd', '')::date, greatest(coalesce((j ->> 'orders')::int, 0), 0), coalesce((j ->> 'amount')::numeric, 0)
+    from jsonb_array_elements(case when jsonb_typeof(p_dates) = 'array' then p_dates else '[]'::jsonb end) j
+    join public.employees em on upper(em.emp_code) = upper(trim(j ->> 'emp_code'))
+   where (j ->> 'd')::date between p_from and p_to and em.team = any(teams);
   for r in select * from jsonb_array_elements(p_rows) loop
     d := (r ->> 'd')::date;
     if d is null or d < p_from or d > p_to then continue; end if;
@@ -8360,6 +8382,11 @@ begin
       end if;
     end loop;
   end loop;
+  -- เดือนที่เลยวันตัดรอบแล้ว: คิด EXP ตีกลับใหม่จากไฟล์นี้ (ยึดวันที่ตีกลับ ผลเท่าเดิมไม่ว่านำเข้าวันไหน)
+  foreach mo in array months loop
+    if public._returns_cutoff(mo) <= public._bkk_today() then perform public._returns_settle(mo); end if;
+  end loop;
+  perform public._game_sync_levels();
   return jsonb_build_object('from', p_from, 'to', p_to, 'saved', ok, 'unknown', to_jsonb(miss), 'teams', to_jsonb(teams),
     'months_synced', (select coalesce(jsonb_agg(distinct m), '[]'::jsonb) from unnest(synced) m));
 end; $$;
@@ -8404,20 +8431,18 @@ begin
           'better_than', case when (select rt from z where employee_id = me) is null then null else avg(case when z.rt >= (select rt from z where employee_id = me) then 1.0 else 0 end) end) from z) end
   );
 end; $$;
-grant execute on function public.returns_daily_import(date, date, jsonb), public.returns_daily_stats(date, date, text, uuid) to authenticated;
+grant execute on function public.returns_daily_import(date, date, jsonb, jsonb), public.returns_daily_stats(date, date, text, uuid) to authenticated;
 
 -- ----- migration 20270111_returns_exp_cutoff -----
--- v1.33.0 EXP ตีกลับ: ตัดรอบรายเดือน ให้ครั้งเดียว ไม่คิดใหม่ทุกคืน (ตกลงกับผู้ใช้ 18 ธ.ค.)
--- ยอดขายเดือน M ได้ EXP ตีกลับในวันตัดรอบ (_returns_cutoff) ครั้งเดียว แล้วไม่เปลี่ยนอีก
--- เกณฑ์เดิม: ออเดอร์ตั้งแต่ return_min_orders (30) · ต่ำกว่า 5% = return_lt5 (+400) · ต่ำกว่า 10% = return_lt10 (+200) · เกิน return_high_pct (15%) = return_high (−100)
+-- v1.33.0 EXP ตีกลับ: ตัดรอบรายเดือน ไม่คิดใหม่ทุกคืน (ตกลงกับผู้ใช้ 18 ธ.ค.)
+-- ยอดขายเดือน M: นับเฉพาะตีกลับที่ใบ SR ลงวันที่ (Posting Date) ไม่เกินสิ้นเดือน M+1 · ให้ EXP วันที่ 1 ของเดือน M+2
+-- นำเข้าไฟล์ของเดือนนั้นช้าเมื่อไร ระบบคิดใหม่ได้ผลเท่าเดิม เพราะตีกลับหลังวันตัดรอบไม่ถูกนับ
+-- ออเดอร์สถานะ Return ที่ยังไม่มีใบ SR ไม่นับใน EXP จนกว่าใบ SR จะมา · เดือนที่ไม่มีข้อมูลรายวันครบใช้ตัวเลขรายเดือนเดิม
+-- เกณฑ์เดิม: ออเดอร์ตั้งแต่ return_min_orders (30) · ต่ำกว่า 5% = +400 · ต่ำกว่า 10% = +200 · เกิน 15% = -100
 -- ระหว่างรอ แสดงเป็น "รอตัดรอบ" ในหน้า EXP ของพนักงาน
--- วันตัดรอบ EXP ตีกลับของยอดขายเดือน p_month (แก้ที่นี่ที่เดียว)
---   'end' = วันที่ 1 ของเดือนถัดไปอีกเดือน (ขาย มี.ค. ได้ 1 พ.ค.) · 'mid' = วันที่ 15 ของเดือนถัดไป (ขาย มี.ค. ได้ 15 เม.ย.)
+-- วันให้ EXP ตีกลับของยอดขายเดือน p_month = วันที่ 1 ของเดือน M+2 (นับตีกลับที่ลงวันที่ก่อนวันนี้)
 create or replace function public._returns_cutoff(p_month date)
-returns date language sql immutable as $$
-  select case 'end' when 'mid' then (date_trunc('month', p_month) + interval '1 month 14 days')::date
-                            else (date_trunc('month', p_month) + interval '2 month')::date end
-$$;
+returns date language sql immutable as $$ select (date_trunc('month', p_month) + interval '2 month')::date $$;
 
 create table if not exists public.game_returns_settled (
   month date primary key check (extract(day from month) = 1),
@@ -8439,28 +8464,47 @@ begin
   end if;
 end $$;
 
--- ให้ EXP ตีกลับของเดือนที่ถึงวันตัดรอบแล้วและยังไม่เคยให้ (เรียกจากงานประจำคืน) · ให้ครั้งเดียวต่อเดือน
+-- คิด EXP ตีกลับของยอดขายเดือนเดียว (แทนที่ของเดิม) แล้วบันทึกว่าตัดรอบแล้ว · ใช้ภายในเท่านั้น
+create or replace function public._returns_settle(p_month date)
+returns void language plpgsql security definer set search_path = public as $$
+declare m date := date_trunc('month', p_month)::date; me date := (date_trunc('month', p_month) + interval '1 month - 1 day')::date;
+  c date := public._returns_cutoff(p_month); mo jsonb := public._setting('game_rules') -> 'monthly'; r record; rate numeric; pts int;
+begin
+  delete from public.exp_ledger where kind = 'returns' and ref = to_char(m, 'YYYY-MM');
+  for r in
+    select b.employee_id, b.orders,
+           case when f.full_month then coalesce((select sum(x.orders) from public.bc_return_dates x
+                  where x.employee_id = b.employee_id and x.order_date between m and me and x.ret_date < c), 0)
+                else b.returned end as returned
+      from public.bc_returns b join public.employees em on em.id = b.employee_id
+      cross join lateral (select em.team is not null and (select count(*) from public.bc_return_daily_cover cv
+                   where cv.team = em.team and cv.order_date between m and me) = extract(day from me)::int as full_month) f
+     where b.month = m
+  loop
+    rate := case when r.orders >= (mo ->> 'return_min_orders')::int then r.returned::numeric / r.orders * 100 end;
+    if rate is null then continue; end if;
+    pts := case when rate < 5 then (mo ->> 'return_lt5')::int when rate < 10 then (mo ->> 'return_lt10')::int
+                when rate > (mo ->> 'return_high_pct')::numeric then (mo ->> 'return_high')::int else 0 end;
+    if pts <> 0 then
+      insert into public.exp_ledger (employee_id, day, kind, ref, points, note)
+      values (r.employee_id, c, 'returns', to_char(m, 'YYYY-MM'), pts,
+              'อัตราตีกลับยอดขายเดือน ' || to_char(m, 'MM/YYYY') || ' ' || round(rate, 1) || '% (' || r.returned || '/' || r.orders || ' ออเดอร์)');
+    end if;
+  end loop;
+  insert into public.game_returns_settled (month, settled_on) values (m, public._bkk_today())
+  on conflict (month) do update set settled_on = excluded.settled_on, settled_at = now();
+end; $$;
+revoke all on function public._returns_settle(date) from public, anon, authenticated;
+
+-- ให้ EXP ตีกลับของเดือนที่ถึงวันตัดรอบแล้วและยังไม่เคยให้ (เรียกจากงานประจำคืน)
 create or replace function public.game_settle_returns()
 returns int language plpgsql security definer set search_path = public as $$
-declare t date := public._bkk_today(); mo jsonb := public._setting('game_rules') -> 'monthly'; m date; r record; rate numeric; pts int; n int := 0;
+declare t date := public._bkk_today(); m date; n int := 0;
 begin
   perform public._game_guard();
   for m in select distinct b.month from public.bc_returns b
            where public._returns_cutoff(b.month) <= t and not exists (select 1 from public.game_returns_settled s where s.month = b.month) order by 1 loop
-    delete from public.exp_ledger where kind = 'returns' and ref = to_char(m, 'YYYY-MM');
-    for r in select b.employee_id, b.orders, b.returned from public.bc_returns b where b.month = m loop
-      rate := case when r.orders >= (mo ->> 'return_min_orders')::int then r.returned::numeric / r.orders * 100 end;
-      if rate is null then continue; end if;
-      pts := case when rate < 5 then (mo ->> 'return_lt5')::int when rate < 10 then (mo ->> 'return_lt10')::int
-                  when rate > (mo ->> 'return_high_pct')::numeric then (mo ->> 'return_high')::int else 0 end;
-      if pts <> 0 then
-        insert into public.exp_ledger (employee_id, day, kind, ref, points, note)
-        values (r.employee_id, public._returns_cutoff(m), 'returns', to_char(m, 'YYYY-MM'), pts,
-                'อัตราตีกลับยอดขายเดือน ' || to_char(m, 'MM/YYYY') || ' ' || round(rate, 1) || '% (' || r.returned || '/' || r.orders || ' ออเดอร์)');
-      end if;
-    end loop;
-    insert into public.game_returns_settled (month, settled_on) values (m, t);
-    n := n + 1;
+    perform public._returns_settle(m); n := n + 1;
   end loop;
   return n;
 end; $$;

@@ -74,14 +74,14 @@ export function ReturnsDailyImport({ supabase, flash, fail }) {
   const rngOk = rng.from && rng.to && rng.from <= (agg?.from || rng.from) && rng.to >= (agg?.to || rng.to);
   const pc = (a, b) => (b ? ((a / b) * 100).toFixed(1) + "%" : "–"); const bt = (v) => Math.round(v).toLocaleString();
   const commit = async () => {
-    setBusy(true); const { data, error } = await supabase.rpc("returns_daily_import", { p_from: rng.from, p_to: rng.to, p_rows: agg.rows.filter((r) => !unk.has(r.emp_code)) }); setBusy(false);
+    setBusy(true); const { data, error } = await supabase.rpc("returns_daily_import", { p_from: rng.from, p_to: rng.to, p_rows: agg.rows.filter((r) => !unk.has(r.emp_code)), p_dates: agg.ret_dates.filter((r) => !unk.has(r.emp_code)) }); setBusy(false);
     if (error) { fail("นำเข้าไม่สำเร็จ: " + errText(error)); return; }
     const ms = (data.months_synced || []).map((m) => String(m).slice(0, 7));
     flash(`นำเข้าแล้ว ${data.saved} แถว (${rng.from} ถึง ${rng.to}) · แทนที่เฉพาะทีม ${(data.teams || []).join(", ")}${ms.length ? ` · ข้อมูลครบทั้งเดือน ${ms.join(", ")} จึงอัปเดตตีกลับรายเดือนด้วย` : " · ยังไม่ครบทั้งเดือน ตีกลับรายเดือนเดิมยังไม่ถูกเปลี่ยน"}`); setAoa(null); setH(null);
   };
   return (
     <div className="card"><h4>นำเข้าตีกลับรายวันจาก BC (ไฟล์ Sales Lines)</h4>
-      <p className="muted small">เปิดวิว "TSM ตีกลับรายวัน" ในหน้า Sales Lines ของ BC → ตั้งช่วง Order Date → Open in Excel แล้วอัปโหลดที่นี่ · นับเฉพาะ Document Type = Order (ข้าม Return Order ที่เป็นเอกสารคืน) · เลขเอกสารไม่ซ้ำ + Amount Including VAT ต่อวันที่สั่งซื้อต่อพนักงาน (รหัสจาก Dim Salesperson Name) · Delivered = ส่งสำเร็จ · Return = ตีกลับ · Cancelled = ไม่นับ · Question = รอสรุป (แยกแสดง ไม่อยู่ในตัวหาร) · อัตราตีกลับ = ตีกลับ ÷ (ส่งสำเร็จ + ตีกลับ) · ออเดอร์ที่มีคนขาย 2 คน นับให้ทั้งสองคน ตามบรรทัดของแต่ละคน · บรรทัดที่ยกเลิกไม่นับเป็นยอดขาย · นำเข้าซ้ำ = แทนที่ทุกวันในช่วงที่เลือก เฉพาะทีมที่อยู่ในไฟล์ · รวมเป็นตีกลับรายเดือนเฉพาะเดือนที่นำเข้ารายวันครบทุกวัน</p>
+      <p className="muted small">เปิดวิว "TSM ตีกลับรายวัน" ในหน้า Sales Lines ของ BC → ตั้งช่วง Order Date → Open in Excel แล้วอัปโหลดที่นี่ · นับออเดอร์เฉพาะ Document Type = Order · ใบ SR (Return Order) ไม่นับเป็นออเดอร์ ใช้แค่ Posting Date เป็นวันที่ตีกลับ จับคู่ด้วย Platform Order No. · เลขเอกสารไม่ซ้ำ + Amount Including VAT ต่อวันที่สั่งซื้อต่อพนักงาน (รหัสจาก Dim Salesperson Name) · Delivered = ส่งสำเร็จ · Return = ตีกลับ · Cancelled = ไม่นับ · Question = รอสรุป (แยกแสดง ไม่อยู่ในตัวหาร) · อัตราตีกลับ = ตีกลับ ÷ (ส่งสำเร็จ + ตีกลับ) · ออเดอร์ที่มีคนขาย 2 คน นับให้ทั้งสองคน ตามบรรทัดของแต่ละคน · บรรทัดที่ยกเลิกไม่นับเป็นยอดขาย · นำเข้าซ้ำ = แทนที่ทุกวันในช่วงที่เลือก เฉพาะทีมที่อยู่ในไฟล์ · รวมเป็นตีกลับรายเดือนเฉพาะเดือนที่นำเข้ารายวันครบทุกวัน · EXP ตีกลับของยอดขายเดือนใด นับเฉพาะตีกลับที่ใบ SR ลงวันที่ไม่เกินสิ้นเดือนถัดไป และให้ในวันที่ 1 ของเดือนถัดจากนั้น</p>
       <label className="btn-secondary" style={{ cursor: "pointer", display: "inline-flex", gap: 6, alignItems: "center" }}><Upload size={15} /> เลือกไฟล์ Sales Lines<input type="file" accept=".xlsx,.xls,.csv" hidden onChange={(e) => e.target.files[0] && read(e.target.files[0])} /></label>
       {H && agg && <>
         <div className="grid-2" style={{ marginTop: 10 }}>
@@ -102,6 +102,10 @@ export function ReturnsDailyImport({ supabase, flash, fail }) {
         </div>
         {agg.unknown.length > 0 && <div className="card" style={{ margin: "8px 0", borderColor: "#B8791F" }}><b className="small">รหัสที่ไม่มีใน TSM {agg.unknown.length} รหัส จะไม่ถูกนำเข้า</b> <span className="muted small">(เช่น แอดมินแชทหรือคนนอกแผนก Telesale)</span>
           <div className="small">{agg.unknown.slice(0, 30).map((u) => `${u.emp} (${u.orders} ออเดอร์ ${bt(u.amount)} บาท)`).join(" · ")}{agg.unknown.length > 30 ? " …" : ""}</div></div>}
+        {agg.ret_dates.length > 0 && <p className="small" style={{ margin: "6px 0" }}>ใบ SR ในไฟล์ {agg.sr.docs} ใบ · ออเดอร์ตีกลับที่หาวันที่ตีกลับได้ {tot.ret - agg.noSr.filter((x) => !unk.has(x.emp)).length} จาก {tot.ret}
+          {agg.sr.orphan > 0 && <span className="muted"> · ใบ SR ที่ไม่พบออเดอร์ในไฟล์ {agg.sr.orphan} ใบ</span>}</p>}
+        {agg.noSr.some((x) => !unk.has(x.emp)) && <div className="card" style={{ margin: "8px 0", borderColor: "#B8791F" }}><b className="small">ออเดอร์ตีกลับที่ยังไม่มีใบ SR {agg.noSr.filter((x) => !unk.has(x.emp)).length} ออเดอร์</b> <span className="muted small">(นับเป็นตีกลับในตารางวิเคราะห์ แต่ยังไม่นับใน EXP จนกว่าใบ SR จะมาในไฟล์รอบหน้า)</span>
+          <div className="small">{agg.noSr.filter((x) => !unk.has(x.emp)).slice(0, 30).map((x) => `${x.no} (${x.emp} สั่ง ${x.d})`).join(" · ")}{agg.noSr.filter((x) => !unk.has(x.emp)).length > 30 ? " …" : ""}</div></div>}
         {agg.shared.length > 0 && <p className="small muted" style={{ margin: "6px 0" }}>ออเดอร์ที่มีคนขาย 2 คนขึ้นไป {agg.shared.length} ออเดอร์ นับให้ทุกคนตามบรรทัดของตัวเอง เช่น {agg.shared.slice(0, 5).map((x) => `${x.no} (${x.emps.join(" + ")})`).join(" · ")}</p>}
         <p className="small" style={{ margin: "8px 0" }}>เฉพาะพนักงานที่มีใน TSM · ขาย {tot.sold} ออเดอร์ {bt(tot.sa)} บาท · ตีกลับ {tot.ret} ออเดอร์ {bt(tot.ra)} บาท ({pc(tot.ret, tot.sold)} ของออเดอร์ · {pc(tot.ra, tot.sa)} ของยอดเงิน) · รอสรุป {tot.pe} ออเดอร์ {bt(tot.pa)} บาท
           {(agg.bad.noDate || agg.bad.noEmp || agg.bad.notOrder) ? <span className="muted"> · ข้าม: ไม่มีวันที่ {agg.bad.noDate} · ไม่มีรหัสพนักงาน {agg.bad.noEmp} · ไม่ใช่ Order {agg.bad.notOrder} บรรทัด</span> : null}</p>
