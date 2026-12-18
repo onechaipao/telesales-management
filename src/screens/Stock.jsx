@@ -1,4 +1,5 @@
 // สต็อกสินค้า: หน้าสถานะ (สินค้าในลีด + สต็อกทั้งหมด) · การ์ดนำเข้าไฟล์ · ป้าย/รูปที่ใช้ในหน้าลีด
+import { ProductRelated } from "./LeadProducts";
 import { useState, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import * as XLSX from "xlsx";
@@ -86,7 +87,7 @@ const statCol = (s) => ({ key: "status", label: "สถานะ", value: (r) =>
 const numCol = (key, label, v, bold) => ({ key, label, num: true, value: v, render: (r) => (bold ? <b>{fmtN(v(r))}</b> : fmtN(v(r))) });
 
 // ป๊อปอัปรายละเอียดสินค้า (กดแถวในตาราง)
-function StockDetail({ s, lead, staff, onClose }) {
+function StockDetail({ supabase, s, lead, staff, onClose }) {
   const rows = s ? [["คงคลัง", s.on_hand], ["ล็อค/รอส่ง", (s.locked || 0) + (s.pending || 0)], ["ใช้ได้", s.available], ["ขาย 7 วัน", s.sales_7], ["ขาย 30 วัน", s.sales_30], ["ขายได้อีก (วัน)", s.days_left], ["กำลังสั่งซื้อ", s.incoming]] : [];
   return (
     <Modal title={s?.name || lead?.product || "สินค้า"} onClose={onClose}>
@@ -98,6 +99,7 @@ function StockDetail({ s, lead, staff, onClose }) {
           {!staff && <div className="sx-tile"><span>ขายได้จากลีด 30 วัน</span><b>{thb(lead.sold_30)}</b></div>}
         </div>}
         {s && s.status !== "ok" && <div className="banner-warn">{s.status === "out" ? "สินค้าหมด" : "สินค้าใกล้หมด"} · ควรเสนอสินค้าอื่นหรือโปรที่ใช้สินค้าที่พร้อมขายแทน</div>}
+        {supabase && <ProductRelated supabase={supabase} sku={s?.sku || lead?.sku} />}
       </div>
     </Modal>
   );
@@ -168,7 +170,7 @@ export default function StockPage({ supabase, canImport = false, flash = () => {
         {stOpts(st, setSt)}
         <span className="muted small">{thb(list.length)} รายการ · กดหัวคอลัมน์เพื่อเรียง</span></div>
         <SortTable columns={allCols} rows={list} rowKey={(s) => s.sku} initialSort={{ key: "status", dir: 1 }} onRowClick={(s) => setPick({ s, lead: lead.find((x) => x.code === s.sku) })} limit={500} minWidth={900} /></div>}
-      {pick && <StockDetail s={pick.s} lead={pick.lead} staff={staff} onClose={() => setPick(null)} />}
+      {pick && <StockDetail supabase={supabase} s={pick.s} lead={pick.lead} staff={staff} onClose={() => setPick(null)} />}
     </div>
   );
 }

@@ -1805,3 +1805,13 @@ th.num .th-sort { justify-content:flex-end; }
 .ar-stat { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; text-align:center; } .ar-stat strong { display:block; font-size:22px; } .ar-stat span { font-size:12px; color:#667085; }
 .ar-bar { display:grid; grid-template-columns:130px 1fr 28px; gap:8px; align-items:center; margin:6px 0; } .ar-bar i { height:8px; background:#F1F5F9; border-radius:4px; overflow:hidden; } .ar-bar b { display:block; height:100%; background:#0F766E; }
 @media (max-width: 960px) { .ar-dl { grid-template-columns:1fr; } .ar-duels.wide { grid-template-columns:1fr; } }
+/* v1.31.3 สินค้าขายดีจากลีด + คำแนะนำรายลีด */
+.lp-h { display:flex; align-items:center; gap:8px; margin:6px 0 0; font-size:16px; flex-wrap:wrap; }
+.lp-up { color:#067647; font-weight:600; } .lp-down { color:#B42318; font-weight:600; }
+.lp-tips { list-style:none; margin:0; padding:0; display:grid; gap:6px; font-size:13px; } .lp-tips li { display:block; }
+.lp-tips li.k-warn { color:#B42318; } .lp-tips li.k-good { color:#067647; }
+.lp-adv { border:1px solid #FDE68A; background:#FFFBEB; border-radius:12px; padding:10px 12px; margin-bottom:12px; }
+.lp-adv-h { display:flex; align-items:center; gap:6px; width:100%; background:none; border:0; padding:0 0 6px; font-weight:700; cursor:pointer; text-align:left; }
+.lp-rel { display:grid; gap:4px; } .lp-rel-i { display:flex; align-items:center; gap:8px; justify-content:space-between; background:#fff; border:1px solid #EEF0F3; border-radius:8px; padding:5px 8px; }
+.lp-rel-i > div:first-child { flex:1; min-width:0; }
+.lp-say { background:#fff; border:1px dashed #F59E0B; border-radius:8px; padding:6px 8px; }

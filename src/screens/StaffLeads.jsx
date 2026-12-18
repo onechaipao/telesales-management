@@ -2,6 +2,7 @@
 import { useStockLookup, stockOf } from "../lib/stock";
 import { StockBadge, StockThumb, StockCard } from "./Stock";
 import LeadSales, { PromoSuggest } from "./LeadSales";
+import { LeadAdvice } from "./LeadProducts";
 // คอลัมน์และสิทธิ์มาจาก my_lead_fields (ซ่อน / ดูอย่างเดียว / แก้ได้) · บันทึกผ่าน lead_update_round ซึ่งตรวจสิทธิ์ซ้ำ
 import { useState, useEffect, useMemo, useCallback, Fragment } from "react";
 import { Star, ChevronLeft, ChevronRight, Save, Search } from "lucide-react";
@@ -170,6 +171,7 @@ function LeadPopup({ me, stock, supabase, fields, F, list, roundId, setRoundId, 
             {row.vals.code && <StockCard s={stockOf(stock, row.vals.code)} label="สินค้าเดิมของลูกค้า" />}
             {row.vals.abprod && <StockCard s={stockOf(stock, null, row.vals.abprod)} label="สินค้าที่ทีม AB ขายได้" />}
           </div>}
+          <LeadAdvice supabase={supabase} roundId={row.round_id} />
           <PromoSuggest supabase={supabase} roundId={row.round_id} />
           <div className="small" style={{ fontWeight: 600, marginBottom: 6 }}>ข้อมูลลีด</div>
           <dl style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 10px", margin: "0 0 14px", fontSize: 13 }}>

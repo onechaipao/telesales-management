@@ -4,6 +4,7 @@ import { RotateCcw, RefreshCw } from "lucide-react";
 import { PageHead, Kpi, Modal } from "../ui";
 import SortTable from "../components/SortTable";
 import { PersonLeadDeep } from "./LeadDeep";
+import LeadProducts from "./LeadProducts";
 import { LEAD_METRICS, dur } from "../lib/leadCoach";
 import { todayIso, addDays } from "../lib/helpers";
 import { thb } from "../lib/helpers";
@@ -83,6 +84,7 @@ export default function LeadTrack({ app }) {
           <span className="muted small">อัปเดตเองทุก 1 นาที · กดแถวเพื่อดูเชิงลึกและคำแนะนำของคนนั้น</span></div>
         {!deep ? <div className="muted" style={{ padding: 16 }}>กำลังโหลด…</div> : <SortTable columns={deepCols} rows={deep} rowKey={(r) => r.employee_id} initialSort={{ key: "calls", dir: -1 }} minWidth={1300} emptyText="ทีมนี้ยังไม่มีพนักงาน" onRowClick={(r) => setOpen(r)} />}
       </section>
+      <section style={{ marginTop: 14 }}><LeadProducts supabase={supabase} team={team} range={Math.max(range, 7)} /></section>
       {open && <Modal wide="xl" title={`วิเคราะห์ลีดเชิงลึก: ${open.nickname} (${open.emp_code})`} onClose={() => setOpen(null)}><PersonLeadDeep supabase={supabase} emp={open.employee_id} name={open.nickname} /></Modal>}
     </div>
   );

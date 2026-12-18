@@ -7,6 +7,7 @@ import { RefreshCw, ArrowUp, ArrowDown, PhoneCall, AlertTriangle, CheckCircle2, 
 import { thb, todayIso, addDays } from "../lib/helpers";
 import { LEAD_METRICS, leadTips, vsTeam, dur } from "../lib/leadCoach";
 import SortTable from "../components/SortTable";
+import LeadProducts from "./LeadProducts";
 
 const tm = (t) => (t ? new Date(t).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" }) : "–");
 const ago = (t) => { if (!t) return "ยังไม่มี"; const m = Math.round((Date.now() - new Date(t)) / 60000); return m < 1 ? "เมื่อสักครู่" : m < 60 ? `${m} นาทีที่แล้ว` : `${Math.floor(m / 60)} ชม. ${m % 60} นาทีที่แล้ว`; };
@@ -52,11 +53,6 @@ export function LeadDeepView({ data, showBaht = true, onRefresh, range, setRange
   const fmax = Math.max(1, funnel[0].n);
   const outcomes = (det.outcomes || []).slice(0, 12);
   if (!data) return <p className="muted">กำลังโหลด…</p>;
-  const prodCols = [
-    { key: "name", label: "สินค้า", render: (p) => <><b>{p.name}</b><div className="mono small muted">{p.sku}</div></> },
-    { key: "units", label: "ชิ้น", num: true }, { key: "orders", label: "ออเดอร์", num: true },
-    ...(showBaht ? [{ key: "sales", label: "ยอด", num: true, value: (p) => +p.sales, render: (p) => "฿" + thb(p.sales) }] : []),
-  ];
   const promoCols = [
     { key: "name", label: "โปร" }, { key: "orders", label: "ออเดอร์", num: true },
     ...(showBaht ? [{ key: "sales", label: "ยอด", num: true, value: (p) => +p.sales, render: (p) => "฿" + thb(p.sales) }, { key: "discount", label: "ส่วนลด", num: true, value: (p) => +p.discount, render: (p) => "฿" + thb(p.discount) }] : []),
@@ -155,7 +151,6 @@ export function LeadDeepView({ data, showBaht = true, onRefresh, range, setRange
       </div>
 
       <div className="ld-grid">
-        <div className="card no-pad"><div className="stk-sec"><h4>สินค้าที่ขายได้จากลีด</h4></div><SortTable columns={prodCols} rows={det.products || []} rowKey={(p) => p.sku} initialSort={{ key: "units", dir: -1 }} emptyText="ยังไม่มีออเดอร์ในช่วงนี้" /></div>
         <div className="card no-pad"><div className="stk-sec"><h4>โปรที่ใช้</h4></div><SortTable columns={promoCols} rows={det.promos || []} rowKey={(p) => p.promo_id} initialSort={{ key: "orders", dir: -1 }} emptyText="ยังไม่ได้ใช้โปรในช่วงนี้" /></div>
       </div>
     </div>
@@ -168,7 +163,7 @@ export function MyLeadDeep({ supabase }) {
   const t = todayIso();
   const { d, err, load } = useLeadStats(supabase, "my_lead_stats", { p_from: addDays(t, -range + 1), p_to: t }, [range]);
   if (err) return <div className="banner-error">{err}</div>;
-  return <LeadDeepView data={d} range={range} setRange={setRange} onRefresh={load} showBaht />;
+  return <><LeadDeepView data={d} range={range} setRange={setRange} onRefresh={load} showBaht /><LeadProducts supabase={supabase} range={range} /></>;
 }
 // หัวหน้า: รายคน (ป๊อปอัป)
 export function PersonLeadDeep({ supabase, emp, name }) {
@@ -176,5 +171,5 @@ export function PersonLeadDeep({ supabase, emp, name }) {
   const t = todayIso();
   const { d, err, load } = useLeadStats(supabase, "lead_stats_person", { p_emp: emp, p_from: addDays(t, -range + 1), p_to: t }, [range, emp]);
   if (err) return <div className="banner-error">{err}</div>;
-  return <LeadDeepView data={d} range={range} setRange={setRange} onRefresh={load} showBaht who={name || ""} />;
+  return <><LeadDeepView data={d} range={range} setRange={setRange} onRefresh={load} showBaht who={name || ""} /><LeadProducts supabase={supabase} emp={emp} range={range} /></>;
 }
