@@ -43,7 +43,7 @@ export function ReturnsDailyImport({ supabase, flash, fail }) {
     }
     setBusy(false);
     const ms = (data.months_synced || []).map((m) => String(m).slice(0, 7));
-    flash(`นำเข้าแล้ว ${data.saved} แถว · ${ords.length} ออเดอร์ (${rng.from} ถึง ${rng.to}) · เลขออเดอร์จากคอลัมน์ ${agg.orderNoCol ? `${agg.orderNoCol.header} เช่น ${agg.orderNoCol.sample[0]}` : "Document No. (ไม่พบเลข 6-8 หลัก)"} · แทนที่เฉพาะทีม ${(data.teams || []).join(", ")}${ms.length ? ` · ข้อมูลครบทั้งเดือน ${ms.join(", ")} จึงอัปเดตตีกลับรายเดือนด้วย` : " · ยังไม่ครบทั้งเดือน ตีกลับรายเดือนเดิมยังไม่ถูกเปลี่ยน"}`); setAoa(null); setH(null);
+    flash(`นำเข้าแล้ว ${data.saved} แถว · ${ords.length} ออเดอร์ (${rng.from} ถึง ${rng.to}) · เลขออเดอร์จากคอลัมน์ ${agg.orderNoCol ? `${agg.orderNoCol.header}${agg.orderNoCol.sample[0] ? ` เช่น ${agg.orderNoCol.sample[0]}` : ""}` : "Document No. (ไฟล์ไม่มี External Document No.)"} · แทนที่เฉพาะทีม ${(data.teams || []).join(", ")}${ms.length ? ` · ข้อมูลครบทั้งเดือน ${ms.join(", ")} จึงอัปเดตตีกลับรายเดือนด้วย` : " · ยังไม่ครบทั้งเดือน ตีกลับรายเดือนเดิมยังไม่ถูกเปลี่ยน"}`); setAoa(null); setH(null);
   };
   return (
     <div className="card"><h4>นำเข้าตีกลับรายวันจาก BC (ไฟล์ Sales Lines)</h4>
@@ -66,8 +66,9 @@ export function ReturnsDailyImport({ supabase, flash, fail }) {
           <span className="muted">ตั้งให้ตรงกับช่วงที่กรองใน BC (ไฟล์มีวันที่ {agg.from || "—"} ถึง {agg.to || "—"})</span>
           {!rngOk && <span style={{ color: "#C1443B" }}>ช่วงต้องครอบคลุมวันที่ในไฟล์ทั้งหมด</span>}
         </div>
-        <p className="small" style={{ margin: "6px 0" }}>{agg.orderNoCol ? <>เลขออเดอร์ที่แสดงให้พนักงานเห็น: ใช้คอลัมน์ <b>{agg.orderNoCol.header}</b> (มีเลข 6-8 หลัก {Math.round(agg.orderNoCol.share * 100)}% ของออเดอร์) เช่น {agg.orderNoCol.sample.join(", ")}</>
-          : <span style={{ color: "#B8791F" }}>ไม่พบคอลัมน์ที่เป็นเลขออเดอร์ 6-8 หลัก หน้าสถานะออเดอร์จะแสดง Document No. แทน</span>}</p>
+        {H.idx.extDoc >= 0 ? <p className="small" style={{ margin: "6px 0" }}>เลขออเดอร์ที่แสดงให้พนักงานเห็น: คอลัมน์ <b>{agg.orderNoCol?.header}</b> มีค่า {Math.round((agg.orderNoCol?.share || 0) * 100)}% ของออเดอร์{agg.orderNoCol?.sample.length ? ` เช่น ${agg.orderNoCol.sample.join(", ")}` : ""}</p>
+          : <div className="card" style={{ margin: "8px 0", borderColor: "#C1443B" }}><b className="small" style={{ color: "#C1443B" }}>ไฟล์นี้ไม่มีคอลัมน์ External Document No. (เลขออเดอร์ 7 หลัก เช่น 4595609)</b>
+            <div className="small">กรุณาเพิ่มคอลัมน์ External Document No. ในมุมมอง Sales Lines ของ BC แล้ว Export ใหม่ ไม่อย่างนั้นหน้าสถานะออเดอร์จะแสดง {agg.orderNoCol ? <>เลขจากคอลัมน์ <b>{agg.orderNoCol.header}</b> (เช่น {agg.orderNoCol.sample.join(", ")})</> : "Document No. (SOA…)"} แทน</div></div>}
         {agg.unknown.length > 0 && <div className="card" style={{ margin: "8px 0", borderColor: "#B8791F" }}><b className="small">รหัสที่ไม่มีใน TSM {agg.unknown.length} รหัส จะไม่ถูกนำเข้า</b> <span className="muted small">(เช่น แอดมินแชทหรือคนนอกแผนก Telesale)</span>
           <div className="small">{agg.unknown.slice(0, 30).map((u) => `${u.emp} (${u.orders} ออเดอร์ ${bt(u.amount)} บาท)`).join(" · ")}{agg.unknown.length > 30 ? " …" : ""}</div></div>}
         {agg.ret_dates.length > 0 && <p className="small" style={{ margin: "6px 0" }}>ใบ SR ในไฟล์ {agg.sr.docs} ใบ · ออเดอร์ตีกลับที่หาวันที่ตีกลับได้ {tot.ret - agg.noSr.filter((x) => !unk.has(x.emp)).length} จาก {tot.ret}

@@ -81,6 +81,10 @@ export function pickOrderNoCol(colVals, H) {
   });
   return best && { idx: best.idx, header: best.header, share: Math.round(best.share * 1000) / 1000, sample: best.sample };
 }
+function extDocCol(m, H) {
+  const vals = [...m.values()].filter((v) => v && v !== MIXED);
+  return { idx: H.idx.extDoc, header: H.headers[H.idx.extDoc], explicit: true, share: m.size ? Math.round((vals.length / m.size) * 1000) / 1000 : 0, sample: [...new Set(vals)].slice(0, 3) };
+}
 export function aggregate(aoa, H, { roles, dmy = true, known = null }) {
   const docs = new Map(); const bad = { noDate: 0, noEmp: 0, notOrder: 0 }; const empsOf = new Map();
   // ใบ SR (Return Order): ไม่นับเป็นออเดอร์ ใช้แค่ Posting Date เป็นวันที่ตีกลับ จับคู่ด้วย Platform Order No. (เอาวันที่เร็วที่สุด)
@@ -111,8 +115,9 @@ export function aggregate(aoa, H, { roles, dmy = true, known = null }) {
     docs.set(k, d);
     if (emp) (empsOf.get(no) || empsOf.set(no, new Set()).get(no)).add(emp);
   }
-  const orderNoCol = pickOrderNoCol(colVals, H);
-  const onOf = (no) => { if (!orderNoCol) return ""; const v = colVals[orderNoCol.idx].get(no); return v && v !== MIXED && ORDER_NO_RE.test(v) ? v : ""; };
+  // เลขออเดอร์ = External Document No. ของ BC (เช่น 4595609) · ไฟล์ที่ไม่มีคอลัมน์นี้ จึงค่อยหาจากรูปแบบค่า 6-8 หลัก
+  const orderNoCol = H.idx.extDoc >= 0 ? extDocCol(colVals[H.idx.extDoc], H) : pickOrderNoCol(colVals, H);
+  const onOf = (no) => { if (!orderNoCol) return ""; const v = colVals[orderNoCol.idx].get(no); return v && v !== MIXED && (orderNoCol.explicit || ORDER_NO_RE.test(v)) ? v : ""; };
   const exOf = (no) => { if (H.idx.extDoc < 0) return ""; const v = colVals[H.idx.extDoc].get(no); return v && v !== MIXED ? v : ""; };
   const out = new Map(); let from = null, to = null; const unknown = new Map();
   const rdates = new Map(); const noSr = []; const usedPlat = new Set(); const orders = [];

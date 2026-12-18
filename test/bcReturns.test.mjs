@@ -48,11 +48,15 @@ const b3 = [["Document Type", "Document No.", "Order Date", "Shipment Date", "Re
   ["Order", "SO1", "01/12/2026", "03/12/2026", "ลูกค้าไม่รับสาย", "ATLS_0004/ก", "Return", 100], ["Order", "SO1", "01/12/2026", "02/12/2026", "", "ATLS_0004/ก", "Return", 50]];
 const H3 = findHeader(b3), A3 = aggregate(b3, H3, { roles: new Map() }); assert.deepEqual([A3.orders[0].rs, A3.orders[0].sd], ["ลูกค้าไม่รับสาย", "2026-12-02"]);
 // เลขออเดอร์ 6-8 หลัก: เลือกคอลัมน์ตามรูปแบบค่า (ไม่ใช่ชื่อหัว) · ตัดรหัสลูกค้าที่ซ้ำระหว่างเอกสาร · Excel ตัวเลข 4588142.0
-const b4 = [["Document Type", "Document No.", "Order Date", "Sell-to Customer No.", "Your Reference", "Dim Salesperson Name", "Order Management Status", "Amount Including VAT", "External Document No."],
+const b4 = [["Document Type", "Document No.", "Order Date", "Sell-to Customer No.", "Your Reference", "Dim Salesperson Name", "Order Management Status", "Amount Including VAT", "Ext Ref"],
   ["Order", "SO-001", "01/12/2026", "100200", 4588142, "ATLS_0004/ก", "Delivered", 100, "TT-9"], ["Order", "SO-001", "01/12/2026", "100200", 4588142, "ATLS_0004/ก", "Delivered", 50, "TT-9"],
   ["Order", "SO-002", "01/12/2026", "100200", "4588143.0", "ATLS_0004/ก", "Return", 70, "TT-8"], ["Order", "SO-003", "01/12/2026", "100200", "", "ATLS_0004/ก", "Question", 20, ""]];
 const H4 = findHeader(b4), A4 = aggregate(b4, H4, { roles: new Map() });
 assert.equal(A4.orderNoCol.header, "Your Reference"); assert.deepEqual(A4.orderNoCol.sample, ["4588142", "4588143"]);
-assert.deepEqual(A4.orders.map((o) => [o.no, o.on, o.ex]), [["SO-001", "4588142", "TT-9"], ["SO-002", "4588143", "TT-8"], ["SO-003", "", ""]]);
+assert.deepEqual(A4.orders.map((o) => [o.no, o.on]), [["SO-001", "4588142"], ["SO-002", "4588143"], ["SO-003", ""]]);
+// มีคอลัมน์ External Document No. → ใช้คอลัมน์นี้ตรงๆ (ไม่ดูรูปแบบ) · ไม่มีค่าใช้ Document No.
+const b5 = b4.map((r, i) => [...r.slice(0, 8), i ? ["4595609", "4595609", "4595639", ""][i - 1] : "External Document No."]);
+const A5 = aggregate(b5, findHeader(b5), { roles: new Map() });
+assert.equal(A5.orderNoCol.header, "External Document No."); assert.equal(A5.orderNoCol.explicit, true); assert.deepEqual(A5.orders.map((o) => o.on), ["4595609", "4595639", ""]);
 assert.equal(A3.orderNoCol, null); assert.equal(A3.orders[0].on, "");
 console.log("OK bc returns parser (Delivered/Return/Cancelled/Question, SR excluded, SR posting date = return date, Dim Salesperson Name)");
