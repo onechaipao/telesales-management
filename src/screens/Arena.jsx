@@ -21,21 +21,43 @@ const dShort = (d) => `${+d.slice(8)}/${+d.slice(5, 7)}`;
 // ---------- ศึกทีม ----------
 export function ArenaToday({ supabase, compact = false, go }) {
   const [rows, setRows] = useState(null);
-  useEffect(() => { supabase.rpc("arena_today").then(({ data }) => setRows(data || [])); }, []);
+  const [yd, setYd] = useState([]);
+  const [shown, setShown] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    supabase.rpc("arena_today").then(({ data }) => setRows(data || []));
+    supabase.rpc("arena_yesterday").then(({ data, error }) => !error && setYd(data || []), () => {});
+    const id = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(id);
+  }, []);
+  useEffect(() => { if (rows?.length && !shown) { const id = setTimeout(() => setShown(true), 60); return () => clearTimeout(id); } return undefined; }, [rows]);
   if (!rows?.length) return null;
   const lead = rows[0], mine = rows.find((r) => r.mine);
+  const quiet = !rows.some((r) => +r.orders > 0);
   const gap = mine && mine !== lead && lead.pct != null && mine.pct != null ? lead.pct - mine.pct : null;
+  const end = new Date(plus(bkk(), 1) + "T00:00:00+07:00").getTime(), left = Math.max(0, end - now);
+  const clock = `${Math.floor(left / 3600e3)} ชม. ${String(Math.floor((left % 3600e3) / 60e3)).padStart(2, "0")} นาที`;
+  const yWin = yd.find((r) => r.pct != null || +r.orders > 0) ? yd[0] : null, yBy = Object.fromEntries(yd.map((r, i) => [r.team, { ...r, place: i + 1 }]));
+  const myY = mine ? yBy[mine.team] : null;
   return (
     <div className={"card ar-today" + (compact ? " compact" : "")} onClick={go} role={go ? "button" : undefined} tabIndex={go ? 0 : undefined} onKeyDown={(e) => go && e.key === "Enter" && go()}>
       <div className="ar-today-h"><b><Swords size={16} /> ศึกวันนี้ (สด)</b>
-        <span className="muted small">{mine ? (mine === lead ? "ทีมคุณนำอยู่! รักษาไว้" : gap != null ? `ทีมคุณตามทีม ${lead.team} อยู่ ${gap.toFixed(1)}%` : "ยังไม่มีเป้าวันนี้") : "% เป้าจากยอดในลีด"}</span></div>
-      <div className="ar-today-row">{rows.map((r, i) => (
-        <div key={r.team} className={"ar-tcard" + (r.mine ? " mine" : "")} style={{ "--tc": tc(r.team) }}>
-          <span className="ar-place">{i === 0 ? <Crown size={16} /> : `#${i + 1}`}</span><b>ทีม {r.team}</b>
-          <strong>{p1(r.pct)}</strong>
-          <div className="ar-bar"><i style={{ width: `${Math.min(100, r.pct || 0)}%` }} /></div>
-          <span className="muted small">{r.orders} ออเดอร์ · {r.people} คน</span>
-        </div>))}</div>
+        <span className="ar-clock">ปิดศึกใน <b>{clock}</b></span>
+        <span className="muted small">{quiet ? "ยังไม่มีออเดอร์วันนี้ ออเดอร์แรกของทีมคุณพาขึ้นนำได้ทันที" : mine ? (mine === lead ? "ทีมคุณนำอยู่! รักษาไว้" : gap != null ? `ทีมคุณตามทีม ${lead.team} อยู่ ${gap.toFixed(1)}%` : "ยังไม่มีเป้าวันนี้") : "% เป้าจากยอดในลีด"}</span></div>
+      {quiet && yWin && <div className="ar-yday">
+        <Crown size={15} color="#D4A017" /> เมื่อวาน <b style={{ color: tc(yWin.team) }}>ทีม {yWin.team}</b> ชนะ {yWin.pct != null ? p1(yWin.pct) : `${yWin.orders} ออเดอร์`}
+        {myY && myY.team !== yWin.team && <span> · ทีมคุณอันดับ {myY.place} วันนี้ถึงเวลาเอาคืน!</span>}
+        {myY && myY.team === yWin.team && <span> · ทีมคุณแชมป์เมื่อวาน ป้องกันแชมป์ไว้!</span>}
+      </div>}
+      <div className="ar-today-row">{rows.map((r, i) => {
+        const y = yBy[r.team], leading = i === 0 && !quiet;
+        return (
+          <div key={r.team} className={"ar-tcard" + (r.mine ? " mine" : "") + (leading ? " lead" : "")} style={{ "--tc": tc(r.team) }}>
+            <span className="ar-place">{leading ? <Crown size={16} /> : quiet ? "" : `#${i + 1}`}</span><b>ทีม {r.team}</b>
+            <strong>{quiet && r.pct == null ? "พร้อมลุย" : p1(r.pct)}</strong>
+            <div className="ar-bar"><i style={{ width: `${shown ? Math.min(100, r.pct || 0) : 0}%` }} /></div>
+            <span className="muted small">{r.orders} ออเดอร์ · {r.people} คน{y && (y.pct != null || +y.orders > 0) ? ` · เมื่อวาน ${y.pct != null ? p1(y.pct) : `${y.orders} ออเดอร์`}` : ""}</span>
+          </div>);
+      })}</div>
     </div>
   );
 }

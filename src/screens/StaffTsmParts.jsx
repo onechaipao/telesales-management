@@ -1,10 +1,10 @@
 // TSM แอปพนักงาน: หน้าแรก ปฏิทินวันหยุดของฉัน และรายละเอียดรายวัน (ข้อมูลจาก Runrat)
-import { useState, useEffect } from "react";
-import { ChevronLeft, ChevronRight, CalendarDays, TrendingUp, Megaphone } from "lucide-react";
+import { useState, useEffect, useRef } from "react";
+import { ChevronLeft, ChevronRight, CalendarDays, TrendingUp, Megaphone, Trophy, Flame, PhoneCall, ShoppingBag, Wallet, Star } from "lucide-react";
 import { Modal } from "../ui";
 import { thb, todayIso, fmtDateDow, fmtShort, addDays, monthStart } from "../lib/helpers";
 import { monthScores } from "../lib/scores";
-import { LevelCard, Ring } from "./StaffGame";
+import { LevelCard, Ring, RankBadge } from "./StaffGame";
 import { pctOf } from "../lib/missions";
 import { ArenaToday } from "./Arena";
 import OrderStatusHome from "./OrderStatusHome";
@@ -27,7 +27,8 @@ export function TsmHome({ supabase, info, go, openDay, unread }) {
       supabase.rpc("my_game"),
       supabase.rpc("my_today_leads"),
       supabase.rpc("my_missions"),
-    ]).then(([a, b, c, g, l, mi]) => setD({ week: a.data || [], rows: (b.data || []).map((r) => ({ ...r, employee_id: r.who })), tg: c.data || [], game: g.data || null, live: l.data || null, missions: mi.data || [] }));
+      supabase.rpc("my_leaderboard", { p_period: "month" }),
+    ]).then(([a, b, c, g, l, mi, lb]) => setD({ week: a.data || [], rows: (b.data || []).map((r) => ({ ...r, employee_id: r.who })), tg: c.data || [], game: g.data || null, live: l.data || null, missions: mi.data || [], lb: lb.data || [] }));
   }, []);
   if (!d) return <p className="muted">กำลังโหลด…</p>;
   const all = monthScores(d.rows, m), me = all.find((p) => p.employee_id === "me");
@@ -37,27 +38,24 @@ export function TsmHome({ supabase, info, go, openDay, unread }) {
   const week = Array.from({ length: 7 }, (_, i) => addDays(t, i));
   return (
     <div className="sx-stack">
-      <div className="sx-hero">
-        <div className="sx-hero-k">สวัสดี {info?.nickname || ""} · วันนี้ {fmtDateDow(t)}</div>
-        <b>{status(byDay[t])}</b>
-        <div className="sx-hero-btns">
-          <button className="sx-btn-light" onClick={() => go("perf")}><TrendingUp size={14} /> ผลงานของฉัน</button>
-          {last && <button className="sx-btn-light" onClick={() => openDay(last)}>ผลงานล่าสุด ({fmtShort(last)})</button>}
-          {unread > 0 && <button className="sx-btn-light" onClick={() => go("news")}><Megaphone size={14} /> ข่าวใหม่ {unread}</button>}
+      <div className="sx-hero hero-wow">
+        <div className="hero-hi">
+          <div className="sx-hero-k">สวัสดี {info?.nickname || ""} · วันนี้ {fmtDateDow(t)}</div>
+          <b>{status(byDay[t])}</b>
+          <div className="sx-hero-btns">
+            <button className="sx-btn-light" onClick={() => go("perf")}><TrendingUp size={14} /> ผลงานของฉัน</button>
+            {last && <button className="sx-btn-light" onClick={() => openDay(last)}>ผลงานล่าสุด ({fmtShort(last)})</button>}
+            {unread > 0 && <button className="sx-btn-light" onClick={() => go("news")}><Megaphone size={14} /> ข่าวใหม่ {unread}</button>}
+          </div>
         </div>
+        <HeroStats d={d} t={t} mine={mine} go={go} />
       </div>
-      {d.game && <button type="button" className="level-link" onClick={() => go("perf")} aria-label="ดูผลงานของฉัน"><LevelCard g={d.game} compact /></button>}
+      <LiveToday live={d.live} />
       <ArenaToday supabase={supabase} compact go={() => go("arena")} />
-      {d.live && <div className="card live-card">
-        <div className="card-head-row"><h4 style={{ margin: 0 }}><span className="live-dot" aria-hidden="true" /> วันนี้ (จากลีด)</h4><span className="muted small">อัปเดตทันทีที่บันทึกผลลีด</span></div>
-        <div className="live-nums">
-          <div><b>{d.live.called}</b><span>ลีดที่โทรแล้ว</span></div>
-          <div><b>{d.live.sold}</b><span>ลีดที่ขายได้</span></div>
-          <div><b>{money(d.live.amt)}</b><span>ยอดจากลีด</span></div>
-        </div>
-        <p className="muted small" style={{ margin: 0 }}>ยอดเบื้องต้นจากที่บันทึกในลีด ยอดจริงตาม BC จะเข้าระบบหลังนำเข้าข้อมูล และอาจไม่ตรงกัน</p>
-      </div>}
-      <HypeRow d={d} t={t} mine={mine} go={go} />
+      <div className="home-chase">
+        {d.game && <NextLevel g={d.game} missions={d.missions} go={go} />}
+        <MissionCard missions={d.missions} go={go} />
+      </div>
       <OrderStatusHome supabase={supabase} from={m} fallback onMore={() => go("orders")} moreLabel="ดูออเดอร์ที่ยังไม่สำเร็จ →" />
       <div className="asof">ผลงานเดือนนี้ · {last ? `ข้อมูลถึงวันที่ ${fmtShort(last)} (จากการนำเข้า ไม่ใช่ตัวเลขสด)` : "ยังไม่มีข้อมูลนำเข้าเดือนนี้"}</div>
       <div className="sx-tiles">
@@ -74,40 +72,129 @@ export function TsmHome({ supabase, info, go, openDay, unread }) {
   );
 }
 
-// แถวชวนลุ้นบนหน้าแรก: เป้าวันนี้ + เวลาที่เหลือ · ถึงเป้าติดกัน + สถิติตัวเอง · ภารกิจที่ใกล้สำเร็จ
+// ตัวเลขนับขึ้นตอนโหลด/เปลี่ยนค่า (ปิดเองถ้าผู้ใช้ตั้งลดการเคลื่อนไหว)
+export function CountUp({ value, fmt = (v) => thb(Math.round(v)) }) {
+  const v = +value || 0;
+  const [n, setN] = useState(0);
+  const from = useRef(0);
+  useEffect(() => {
+    const raf = typeof window !== "undefined" && window.requestAnimationFrame;
+    const still = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    if (!raf || still || !v) { setN(v); from.current = v; return undefined; }
+    const a = from.current, t0 = performance.now(); let id;
+    const step = (now) => { const k = Math.min(1, (now - t0) / 800), e = 1 - (1 - k) ** 3; setN(a + (v - a) * e); if (k < 1) id = raf(step); else from.current = v; };
+    id = raf(step);
+    return () => window.cancelAnimationFrame?.(id);
+  }, [v]);
+  return <>{fmt(n)}</>;
+}
+
 function useNow(ms) { const [n, setN] = useState(() => Date.now()); useEffect(() => { const id = setInterval(() => setN(Date.now()), ms); return () => clearInterval(id); }, [ms]); return n; }
-export function HypeRow({ d, t, mine, go }) {
-  const now = useNow(30000);
-  const end = new Date(addDays(t, 1) + "T00:00:00+07:00").getTime(), left = Math.max(0, end - now), hh = Math.floor(left / 3600e3), mm = Math.floor((left % 3600e3) / 60e3);
+export function useLeft(t) {
+  const now = useNow(30000), end = new Date(addDays(t, 1) + "T00:00:00+07:00").getTime(), left = Math.max(0, end - now);
+  return `${Math.floor(left / 3600e3)} ชม. ${String(Math.floor((left % 3600e3) / 60e3)).padStart(2, "0")} นาที`;
+}
+
+// กลางแถบเขียว: เป้าวันนี้ (วงแหวน) · อันดับของฉันในทีม (ตามออเดอร์เดือนนี้) · ถึงเป้าติดกัน
+export function HeroStats({ d, t, mine, go }) {
+  const left = useLeft(t);
   const tgToday = +(d.tg.find((x) => x.work_date === t)?.target || 0), amt = +(d.live?.amt || 0), p = tgToday ? (amt / tgToday) * 100 : 0;
   const tgBy = new Map(d.tg.map((x) => [x.work_date, +x.target]));
   const own = [...mine].filter((r) => r.sales != null).sort((a, b) => (a.work_date < b.work_date ? -1 : 1));
   let bestRun = 0, run = 0; for (const r of own) { if (!tgBy.has(r.work_date)) continue; run = +r.sales >= tgBy.get(r.work_date) ? run + 1 : 0; bestRun = Math.max(bestRun, run); }
-  const bestDay = own.reduce((m, r) => Math.max(m, +r.sales || 0), 0), streak = d.game?.streak ?? 0;
-  const ms = (d.missions || []).filter((m) => m.status !== "ended" && m.status !== "upcoming" && !m.me?.done)
-    .map((m) => ({ ...m, p: pctOf(m.mode === "team_sum" ? m.team_value : m.me?.value, m.target, m.compare) })).sort((a, b) => b.p - a.p);
-  const near = ms.filter((m) => m.p >= 70 && m.p < 100), showM = (near.length ? near : ms).slice(0, 2);
+  const streak = d.game?.streak ?? 0;
+  const lb = (d.lb || []).filter((r) => r.orders != null).sort((x, y) => y.orders - x.orders), i = lb.findIndex((r) => r.is_me);
+  const gap = i > 0 ? lb[i - 1].orders - lb[i].orders + 1 : null;
   return (
-    <div className="hype-row">
-      <div className="hype-card">
-        <h4>เป้าวันนี้</h4>
-        <div className="hype-body"><Ring pct={p} color={p >= 100 ? "#0F766E" : "#D97706"} label={tgToday ? `${Math.min(999, Math.round(p))}%` : "–"} />
-          <div>{tgToday ? <><b>{p >= 100 ? "ถึงเป้าแล้ว!" : `อีก ${money(tgToday - amt)}`}</b><span>{money(amt)} / {money(tgToday)} (ยอดจากลีด)</span></> : <><b>วันนี้ไม่มีเป้า</b><span>ยอดจากลีดวันนี้ {money(amt)}</span></>}</div></div>
-        <div className="hype-clock">เหลือเวลาวันนี้ <b>{hh} ชม. {String(mm).padStart(2, "0")} นาที</b></div>
+    <div className="hero-stats">
+      <div className="hero-stat">
+        <Ring pct={p} color={p >= 100 ? "#5EEAD4" : "#FBBF24"} label={tgToday ? `${Math.min(999, Math.round(p))}%` : "–"} />
+        <div><span>เป้าวันนี้</span><b>{tgToday ? (p >= 100 ? "ถึงเป้าแล้ว!" : `อีก ${money(tgToday - amt)}`) : "วันนี้ไม่มีเป้า"}</b>
+          <small>เหลือเวลา {left}</small></div>
       </div>
-      <button type="button" className="hype-card hype-streak" onClick={() => go("perf")}>
-        <h4>ถึงเป้าติดกัน</h4>
-        <div className="hype-big">{streak} <small>วัน</small></div>
-        <span>สถิติสูงสุดเดือนนี้ {bestRun} วัน{streak > 0 && streak > bestRun ? " · คุณกำลังทำสถิติใหม่!" : bestRun > 0 ? ` · อีก ${bestRun - streak + 1} วันทำลายสถิติ` : ""}</span>
-        <span>ยอดสูงสุดวันเดียวเดือนนี้ {money(bestDay)}</span>
+      <button type="button" className="hero-stat" onClick={() => go("perf")}>
+        <span className="hero-ico"><Trophy size={22} /></span>
+        <div><span>อันดับในทีมเดือนนี้</span><b>{i >= 0 ? <>#{i + 1} <small>/ {lb.length} คน</small></> : "–"}</b>
+          <small>{i < 0 ? "ยังไม่มีผลงานนำเข้าเดือนนี้" : i === 0 ? "คุณนำทีมอยู่! รักษาไว้" : `อีก ${thb(gap)} ออเดอร์ แซงอันดับ ${i}`}</small></div>
       </button>
-      <button type="button" className="hype-card" onClick={() => go("perf")}>
-        <h4>{near.length ? "ภารกิจที่ใกล้สำเร็จ" : "ภารกิจของคุณ"}</h4>
-        {showM.length ? showM.map((m) => <div key={m.id} className="hype-body"><Ring pct={m.p} color="#7C3AED" label={`${Math.round(m.p)}%`} />
-          <div><b>{m.title}</b><span>{m.p >= 70 ? `อีกนิดเดียว รับ +${m.exp} EXP` : `ทำสำเร็จรับ +${m.exp} EXP`}</span></div></div>)
-          : <p className="muted small" style={{ margin: 0 }}>ยังไม่มีภารกิจที่เปิดอยู่ตอนนี้</p>}
+      <button type="button" className={"hero-stat" + (streak > 0 ? " hot" : "")} onClick={() => go("perf")}>
+        <span className="hero-ico"><Flame size={22} /></span>
+        <div><span>ถึงเป้าติดกัน</span><b>{streak} <small>วัน</small></b>
+          <small>{streak > 0 && streak > bestRun ? "กำลังทำสถิติใหม่!" : bestRun > 0 ? `สถิติเดือนนี้ ${bestRun} วัน · อีก ${bestRun - streak + 1} วันทำลายสถิติ` : "ถึงเป้าวันนี้เพื่อเริ่มนับ"}</small></div>
       </button>
     </div>
+  );
+}
+
+// วันนี้ (จากลีด): ไอคอน สี ตัวเลขนับขึ้น และเทียบเมื่อวาน
+const LIVE = [["called", "ลีดที่โทรแล้ว", PhoneCall, "#2563EB", (v) => thb(Math.round(v))], ["sold", "ลีดที่ขายได้", ShoppingBag, "#0F766E", (v) => thb(Math.round(v))], ["amt", "ยอดจากลีด", Wallet, "#B45309", (v) => money(Math.round(v))]];
+export function LiveToday({ live }) {
+  if (!live) return null;
+  const prev = live.prev || null;
+  return (
+    <div className="card live-card">
+      <div className="card-head-row"><h4 style={{ margin: 0 }}><span className="live-dot" aria-hidden="true" /> วันนี้ (จากลีด)</h4><span className="muted small">อัปเดตทันทีที่บันทึกผลลีด</span></div>
+      <div className="live-nums wow">{LIVE.map(([k, l, I, c, f]) => {
+        const v = +live[k] || 0, y = prev ? +prev[k] || 0 : null, diff = y == null ? null : v - y;
+        return (
+          <div key={k} className="live-num" style={{ "--lc": c }}>
+            <span className="live-ico"><I size={20} /></span>
+            <div><b><CountUp value={v} fmt={f} /></b><span>{l}</span>
+              {y != null && <em className={diff >= 0 && y > 0 ? "up" : ""}>{y === 0 ? (v > 0 ? "เมื่อวาน 0 · วันนี้นำแล้ว" : "เมื่อวาน 0") : diff >= 0 ? `▲ ${f(diff)} จากเมื่อวาน (${f(y)})` : `อีก ${f(-diff)} เท่าเมื่อวาน (${f(y)})`}</em>}</div>
+          </div>);
+      })}</div>
+      <p className="muted small" style={{ margin: 0 }}>ยอดเบื้องต้นจากที่บันทึกในลีด ยอดจริงตาม BC จะเข้าระบบหลังนำเข้าข้อมูล และอาจไม่ตรงกัน</p>
+    </div>
+  );
+}
+
+// การ์ดเลเวล + สิ่งที่ไล่ตามต่อ: เลเวลถัดไป ยศถัดไป และ EXP จากภารกิจที่เปิดอยู่
+export function nextRankInfo(g) {
+  const lv = g?.level, ranks = g?.ranks || [];
+  if (!lv || !ranks.length) return null;
+  let acc = 0; const starts = ranks.map((r) => { const s = acc + 1; acc += +r.levels || 0; return { ...r, start: s }; });
+  const rankAt = (L) => { for (const r of starts) if (!(+r.levels) || L < r.start + +r.levels) return r; return starts[starts.length - 1]; };
+  const nx = starts.find((r) => r.start > lv.level);
+  if (!nx) return { next: lv.level + 1, nextRank: null };
+  let need = Math.max(0, (lv.next || 0) - lv.exp); for (let L = lv.level + 2; L <= nx.start; L++) need += +rankAt(L).exp || 0;
+  return { next: lv.level + 1, nextRank: nx.name, at: nx.start, need, newRankNext: nx.start === lv.level + 1 };
+}
+export function NextLevel({ g, missions, go }) {
+  const ni = nextRankInfo(g), lv = g.level;
+  const open = (missions || []).filter((m) => m.status !== "ended" && m.status !== "upcoming" && !m.me?.done);
+  const expM = open.reduce((s, m) => s + (+m.exp || 0), 0);
+  return (
+    <button type="button" className="level-link home-level" onClick={() => go("perf")} aria-label="ดูผลงานของฉัน">
+      <LevelCard g={g} compact />
+      {ni && <div className="next-up">
+        <div className="next-up-main">
+          {ni.nextRank ? <RankBadge rank={ni.nextRank} level={ni.at} size={46} glow /> : <span className="hero-ico dark"><Star size={20} /></span>}
+          <div><span>สิ่งที่รออยู่ข้างหน้า</span>
+            <b>{ni.newRankNext ? `Lv.${ni.next} = ขึ้นยศ ${ni.nextRank.toUpperCase()}!` : ni.nextRank ? `ยศ ${ni.nextRank.toUpperCase()} ที่ Lv.${ni.at}` : `Lv.${ni.next}`}</b>
+            <small>{ni.nextRank ? `อีก ${thb(ni.need)} EXP · ปลดล็อกตรายศใหม่` : `อีก ${thb(Math.max(0, (lv.next || 0) - lv.exp))} EXP`}</small></div>
+        </div>
+        <div className="next-up-chips">
+          {g.today_gain !== 0 && <span className="chip teal">{g.today_gain > 0 ? "+" : ""}{thb(g.today_gain)} EXP วันนี้</span>}
+          {expM > 0 && <span className="chip gold">ภารกิจที่เปิดอยู่ รวม +{thb(expM)} EXP</span>}
+          <span className="chip dim">ยอดเทียบเป้ารายวันได้ EXP ทุกวัน</span>
+        </div>
+      </div>}
+    </button>
+  );
+}
+
+// ภารกิจที่ใกล้สำเร็จ (ย้ายมาจากแถวชวนลุ้นเดิม)
+export function MissionCard({ missions, go }) {
+  const ms = (missions || []).filter((m) => m.status !== "ended" && m.status !== "upcoming" && !m.me?.done)
+    .map((m) => ({ ...m, p: pctOf(m.mode === "team_sum" ? m.team_value : m.me?.value, m.target, m.compare) })).sort((a, b) => b.p - a.p);
+  const near = ms.filter((m) => m.p >= 70 && m.p < 100), showM = (near.length ? near : ms).slice(0, 3);
+  return (
+    <button type="button" className="hype-card home-missions" onClick={() => go("perf")}>
+      <h4>{near.length ? "ภารกิจที่ใกล้สำเร็จ" : "ภารกิจของคุณ"}</h4>
+      {showM.length ? showM.map((m) => <div key={m.id} className="hype-body"><Ring pct={m.p} color="#7C3AED" label={`${Math.round(m.p)}%`} />
+        <div><b>{m.title}</b><span>{m.p >= 70 ? `อีกนิดเดียว รับ +${m.exp} EXP` : `ทำสำเร็จรับ +${m.exp} EXP`}</span></div></div>)
+        : <p className="muted small" style={{ margin: 0 }}>ยังไม่มีภารกิจที่เปิดอยู่ตอนนี้</p>}
+    </button>
   );
 }
 
