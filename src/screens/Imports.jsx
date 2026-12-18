@@ -1,4 +1,4 @@
-import { ReturnsImport } from "./ReturnsImport";
+import { ReturnsImport, ReturnsDailyImport } from "./ReturnsImport";
 import { useState, useEffect, useCallback } from "react";
 import { Upload, FileSpreadsheet, Trash2, CheckCircle2, AlertTriangle, UserPlus, Store } from "lucide-react";
 import { PageHead, FileButton, EmptyState, SortTable } from "../ui";
@@ -153,7 +153,7 @@ export default function Imports({ app }) {
       <PageHead title="นำเข้าข้อมูล" sub="ดึงผลงานรายวันจากชีต Runrat และนำเข้าไฟล์ BC · ดึงซ้ำได้ ระบบอัปเดตตามวันที่และพนักงาน ไม่ซ้ำซ้อน" />
       <RunratImport app={app} onImported={() => { refresh(); setFlagKey((k) => k + 1); }} />
       <FlagReview app={app} refreshKey={flagKey} />
-      {(app.perms.manageSales || app.perms.manageUsers) && <div style={{ marginBottom: 14 }}><ReturnsImport supabase={app.supabase} flash={app.flash} fail={app.fail} /></div>}
+      {(app.perms.manageSales || app.perms.manageUsers) && <div className="grid-2" style={{ marginBottom: 14 }}><ReturnsDailyImport supabase={app.supabase} flash={app.flash} fail={app.fail} /><ReturnsImport supabase={app.supabase} flash={app.flash} fail={app.fail} /></div>}
       {!can && <div className="banner-warn">คุณดูได้อย่างเดียว — การนำเข้าต้องมีสิทธิ์ "นำเข้าข้อมูล (Runrat / BC)"</div>}
       <div>
         <div className="card">

@@ -1,5 +1,6 @@
 // นำเข้าข้อมูลตีกลับรายเดือนจาก BC (การ์ดในหน้า นำเข้าข้อมูล)
-import { useState } from "react";
+import { useState, useMemo } from "react";
+import { findHeader, statusSummary, aggregate } from "../lib/bcReturns";
 import * as XLSX from "xlsx";
 import { Upload, Download } from "lucide-react";
 import { errText, todayIso } from "../lib/helpers";
@@ -40,6 +41,57 @@ export function ReturnsImport({ supabase, flash, fail }) {
         <table className="rp-tbl"><thead><tr><th>รหัสพนักงาน</th><th className="num">ออเดอร์</th><th className="num">ตีกลับ</th><th className="num">อัตรา</th></tr></thead>
           <tbody>{rows.slice(0, 200).map((r, i) => <tr key={i}><td>{r.emp_code}</td><td className="num">{r.orders}</td><td className="num">{r.returned}</td><td className="num">{r.orders ? ((r.returned / r.orders) * 100).toFixed(1) + "%" : "–"}</td></tr>)}</tbody></table>
         <button className="btn-primary" style={{ marginTop: 10 }} disabled={busy} onClick={commit}>นำเข้า {rows.length} คน ของเดือน {month}</button>
+      </>}
+    </div>
+  );
+}
+
+// ---- v1.33.0 นำเข้าตีกลับรายวัน: ไฟล์ Sales Lines จาก BC (Open in Excel) ----
+const COL_LABEL = { docType: "Document Type", docNo: "Document No.", orderDate: "Order Date (วันที่นับ)", status: "Order Management Status", emp: "รหัสพนักงานขาย", amount: "ยอดเงิน (รวม VAT)" };
+export function ReturnsDailyImport({ supabase, flash, fail }) {
+  const [aoa, setAoa] = useState(null);
+  const [H, setH] = useState(null);
+  const [sts, setSts] = useState([]);
+  const [dmy, setDmy] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const read = async (f) => {
+    const wb = XLSX.read(await f.arrayBuffer(), { type: "array" });
+    const a = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: "", raw: true });
+    const h = findHeader(a);
+    if (!h) { fail("ไม่พบหัวคอลัมน์ Document No. / Order Date / Order Management Status ในไฟล์นี้"); return; }
+    setAoa(a); setH(h); setSts(statusSummary(a, h));
+  };
+  const setCol = (k, v) => { const h = { ...H, idx: { ...H.idx, [k]: +v } }; setH(h); if (k === "status" || k === "docNo") setSts(statusSummary(aoa, h)); };
+  const agg = useMemo(() => (aoa && H ? aggregate(aoa, H, { returnSet: new Set(sts.filter((s) => s.isReturn).map((s) => s.status)), cancelSet: new Set(sts.filter((s) => s.isCancel).map((s) => s.status)), dmy }) : null), [aoa, H, sts, dmy]);
+  const byEmp = useMemo(() => { const m = new Map(); for (const r of agg?.rows || []) { const o = m.get(r.emp_code) || { emp: r.emp_code, sold: 0, ret: 0, sa: 0, ra: 0 }; o.sold += r.sold_orders; o.ret += r.returned_orders; o.sa += r.sold_amount; o.ra += r.returned_amount; m.set(r.emp_code, o); } return [...m.values()].sort((a, b) => b.sold - a.sold); }, [agg]);
+  const toggle = (s, k) => setSts((xs) => xs.map((x) => (x.status === s ? { ...x, [k]: !x[k], ...(k === "isReturn" && !x[k] ? { isCancel: false } : {}), ...(k === "isCancel" && !x[k] ? { isReturn: false } : {}) } : x)));
+  const commit = async () => {
+    setBusy(true); const { data, error } = await supabase.rpc("returns_daily_import", { p_from: agg.from, p_to: agg.to, p_rows: agg.rows }); setBusy(false);
+    if (error) { fail("นำเข้าไม่สำเร็จ: " + errText(error)); return; }
+    flash(`นำเข้าแล้ว ${data.saved} แถว (${agg.from} ถึง ${agg.to})${data.unknown?.length ? ` · ไม่พบรหัส: ${data.unknown.join(", ")}` : ""}`); setAoa(null); setH(null);
+  };
+  const tot = byEmp.reduce((a, x) => ({ sold: a.sold + x.sold, ret: a.ret + x.ret }), { sold: 0, ret: 0 });
+  return (
+    <div className="card"><h4>นำเข้าตีกลับรายวันจาก BC (ไฟล์ Sales Lines)</h4>
+      <p className="muted small">Export หน้า Sales Lines จาก BC (Open in Excel) โดยกรองทีม ATLS/BTLS/PTLS/CTLS และช่วง Order Date ที่ต้องการ ให้มีทุกสถานะ ไม่ใช่เฉพาะตีกลับ · ระบบนับเลขเอกสารไม่ซ้ำต่อวันที่สั่งซื้อต่อพนักงาน · นำเข้าซ้ำช่วงวันเดิม = แทนที่ และรวมเป็นรายเดือนให้อัตโนมัติ</p>
+      <label className="btn-secondary" style={{ cursor: "pointer", display: "inline-flex", gap: 6, alignItems: "center" }}><Upload size={15} /> เลือกไฟล์ Sales Lines<input type="file" accept=".xlsx,.xls,.csv" hidden onChange={(e) => e.target.files[0] && read(e.target.files[0])} /></label>
+      {H && agg && <>
+        <div className="grid-2" style={{ marginTop: 10 }}>
+          <div><b className="small">คอลัมน์ที่ใช้ (เปลี่ยนได้)</b>
+            {Object.entries(COL_LABEL).map(([k, l]) => <div key={k} className="small" style={{ display: "flex", gap: 8, alignItems: "center", margin: "4px 0" }}><span style={{ width: 170 }}>{l}</span>
+              <select value={H.idx[k]} onChange={(e) => setCol(k, e.target.value)}><option value={-1}>— ไม่มี —</option>{H.headers.map((h, i) => <option key={i} value={i}>{h || `(คอลัมน์ ${i + 1})`}</option>)}</select></div>)}
+            <label className="small"><input type="checkbox" checked={dmy} onChange={(e) => setDmy(e.target.checked)} /> วันที่ในไฟล์เป็น วัน/เดือน/ปี</label>
+          </div>
+          <div><b className="small">สถานะที่พบในไฟล์ (นับเป็นเอกสาร)</b>
+            <table className="rp-tbl"><thead><tr><th>สถานะ</th><th className="num">เอกสาร</th><th>ตีกลับ</th><th>ยกเลิก (ไม่นับ)</th></tr></thead>
+              <tbody>{sts.map((s) => <tr key={s.status}><td>{s.status}</td><td className="num">{s.docs}</td><td><input type="checkbox" checked={s.isReturn} onChange={() => toggle(s.status, "isReturn")} /></td><td><input type="checkbox" checked={s.isCancel} onChange={() => toggle(s.status, "isCancel")} /></td></tr>)}</tbody></table>
+          </div>
+        </div>
+        <p className="small" style={{ margin: "8px 0" }}>ช่วงวันที่สั่งซื้อ {agg.from || "—"} ถึง {agg.to || "—"} · ขาย {tot.sold} ออเดอร์ · ตีกลับ {tot.ret} ({tot.sold ? ((tot.ret / tot.sold) * 100).toFixed(2) : "–"}%)
+          {(agg.bad.noDate || agg.bad.noEmp || agg.bad.notOrder) ? <span className="muted"> · ข้าม: ไม่มีวันที่ {agg.bad.noDate} · ไม่มีรหัสพนักงาน {agg.bad.noEmp} · ไม่ใช่ Order {agg.bad.notOrder} บรรทัด</span> : null}</p>
+        <table className="rp-tbl"><thead><tr><th>รหัสพนักงาน</th><th className="num">ขาย</th><th className="num">ตีกลับ</th><th className="num">อัตรา</th><th className="num">ยอดขาย</th><th className="num">ยอดตีกลับ</th></tr></thead>
+          <tbody>{byEmp.slice(0, 200).map((r) => <tr key={r.emp}><td>{r.emp}</td><td className="num">{r.sold}</td><td className="num">{r.ret}</td><td className="num">{r.sold ? ((r.ret / r.sold) * 100).toFixed(1) + "%" : "–"}</td><td className="num">{Math.round(r.sa).toLocaleString()}</td><td className="num">{Math.round(r.ra).toLocaleString()}</td></tr>)}</tbody></table>
+        <button className="btn-primary" style={{ marginTop: 10 }} disabled={busy || !agg.rows.length} onClick={commit}>นำเข้า {agg.rows.length} แถว (รายวันรายคน)</button>
       </>}
     </div>
   );
