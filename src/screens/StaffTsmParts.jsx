@@ -7,6 +7,7 @@ import { monthScores } from "../lib/scores";
 import { LevelCard, Ring } from "./StaffGame";
 import { pctOf } from "../lib/missions";
 import { ArenaToday } from "./Arena";
+import OrderStatusHome from "./OrderStatusHome";
 
 const money = (v) => `฿${thb(v || 0)}`;
 const lastDay = (m) => { const [y, mm] = m.split("-").map(Number); return new Date(Date.UTC(y, mm, 0)).toISOString().slice(0, 10); };
@@ -57,6 +58,7 @@ export function TsmHome({ supabase, info, go, openDay, unread }) {
         <p className="muted small" style={{ margin: 0 }}>ยอดเบื้องต้นจากที่บันทึกในลีด ยอดจริงตาม BC จะเข้าระบบหลังนำเข้าข้อมูล และอาจไม่ตรงกัน</p>
       </div>}
       <HypeRow d={d} t={t} mine={mine} go={go} />
+      <OrderStatusHome supabase={supabase} from={m} fallback onMore={() => go("orders")} moreLabel="ดูออเดอร์ที่ยังไม่สำเร็จ →" />
       <div className="asof">ผลงานเดือนนี้ · {last ? `ข้อมูลถึงวันที่ ${fmtShort(last)} (จากการนำเข้า ไม่ใช่ตัวเลขสด)` : "ยังไม่มีข้อมูลนำเข้าเดือนนี้"}</div>
       <div className="sx-tiles">
         <div className="sx-tile"><span>ยอดขายเดือนนี้</span><b>{money(me?.sales)}</b><small>{me ? `${mine.reduce((x, r) => x + (+r.orders || 0), 0)} ออเดอร์` : "ยังไม่มีข้อมูล"}</small></div>

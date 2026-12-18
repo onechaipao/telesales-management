@@ -34,4 +34,17 @@ assert.deepEqual(A2.ret_dates.sort((x, y) => String(x.rd).localeCompare(String(y
   { emp_code: "ATLS_0004", d: "2026-12-01", rd: null, orders: 1, amount: 200 }]);
 assert.deepEqual(A2.noSr, [{ no: "SO2", emp: "ATLS_0004", d: "2026-12-01" }]); assert.deepEqual(A2.sr, { docs: 3, dated: 2, orphan: 1 });
 assert.equal(A2.from, "2026-12-01"); assert.equal(A2.to, "2026-12-01");
+// รายออเดอร์ (v1.33.9): 1 แถวต่อเลขเอกสาร × พนักงาน · สถานะตามลำดับ · ยอดแยกตามบรรทัด รวมแล้วเท่ายอดรายวัน
+assert.equal(A.orders.length, 8); assert.equal(A.orders.filter((o) => o.no === "SR1").length, 0);
+const o6 = A.orders.find((o) => o.no === "SO6"); assert.deepEqual([o6.st, o6.bs, o6.dl, o6.cn, o6.pf], ["dl", "Delivered", 400, 90, "P6"]);
+assert.deepEqual(A.orders.filter((o) => o.emp_code === "CTLS_0002").map((o) => o.st).sort(), ["cn", "dl", "tr"]);
+for (const r of A.rows) { const os = A.orders.filter((o) => o.emp_code === r.emp_code && o.d === r.d);
+  assert.equal(os.filter((o) => o.st === "dl" || o.st === "rt").length, r.sold_orders); assert.equal(os.filter((o) => o.st === "cn").length, r.cancelled_orders);
+  assert.equal(Math.round(os.reduce((t, o) => t + o.dl + o.rt, 0) * 100), Math.round(r.sold_amount * 100)); assert.equal(Math.round(os.reduce((t, o) => t + o.cn, 0) * 100), Math.round(r.cancelled_amount * 100)); }
+assert.deepEqual(A2.orders.filter((o) => o.st === "rt").map((o) => [o.no, o.rd]).sort(), [["SO1", "2026-12-09"], ["SO2", ""]]);
+// สาเหตุ + วันที่จัดส่ง (ถ้ามีคอลัมน์) · ไม่มีคอลัมน์ = ว่าง
+assert.equal(H.idx.reason, -1); assert.equal(A.orders[0].rs, ""); assert.equal(A.orders[0].sd, "");
+const b3 = [["Document Type", "Document No.", "Order Date", "Shipment Date", "Return Reason Code", "Dim Salesperson Name", "Order Management Status", "Amount Including VAT"],
+  ["Order", "SO1", "01/12/2026", "03/12/2026", "ลูกค้าไม่รับสาย", "ATLS_0004/ก", "Return", 100], ["Order", "SO1", "01/12/2026", "02/12/2026", "", "ATLS_0004/ก", "Return", 50]];
+const H3 = findHeader(b3), A3 = aggregate(b3, H3, { roles: new Map() }); assert.deepEqual([A3.orders[0].rs, A3.orders[0].sd], ["ลูกค้าไม่รับสาย", "2026-12-02"]);
 console.log("OK bc returns parser (Delivered/Return/Cancelled/Question, SR excluded, SR posting date = return date, Dim Salesperson Name)");

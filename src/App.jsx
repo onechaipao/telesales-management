@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react"
 import {
   LayoutDashboard, Users, CalendarDays, LayoutGrid, Upload, Store, Settings2, UserCog,
   LogOut, KeyRound, Eye, EyeOff, Save, AlertCircle, GitCompareArrows, Scale, TrendingUp, Microscope, Inbox, Megaphone, Coins, BookOpen, ShieldCheck,
-  FileSpreadsheet, Split, SlidersHorizontal, Columns3, Activity, ListChecks, MessageCircle, Award, Target, Package, ClipboardList, Gift, Swords, ChevronDown,
+  FileSpreadsheet, Split, SlidersHorizontal, Columns3, Activity, ListChecks, MessageCircle, Award, Target, Package, ClipboardList, Gift, Swords, ChevronDown, Truck,
 } from "lucide-react";
 import { supabase, isSupabaseConfigured, setViewAs } from "./supabaseClient";
 import { Modal, Field, NavItem } from "./ui";
@@ -38,6 +38,7 @@ const StockPage = lazy(() => import("./screens/Stock"));
 const Promotions = lazy(() => import("./screens/Promotions"));
 const DailyReport = lazy(() => import("./screens/DailyReport"));
 const Arena = lazy(() => import("./screens/Arena"));
+const OrderStatusPage = lazy(() => import("./screens/OrderStatusPage"));
 
 const APP_TITLE = "TSM · Telesales Management";
 const APP_SUB = "ระบบบริหารทีม Telesale";
@@ -302,6 +303,7 @@ export default function App() {
     ["ภาพรวม", [
       { key: "dashboard", icon: LayoutDashboard, label: "ภาพรวมผลงาน" },
       { key: "deep", icon: Microscope, label: "วิเคราะห์เชิงลึก" },
+      { key: "orders", icon: Truck, label: "สถานะออเดอร์" },
       { key: "qa", icon: ShieldCheck, label: "คะแนน QA" },
     ]],
     ["งานประจำวัน", [
@@ -364,6 +366,7 @@ export default function App() {
         {tab === "roster" && <Roster app={app} />}
         {tab === "requests" && <StaffRequests app={app} onChanged={loadPending} />}
         {tab === "deep" && <Deep app={app} />}
+        {tab === "orders" && <OrderStatusPage app={app} />}
         {tab === "qa" && <QaScores app={app} />}
         {tab === "news" && <News app={app} view="news" />}
         {tab === "kb" && <News app={app} view="kb" />}

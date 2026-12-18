@@ -1,7 +1,7 @@
 import { VERSION_TEXT } from "../version";
 import TsmLogo from "../components/TsmLogo";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { Bell, MessageCircle, BarChart3, Users as UsersIcon, Eye, Settings, Copy, Check, LogOut, TrendingUp, CalendarDays, LayoutGrid, Inbox, KeyRound, ChevronLeft, ChevronRight, ShieldAlert, Send, X, Megaphone, Pin, AlertTriangle, Home as HomeIcon, Menu, BookOpen, PhoneCall, ShieldCheck , Package , Gift , Swords } from "lucide-react";
+import { Bell, MessageCircle, BarChart3, Users as UsersIcon, Eye, Settings, Copy, Check, LogOut, TrendingUp, CalendarDays, LayoutGrid, Inbox, KeyRound, ChevronLeft, ChevronRight, ShieldAlert, Send, X, Megaphone, Pin, AlertTriangle, Home as HomeIcon, Menu, BookOpen, PhoneCall, ShieldCheck , Package , Gift , Swords , Truck } from "lucide-react";
 import {
   ComposedChart, LineChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ReferenceArea,
 } from "recharts";
@@ -20,6 +20,7 @@ import { MyDeep } from "./StaffDeep";
 import { TeamFeed } from "./StaffTeam";
 import { Chat } from "./Chat";
 import StaffLeads from "./StaffLeads";
+import StaffOrderStatus from "./StaffOrderStatus";
 import { TsmHome, TsmDayDetail } from "./StaffTsmParts";
 import { CommissionCard, Knowledge, newsWhen, CopyPages } from "./StaffParts";
 import { STATUS, PSTAT } from "./StaffRequests";
@@ -375,12 +376,13 @@ function NewsList({ news, onRead }) {
 
 /* ---------------- shell ---------------- */
 // เมนูด้านซ้ายแบ่งกลุ่ม ให้พอดีความสูงจอ (ปุ่มย่อตามพื้นที่ ไม่มีแถบเลื่อน)
-const NAV_GROUPS = [["งานของฉัน", ["home", "leads", "stock", "promos", "roster", "req"]], ["ผลงาน", ["arena", "perf", "deep", "qa"]], ["ทีมและข่าวสาร", ["team", "chat", "news", "kb"]]];
+const NAV_GROUPS = [["งานของฉัน", ["home", "leads", "stock", "promos", "roster", "req"]], ["ผลงาน", ["arena", "perf", "orders", "deep", "qa"]], ["ทีมและข่าวสาร", ["team", "chat", "news", "kb"]]];
 const SECTIONS = {
-  home: [HomeIcon, "หน้าแรก"], leads: [PhoneCall, "ลีดของฉัน"], perf: [TrendingUp, "ผลงานของฉัน"], deep: [BarChart3, "วิเคราะห์เชิงลึก"], qa: [ShieldCheck, "คุณภาพการขาย"],
+  home: [HomeIcon, "หน้าแรก"], leads: [PhoneCall, "ลีดของฉัน"], perf: [TrendingUp, "ผลงานของฉัน"], orders: [Truck, "สถานะออเดอร์"], deep: [BarChart3, "วิเคราะห์เชิงลึก"], qa: [ShieldCheck, "คุณภาพการขาย"],
   roster: [CalendarDays, "ปฏิทินของฉัน"], team: [UsersIcon, "ทีมของฉัน"], chat: [MessageCircle, "แชท"], req: [Inbox, "ขอลา / สลับวันหยุด"], arena: [Swords, "Telesale Arena"], stock: [Package, "สต็อกสินค้า"], promos: [Gift, "โปรโมชั่น"], kb: [BookOpen, "คลังความรู้"], news: [Megaphone, "ข่าวสาร"], acc: [Settings, "โปรไฟล์ / ตั้งค่า"],
 };
 const SUBTITLE = {
+  orders: "ออเดอร์ของฉันที่ยังไม่สำเร็จ พร้อมคำแนะนำ · เทียบค่าเฉลี่ยทีมเป็น %",
   home: "ภาพรวมวันนี้และเดือนนี้", leads: "ลีดในมือ วางแผนโทรเอง กดแถวเพื่อบันทึกผล", qa: "ส่วนที่ดี ส่วนที่ต้องปรับปรุง และคำแนะนำ · จากระบบ QAM ทุกวัน 19:00", perf: "เลเวลอาชีพ ความท้าทาย ไต่อันดับ และคำแนะนำจากผลงาน", roster: "วันทำงาน วันหยุด ยอดรายวัน และนัดโทรกลับ",
   deep: "จุดแข็ง จุดอ่อน แนวโน้ม และอันดับในทีม", team: "ความเคลื่อนไหวในทีม ปรบมือ และส่งกำลังใจ", chat: "คุยกับทีม ปรึกษาซุป และแชทส่วนตัว",
   stock: "สต็อกสินค้าในลีดของฉันและสต็อกทั้งหมด · ก่อนเสนอขายเช็กว่ายังมีของ", promos: "โปรโมชั่นและเซ็ตสินค้าที่ใช้ได้วันนี้", arena: "ศึกทีม ลีก อันดับทั้งบริษัท ความเคลื่อนไหวรวม และท้าดวลข้ามทีม", pages: "เพจที่ได้รับมอบหมายในแต่ละวัน", req: "ยื่นและติดตามคำขอลา / สลับวันหยุด", kb: "สคริปต์ ข้อมูลสินค้า และวิธีทำงาน", news: "ประกาศจากหัวหน้าและผู้ดูแล", acc: "ข้อมูลของฉัน และการเปลี่ยนรหัสผ่าน",
@@ -475,6 +477,7 @@ export default function StaffApp({ supabase, onLogout, viewAs = null }) {
               {tab === "news" && <NewsList news={news} onRead={readNews} />}
               {tab === "leads" && <StaffLeads supabase={supabase} />}
               {tab === "qa" && <SalesQuality supabase={supabase} askSup={askSup} />}
+              {tab === "orders" && <StaffOrderStatus supabase={supabase} />}
               {tab === "perf" && <MyPerformance supabase={supabase} viewing={!!viewAs} go={setTab} />}
               {tab === "deep" && <MyDeep supabase={supabase} />}
               {tab === "roster" && <MyCalendar supabase={supabase} openDay={setDay} goLeads={() => setTab("leads")} />}

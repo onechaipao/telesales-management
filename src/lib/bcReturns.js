@@ -13,6 +13,9 @@ export const COLS = {
   emp: [/^dimsalespersonname$/, /^dimsalesperson$/, /รหัสพนักงาน/, /^พนักงานขาย/],
   platform: [/^platformorderno$/],
   team: [/shortcutdimension5code/],
+  // ไม่บังคับ: ใช้เมื่อไฟล์มีคอลัมน์นี้ (หน้าสถานะออเดอร์แสดงสาเหตุ / นับวันอยู่ระหว่างขนส่งจากวันที่จัดส่ง) · ไม่มี = ว่าง
+  reason: [/returnreasoncode/, /reasoncode/, /cancelreason/, /^reason$/, /สาเหตุ/, /เหตุผล/, /^remark/, /หมายเหตุ/],
+  shipDate: [/^shippeddate$/, /^actualshipmentdate$/, /^shipmentdate$/, /วันที่จัดส่ง/, /วันที่ส่งของ/],
 };
 export function findHeader(aoa) {
   for (let i = 0; i < Math.min(aoa.length, 30); i++) {
@@ -54,6 +57,8 @@ export function statusSummary(aoa, H) {
 // จำนวนออเดอร์ใช้ลำดับ ตีกลับ > ส่งสำเร็จ > อยู่ระหว่างขนส่ง > ยกเลิก · ยอดเงินคิดตามสถานะของแต่ละบรรทัด (บรรทัดที่ยกเลิกไม่นับเป็นยอดขาย)
 const SR_TYPE = /^(return\s*order|ใบสั่งคืน|ใบรับคืน)$/i;
 const RANK = { ret: 4, sold: 3, pend: 2, cancel: 1 };
+// รหัสสถานะรายออเดอร์ (ตาราง bc_orders): dl จัดส่งสำเร็จ · tr อยู่ระหว่างขนส่ง · rt ตีกลับ · cn ยกเลิก
+export const ST_CODE = { sold: "dl", pend: "tr", ret: "rt", cancel: "cn" };
 export function aggregate(aoa, H, { roles, dmy = true, known = null }) {
   const docs = new Map(); const bad = { noDate: 0, noEmp: 0, notOrder: 0 }; const empsOf = new Map();
   // ใบ SR (Return Order): ไม่นับเป็นออเดอร์ ใช้แค่ Posting Date เป็นวันที่ตีกลับ จับคู่ด้วย Platform Order No. (เอาวันที่เร็วที่สุด)
@@ -74,13 +79,15 @@ export function aggregate(aoa, H, { roles, dmy = true, known = null }) {
     const k = no + "|" + emp;
     const d = docs.get(k) || { no, d: null, emp, amt: { sold: 0, ret: 0, pend: 0, cancel: 0 }, role: null };
     d.d ||= toIso(r[H.idx.orderDate], dmy); d.plat ||= plat(r);
+    if (H.idx.reason >= 0) { const rs = String(r[H.idx.reason] ?? "").trim(); if (rs) (d.rs ||= new Set()).add(rs); }
+    if (H.idx.shipDate >= 0) { const sd = toIso(r[H.idx.shipDate], dmy); if (sd && (!d.sd || sd < d.sd)) d.sd = sd; }
     d.amt[role] += H.idx.amount >= 0 ? num(r[H.idx.amount]) : 0;
-    if (!d.role || RANK[role] > RANK[d.role]) d.role = role;
+    if (!d.role || RANK[role] > RANK[d.role]) { d.role = role; d.bs = st; }
     docs.set(k, d);
     if (emp) (empsOf.get(no) || empsOf.set(no, new Set()).get(no)).add(emp);
   }
   const out = new Map(); let from = null, to = null; const unknown = new Map();
-  const rdates = new Map(); const noSr = []; const usedPlat = new Set();
+  const rdates = new Map(); const noSr = []; const usedPlat = new Set(); const orders = [];
   for (const d of docs.values()) {
     if (!d.d) { bad.noDate++; continue; } if (!d.emp) { bad.noEmp++; continue; }
     if (d.plat) usedPlat.add(d.plat);
@@ -89,6 +96,9 @@ export function aggregate(aoa, H, { roles, dmy = true, known = null }) {
       const rk = d.d + "|" + d.emp + "|" + rd;
       const x = rdates.get(rk) || { emp_code: d.emp, d: d.d, rd, orders: 0, amount: 0 }; x.orders++; x.amount += d.amt.ret; rdates.set(rk, x);
     }
+    const r2a = (v) => Math.round(v * 100) / 100;
+    orders.push({ no: d.no, emp_code: d.emp, d: d.d, st: ST_CODE[d.role], bs: d.bs, pf: d.plat || "", rd: d.role === "ret" ? (d.plat && srDate.get(d.plat)) || "" : "",
+      dl: r2a(d.amt.sold), tr: r2a(d.amt.pend), rt: r2a(d.amt.ret), cn: r2a(d.amt.cancel), rs: d.rs ? [...d.rs].join(" · ") : "", sd: d.sd || "" });
     const k = d.d + "|" + d.emp;
     const o = out.get(k) || { emp_code: d.emp, d: d.d, sold_orders: 0, sold_amount: 0, returned_orders: 0, returned_amount: 0, pending_orders: 0, pending_amount: 0, cancelled_orders: 0, cancelled_amount: 0 };
     if (d.role === "sold" || d.role === "ret") o.sold_orders++;
@@ -106,5 +116,5 @@ export function aggregate(aoa, H, { roles, dmy = true, known = null }) {
   const days = [...new Set(rows.map((r) => r.d))].sort();
   const ret_dates = [...rdates.values()].map((x) => ({ ...x, amount: r2(x.amount) }));
   const sr = { docs: srDocs.size, dated: srDate.size, orphan: [...srDate.keys()].filter((p) => !usedPlat.has(p)).length };
-  return { rows, ret_dates, sr, noSr, from, to, days, docs: new Set([...docs.values()].map((d) => d.no)).size, bad, shared, unknown: [...unknown.values()].sort((a, b) => b.orders - a.orders) };
+  return { rows, orders, ret_dates, sr, noSr, from, to, days, docs: new Set([...docs.values()].map((d) => d.no)).size, bad, shared, unknown: [...unknown.values()].sort((a, b) => b.orders - a.orders) };
 }

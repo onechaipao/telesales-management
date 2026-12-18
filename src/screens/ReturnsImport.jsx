@@ -6,7 +6,7 @@ import { Upload } from "lucide-react";
 import { errText } from "../lib/helpers";
 
 // ---- v1.33.0 นำเข้าตีกลับรายวัน: ไฟล์ Sales Lines จาก BC (Open in Excel) ----
-const COL_LABEL = { docType: "Document Type", docNo: "Document No.", orderDate: "Order Date (วันที่นับ)", status: "Order Management Status", emp: "รหัสพนักงานขาย", amount: "ยอดเงิน (รวม VAT)" };
+const COL_LABEL = { docType: "Document Type", docNo: "Document No.", orderDate: "Order Date (วันที่นับ)", status: "Order Management Status", emp: "รหัสพนักงานขาย", amount: "ยอดเงิน (รวม VAT)", reason: "สาเหตุ / หมายเหตุ (ถ้ามี)", shipDate: "วันที่จัดส่ง (ถ้ามี)" };
 export function ReturnsDailyImport({ supabase, flash, fail }) {
   const [aoa, setAoa] = useState(null);
   const [H, setH] = useState(null);
@@ -33,10 +33,17 @@ export function ReturnsDailyImport({ supabase, flash, fail }) {
   const rngOk = rng.from && rng.to && rng.from <= (agg?.from || rng.from) && rng.to >= (agg?.to || rng.to);
   const pc = (a, b) => (b ? ((a / b) * 100).toFixed(1) + "%" : "–"); const bt = (v) => Math.round(v).toLocaleString();
   const commit = async () => {
-    setBusy(true); const { data, error } = await supabase.rpc("returns_daily_import", { p_from: rng.from, p_to: rng.to, p_rows: agg.rows.filter((r) => !unk.has(r.emp_code)), p_dates: agg.ret_dates.filter((r) => !unk.has(r.emp_code)) }); setBusy(false);
-    if (error) { fail("นำเข้าไม่สำเร็จ: " + errText(error)); return; }
+    // รายออเดอร์ (เลขออเดอร์ · สถานะ) ส่งพร้อมกัน · ไฟล์ใหญ่แบ่งส่งทีละ 4,000 ใบ
+    const ords = agg.orders.filter((r) => !unk.has(r.emp_code) && r.d >= rng.from && r.d <= rng.to); const N = 4000;
+    setBusy(true); const { data, error } = await supabase.rpc("returns_daily_import", { p_from: rng.from, p_to: rng.to, p_rows: agg.rows.filter((r) => !unk.has(r.emp_code)), p_dates: agg.ret_dates.filter((r) => !unk.has(r.emp_code)), p_orders: ords.slice(0, N) });
+    if (error) { setBusy(false); fail("นำเข้าไม่สำเร็จ: " + errText(error)); return; }
+    for (let i = N; i < ords.length; i += N) {
+      const { error: e2 } = await supabase.rpc("bc_orders_append", { p_from: rng.from, p_to: rng.to, p_rows: ords.slice(i, i + N) });
+      if (e2) { setBusy(false); fail(`ตัวเลขรวมนำเข้าแล้ว แต่รายออเดอร์ส่งไม่ครบ (${i} จาก ${ords.length} ใบ) กรุณานำเข้าไฟล์นี้ใหม่: ` + errText(e2)); return; }
+    }
+    setBusy(false);
     const ms = (data.months_synced || []).map((m) => String(m).slice(0, 7));
-    flash(`นำเข้าแล้ว ${data.saved} แถว (${rng.from} ถึง ${rng.to}) · แทนที่เฉพาะทีม ${(data.teams || []).join(", ")}${ms.length ? ` · ข้อมูลครบทั้งเดือน ${ms.join(", ")} จึงอัปเดตตีกลับรายเดือนด้วย` : " · ยังไม่ครบทั้งเดือน ตีกลับรายเดือนเดิมยังไม่ถูกเปลี่ยน"}`); setAoa(null); setH(null);
+    flash(`นำเข้าแล้ว ${data.saved} แถว · ${ords.length} ออเดอร์ (${rng.from} ถึง ${rng.to}) · แทนที่เฉพาะทีม ${(data.teams || []).join(", ")}${ms.length ? ` · ข้อมูลครบทั้งเดือน ${ms.join(", ")} จึงอัปเดตตีกลับรายเดือนด้วย` : " · ยังไม่ครบทั้งเดือน ตีกลับรายเดือนเดิมยังไม่ถูกเปลี่ยน"}`); setAoa(null); setH(null);
   };
   return (
     <div className="card"><h4>นำเข้าตีกลับรายวันจาก BC (ไฟล์ Sales Lines)</h4>

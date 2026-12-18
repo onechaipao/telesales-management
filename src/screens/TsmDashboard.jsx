@@ -17,6 +17,7 @@ const shiftM = (m, n) => { const [y, mm] = m.split("-").map(Number); return new 
 const BANDS = ["สูง", "กลาง", "ต่ำ"];
 const GROUP_COLOR = { Star: "#0F766E", "High Performer": "#2F6F5E", "High Potential": "#3E5C9A", "Core Performer": "#667085", "Trusted Professional": "#5FA8A0", "Inconsistent Player": "#B2730D", Enigma: "#8B5E83", "Developing Talent": "#C98A3A", Underperformer: "#C1443B" };
 import { GROUP } from "../lib/scores";
+import OrderStatusHome from "./OrderStatusHome";
 
 export default function TsmDashboard({ app }) {
   const [ym, setYm] = useState(todayIso().slice(0, 7));
@@ -126,6 +127,8 @@ export default function TsmDashboard({ app }) {
           <button className="btn-link" onClick={() => app.setTab("deep")}>ดูการวิเคราะห์เชิงลึก 8 มุม →</button>
         </div>
       </div>
+
+      <OrderStatusHome supabase={app.supabase} from={ym + "-01"} team={team} onMore={() => app.setTab("orders")} moreLabel="ดูรายคน รายวัน เลขออเดอร์ →" />
 
       <div className="card"><h4>ตาราง 9 ช่อง: ผลงาน × ศักยภาพ</h4>
         <div className="nine-box">

@@ -1857,3 +1857,23 @@ button.hype-card { cursor:pointer; } button.hype-card:hover { border-color:#99F6
 .flag-scroll { max-height:520px; overflow:auto; margin-top:10px; border:1px solid var(--border); border-radius:10px; }
 .flag-scroll .rp-tbl { margin:0; }
 .flag-scroll .rp-tbl thead th { position:sticky; top:0; z-index:1; background:#fff; box-shadow:0 1px 0 var(--border); }
+
+/* v1.33.9 สถานะออเดอร์บนหน้าแรก */
+.os-home .card-head-row h4 { margin-right:auto; }
+.os-share { display:flex; height:10px; border-radius:5px; overflow:hidden; background:#EEF0F3; margin:2px 0 12px; }
+.os-tiles { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px; }
+.os-tile { border:1px solid var(--border); border-top:3px solid; border-radius:10px; padding:10px 12px; display:flex; flex-direction:column; gap:2px; min-width:0; background:#fff; }
+.os-tile > span { font-size:12px; color:var(--muted); }
+.os-tile > b { font-size:24px; line-height:1.15; }
+.os-tile > small { font-size:12px; }
+.os-chart { margin-top:12px; }
+.os-chart-head { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px; }
+@media (max-width: 900px) { .os-tiles { grid-template-columns:repeat(2,minmax(0,1fr)); } .os-tiles > :first-child { grid-column:1 / -1; } }
+/* v1.33.9 เมนูสถานะออเดอร์ (ผู้ดูแล) */
+.os-page .card-head-row { flex-wrap:wrap; gap:8px; }
+.os-badge { display:inline-block; color:#fff; font-size:12px; font-weight:600; padding:2px 8px; border-radius:999px; white-space:nowrap; }
+.os-warn { margin:10px 0 0; padding:8px 12px; border-radius:8px; background:#FFF6E5; color:#7A4E0B; font-size:13px; }
+.so-adv { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:10px; }
+.so-adv-card { border:1px solid #E4E7EC; border-left:4px solid #999; border-radius:8px; padding:10px 12px; background:#fff; }
+.so-adv-card ul { margin:6px 0 4px; padding-left:18px; font-size:13px; }
+.so-adv-card li { margin:2px 0; }
