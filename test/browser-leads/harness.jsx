@@ -51,6 +51,9 @@ const supabase = {
     if (fn === "lead_history") return { data: [{ at: "2026-12-17T04:00:00+00:00", kind: "update", round_no: 2, team: "C", detail: { values: { last: "ไม่รับสาย" } }, who: "ดา" }, { at: "2026-12-17T02:00:00+00:00", kind: "assign", round_no: 2, team: "C", detail: {}, who: "ซุป" }, { at: "2026-12-16T09:00:00+00:00", kind: "import", round_no: 2, team: "C", detail: { action: "reopen", status: "pool" }, who: "ซุป" }], error: null };
     const T = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10), M = T.slice(0, 8);
     const days = Array.from({ length: Math.min(+T.slice(8), 14) }, (_, i) => M + String(i + 1).padStart(2, "0"));
+    if (fn === "my_day_people") { const off = a.p_date.endsWith("0"); return { data: [{ employee_id: "e1", nickname: "ดา", emp_code: "CTLS_0002", is_me: true, shift_code: off ? null : "D", leave_code: off ? "OFF" : null, leave_name: off ? "วันหยุด" : null }, { employee_id: "e2", nickname: "แอน", emp_code: "CTLS_0005", is_me: false, shift_code: "D" }], error: null }; }
+    if (fn === "submit_request") { window.__req = a; return { data: "r1", error: null }; }
+    if (fn === "my_requests" || fn === "my_incoming_requests") return { data: [], error: null };
     if (fn === "my_today_leads") return { data: { date: "2026-12-18", called: 14, sold: 3, amt: 2370, last_tls: "2026-12-14" }, error: null };
     if (fn === "my_game") return { data: { level: { level: 7, rank: "Silver", exp: 3050, floor: 2400, next: 3200, rank_start_level: 6 }, streak: 4, month_gain: 1820, today_gain: 120, week_gain: 520, prev_week_gain: 440,
       ranks: [], ledger: [{ day: T, kind: "perf", points: 96, note: "ยอดขาย 96% ของเป้าวันนี้" }, { day: T, kind: "conv", points: 20, note: "Conversion 31.2% สูงกว่าค่าเฉลี่ยทีม 24.0%" }, { day: M + "01", kind: "qa_risk", points: -100, note: "เคส QA ระดับ Risk 1 เคส" }] }, error: null };

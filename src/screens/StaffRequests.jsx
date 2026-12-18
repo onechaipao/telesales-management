@@ -51,9 +51,10 @@ export default function StaffRequests({ app, onChanged }) {
   const name = (id) => (empBy[id] ? `${empBy[id].nickname} (${empBy[id].emp_code})` : "?");
   const what = (r) => (r.kind === "leave"
     ? <>ขอ<b>{leaveBy[r.leave_code]?.name || r.leave_code}</b> {fmtShort(r.date_from)}{r.date_to !== r.date_from ? ` – ${fmtShort(r.date_to)}` : ""}</>
+    : r.kind === "move" ? <>ขอ<b>สลับวันหยุดของตัวเอง</b> — มาทำงาน {fmtShort(r.date_from)} แทน · หยุด {fmtShort(r.swap_date)} แทน</>
     : r.kind === "swap" ? <>ขอ<b>สลับกะ</b>กับ {name(r.swap_with)} วันที่ {fmtDateDow(r.date_from)}</>
       : <>ขอ<b>สลับวันหยุด</b>กับ {name(r.swap_with)} — มาทำงาน {fmtShort(r.date_from)} แทน · หยุด {fmtShort(r.swap_date)} แทน</>);
-  const pstat = (r) => { if (r.kind === "leave") return null; const [l, c] = PSTAT[r.partner_status] || PSTAT.pending; return <span className="pill" style={{ background: c + "1A", color: c }}>{l}</span>; };
+  const pstat = (r) => { if (r.kind === "leave" || r.kind === "move") return null; const [l, c] = PSTAT[r.partner_status] || PSTAT.pending; return <span className="pill" style={{ background: c + "1A", color: c }}>{l}</span>; };
 
   return (
     <section>
@@ -80,16 +81,17 @@ export default function StaffRequests({ app, onChanged }) {
                   <div className="req-now small">
                     ตอนนี้ในตารางวันหยุด: {r.kind === "leave"
                       ? Array.from({ length: Math.min(31, (new Date(r.date_to) - new Date(r.date_from)) / 864e5 + 1) }, (_, i) => { const d = new Date(new Date(r.date_from).getTime() + i * 864e5).toISOString().slice(0, 10); return `${fmtShort(d)} ${cell(r.employee_id, d)}`; }).join(" · ")
+                      : r.kind === "move" ? [r.date_from, r.swap_date].map((d, i) => <span key={d}>{i ? " · " : ""}{fmtShort(d)}: {cell(r.employee_id, d)}</span>)
                       : [...new Set([r.date_from, r.swap_date])].map((d, i) => <span key={d}>{i ? " · " : ""}{fmtShort(d)}: {empBy[r.employee_id]?.nickname} {cell(r.employee_id, d)} ⇄ {empBy[r.swap_with]?.nickname} {cell(r.swap_with, d)}</span>)}
                   </div>
                   {can ? (
                     <div className="req-actions">
                       <input aria-label={`note ${r.id}`} placeholder="หมายเหตุถึงพนักงาน (ไม่บังคับ)" value={notes[r.id] || ""} onChange={(e) => setNotes({ ...notes, [r.id]: e.target.value })} />
-                      <button className="btn-primary" disabled={busy === r.id || (r.kind !== "leave" && r.partner_status !== "accepted")} title={r.kind !== "leave" && r.partner_status !== "accepted" ? "รอเพื่อนที่ถูกขอสลับกดตกลงก่อน" : ""} onClick={() => decide(r, true)}><Check size={14} /> อนุมัติ</button>
+                      <button className="btn-primary" disabled={busy === r.id || (r.kind !== "leave" && r.kind !== "move" && r.partner_status !== "accepted")} title={r.kind !== "leave" && r.kind !== "move" && r.partner_status !== "accepted" ? "รอเพื่อนที่ถูกขอสลับกดตกลงก่อน" : ""} onClick={() => decide(r, true)}><Check size={14} /> อนุมัติ</button>
                       <button className="btn-ghost" disabled={busy === r.id} onClick={() => decide(r, false)}><X size={14} /> ไม่อนุมัติ</button>
                     </div>
                   ) : <div className="muted small">ต้องมีสิทธิ์จัดตารางวันหยุดจึงอนุมัติได้</div>}
-                  {can && r.kind !== "leave" && r.partner_status !== "accepted" && <div className="muted small">อนุมัติได้หลังจาก {empBy[r.swap_with]?.nickname || "เพื่อน"} กดตกลง{r.partner_status === "declined" ? " (ตอนนี้ปฏิเสธอยู่ — ไม่อนุมัติได้เลย)" : ""}</div>}
+                  {can && r.kind !== "leave" && r.kind !== "move" && r.partner_status !== "accepted" && <div className="muted small">อนุมัติได้หลังจาก {empBy[r.swap_with]?.nickname || "เพื่อน"} กดตกลง{r.partner_status === "declined" ? " (ตอนนี้ปฏิเสธอยู่ — ไม่อนุมัติได้เลย)" : ""}</div>}
                 </>
               )}
               {r.status === "approved" && r.applied && (

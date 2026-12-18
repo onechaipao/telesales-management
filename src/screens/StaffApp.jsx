@@ -33,6 +33,11 @@ const monthLabel = (d) => { const x = new Date(d + "T00:00:00"); return `${TH_MO
 
 /* ---------------- screen protection: view only ---------------- */
 const BLOCK_MSG = "คุณไม่ได้รับอนุญาตให้บันทึกภาพหน้าจอ";
+
+// สถานะของคนในวันนั้น (ตารางวันหยุด): ลา/หยุด = ชื่อประเภท · มีกะ = ทำงาน (WO = ทำงานในวันหยุด) · ไม่มีข้อมูล = ยังไม่มีตาราง
+const who = (p) => (p?.leave_code ? (p.leave_name || p.leave_code) : p?.shift_code ? `${p.shift_code === "WO" ? "ทำงานในวันหยุด" : "ทำงาน"}${p.work_mode === "WFH" ? " WFH" : ""}` : "ยังไม่มีตาราง");
+const works = (p) => !!p?.shift_code && !p?.leave_code;
+
 function useScreenGuard(supabase, info) {
   const [shield, setShield] = useState(null);      // null | "capture" | "away"
   const [veil, setVeil] = useState(false);         // instant blur the moment the window loses focus (snipping tools grab focus before they freeze the screen)
@@ -186,7 +191,7 @@ function MyRequests({ supabase, incoming, reloadIncoming }) {
   }, []);
   const people = (d, set) => { set(null); supabase.rpc("my_day_people", { p_date: d }).then(({ data, error }) => set(error ? [] : data || [])); };
   useEffect(() => { if (kind !== "leave") people(f.from, setDayA); }, [kind, f.from]);
-  useEffect(() => { if (kind === "dayoff") people(f.b, setDayB); }, [kind, f.b]);
+  useEffect(() => { if (kind === "dayoff" || kind === "move") people(f.b, setDayB); }, [kind, f.b]);
   useEffect(() => { setF((x) => ({ ...x, with: "" })); }, [kind, f.from, f.b]);
   const meA = dayA?.find((p) => p.is_me), meB = dayB?.find((p) => p.is_me);
   const cands = useMemo(() => {
@@ -195,28 +200,30 @@ function MyRequests({ supabase, incoming, reloadIncoming }) {
     return new Set();
   }, [kind, dayA, dayB, meA]);
   const partner = [...(dayA || [])].find((p) => p.employee_id === f.with);
-  const problem = kind === "swap" ? (meA && !works(meA) ? "วันนั้นคุณไม่มีกะ — ถ้าอยากสลับวันหยุด ให้เลือก \"สลับวันหยุด\"" : null)
-    : kind === "dayoff" ? (meA && works(meA) ? "วันแรกต้องเป็นวันหยุดของคุณ (วันที่อยากมาทำงานแทน)" : meB && !works(meB) ? "วันที่สองต้องเป็นวันทำงานของคุณ (วันที่อยากหยุดแทน)" : null) : null;
+  const noRoster = (dayA && !meA?.shift_code && !meA?.leave_code) || ((kind === "dayoff" || kind === "move") && dayB && !meB?.shift_code && !meB?.leave_code);
+  const problem = noRoster ? "ยังไม่มีตารางวันหยุดของคุณในวันที่เลือก — ให้หัวหน้านำเข้าหรือจัดตารางเดือนนั้นก่อน"
+    : kind === "swap" ? (meA && !works(meA) ? "วันนั้นคุณไม่มีกะ — ถ้าอยากสลับวันหยุด ให้เลือก \"สลับวันหยุด\"" : null)
+    : kind === "dayoff" || kind === "move" ? (meA && works(meA) ? "วันแรกต้องเป็นวันหยุดของคุณ (วันที่อยากมาทำงานแทน)" : meB && !works(meB) ? "วันที่สองต้องเป็นวันทำงานของคุณ (วันที่อยากหยุดแทน)" : null) : null;
   const submit = async () => {
     setErr(""); setOk(""); setBusy(true);
     const { error } = await supabase.rpc("submit_request", {
       p_kind: kind, p_from: f.from, p_to: kind === "leave" ? f.to : f.from, p_leave_code: kind === "leave" ? f.leave : null,
-      p_with: kind !== "leave" ? f.with || null : null, p_with_date: kind === "dayoff" ? f.b : null, p_reason: f.reason,
+      p_with: kind === "swap" || kind === "dayoff" ? f.with || null : null, p_with_date: kind === "dayoff" || kind === "move" ? f.b : null, p_reason: f.reason,
     });
     setBusy(false);
     if (error) { setErr(error.message); return; }
-    setOk(kind === "leave" ? "ส่งคำขอแล้ว — รอหัวหน้าอนุมัติ" : `ส่งคำขอแล้ว — ติดต่อ ${partner?.nickname || "เพื่อน"} ให้กด "ตกลง" ในระบบ แล้วรอหัวหน้าอนุมัติ`);
+    setOk(kind === "leave" || kind === "move" ? "ส่งคำขอแล้ว — รอหัวหน้าอนุมัติ" : `ส่งคำขอแล้ว — ติดต่อ ${partner?.nickname || "เพื่อน"} ให้กด "ตกลง" ในระบบ แล้วรอหัวหน้าอนุมัติ`);
     setF({ ...f, reason: "", with: "" }); load();
   };
   const cancel = async (id) => { const { error } = await supabase.rpc("cancel_my_request", { p_id: id }); if (error) setErr(error.message); else load(); };
-  const label = (r) => (r.kind === "leave" ? (r.leave_name || r.leave_code) : r.kind === "swap" ? `สลับกะกับ ${r.swap_with_name || "?"}` : `สลับวันหยุดกับ ${r.swap_with_name || "?"}`);
-  const dates = (r) => (r.kind === "dayoff" ? `ทำงาน ${fmtShort(r.date_from)} · หยุด ${fmtShort(r.swap_date)}` : `${fmtShort(r.date_from)}${r.date_to !== r.date_from ? ` – ${fmtShort(r.date_to)}` : ""}`);
+  const label = (r) => (r.kind === "leave" ? (r.leave_name || r.leave_code) : r.kind === "move" ? "สลับวันหยุดของฉัน" : r.kind === "swap" ? `สลับกะกับ ${r.swap_with_name || "?"}` : `สลับวันหยุดกับ ${r.swap_with_name || "?"}`);
+  const dates = (r) => (r.kind === "dayoff" || r.kind === "move" ? `ทำงาน ${fmtShort(r.date_from)} · หยุด ${fmtShort(r.swap_date)}` : `${fmtShort(r.date_from)}${r.date_to !== r.date_from ? ` – ${fmtShort(r.date_to)}` : ""}`);
   return (
     <>
       <Incoming supabase={supabase} list={incoming} reload={reloadIncoming} />
       <div className="card">
         <h4>ยื่นคำขอใหม่</h4>
-        <Seg value={kind} onChange={(k) => { setKind(k); setErr(""); setOk(""); }} options={[{ value: "leave", label: "ขอลา" }, { value: "dayoff", label: "ขอสลับวันหยุด" }]} />
+        <Seg value={kind} onChange={(k) => { setKind(k); setErr(""); setOk(""); }} options={[{ value: "leave", label: "ขอลา" }, { value: "move", label: "สลับวันของฉัน" }, { value: "dayoff", label: "สลับวันหยุดกับเพื่อน" }]} />
         <div className="staff-form">
           {kind === "leave" && (
             <>
@@ -226,7 +233,7 @@ function MyRequests({ supabase, incoming, reloadIncoming }) {
             </>
           )}
           {kind === "swap" && <label><span>วันที่ต้องการสลับกะ</span><input type="date" aria-label="วันที่สลับกะ" min={t0} value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} /></label>}
-          {kind === "dayoff" && (
+          {(kind === "dayoff" || kind === "move") && (
             <>
               <label><span>วันหยุดของฉันที่จะมาทำงานแทน</span><input type="date" aria-label="วันหยุดที่จะมาทำงาน" min={t0} value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} /></label>
               <label><span>วันทำงานของฉันที่ขอหยุดแทน</span><input type="date" aria-label="วันที่จะหยุดแทน" min={t0} value={f.b} onChange={(e) => setF({ ...f, b: e.target.value })} /></label>
@@ -237,9 +244,9 @@ function MyRequests({ supabase, incoming, reloadIncoming }) {
           <div className="sx-swap">
             <div className="sx-me-day">
               <span>ของฉัน {fmtShort(f.from)}: <b>{meA ? who(meA) : "…"}</b></span>
-              {kind === "dayoff" && <span>ของฉัน {fmtShort(f.b)}: <b>{meB ? who(meB) : "…"}</b></span>}
+              {(kind === "dayoff" || kind === "move") && <span>ของฉัน {fmtShort(f.b)}: <b>{meB ? who(meB) : "…"}</b></span>}
             </div>
-            {problem ? <div className="banner-error">{problem}</div> : (
+            {problem ? <div className="banner-error">{problem}</div> : kind === "move" ? <p className="small" style={{ margin: "8px 0" }}>ย้ายวันหยุดของคุณเอง ไม่ต้องมีเพื่อนกดตกลง ส่งแล้วรอหัวหน้าอนุมัติ</p> : (
               <>
                 <p className="small" style={{ margin: "8px 0" }}>{kind === "swap" ? "เลือกคนที่อยู่กะที่คุณอยากไปเข้าแทน (กดได้เฉพาะคนที่สลับกันได้)" : "เลือกคนที่ทำงานวันแรกและหยุดวันที่สอง (กดได้เฉพาะคนที่สลับกันได้)"}</p>
                 <div className={kind === "dayoff" ? "grid-2" : ""}>
@@ -258,7 +265,7 @@ function MyRequests({ supabase, incoming, reloadIncoming }) {
         <div className="staff-form one"><label className="wide"><span>เหตุผล</span><input aria-label="เหตุผล" value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} placeholder={kind === "leave" ? "เช่น ไม่สบาย มีไข้" : "เช่น ติดธุระช่วงเช้า"} /></label></div>
         {err && <div className="banner-error" style={{ marginTop: 8 }}>{err}</div>}
         {ok && <div className="banner-ok" style={{ marginTop: 8 }}>{ok}</div>}
-        <button className="btn-primary" style={{ marginTop: 10 }} disabled={busy || (kind !== "leave" && (!f.with || !!problem))} onClick={submit}><Send size={14} /> ส่งคำขอ</button>
+        <button className="btn-primary" style={{ marginTop: 10 }} disabled={busy || (kind !== "leave" && (!!problem || (kind !== "move" && !f.with)))} onClick={submit}><Send size={14} /> ส่งคำขอ</button>
       </div>
       <div className="card">
         <h4>คำขอของฉัน</h4>

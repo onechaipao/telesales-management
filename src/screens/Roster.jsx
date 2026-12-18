@@ -4,7 +4,7 @@ import { Modal, Field, PageHead, CodeChip, FileButton, ImportPreviewModal, NewIt
 import { byKey, isoDate, daysInMonth, dowOf, TH_DOW, fmtMonth, todayIso, contrastText, errText, matchEmp } from "../lib/helpers";
 import { scanRoster, remapRoster, applyDecisions, suggest } from "../lib/newItems";
 import { readWorkbook, downloadXlsx } from "../lib/io";
-import { buildRosterAoa, parseRosterAoa, sheetAoa, chunk } from "../lib/parsers";
+import { buildRosterAoa, parseRosterAoa, convertMasterSchedule, sheetAoa, chunk } from "../lib/parsers";
 import { fetchAll } from "../lib/db";
 import { makeForecaster, DOW_DAYS } from "../lib/forecast";
 import { DayPanel, PersonPanel } from "../components/RosterPanels";
@@ -171,8 +171,15 @@ export default function Roster({ app }) {
   };
   const importXlsx = async (file) => {
     try {
-      const aoa = sheetAoa(await readWorkbook(file));
+      let aoa = sheetAoa(await readWorkbook(file));
       const shiftCodes = shifts.map((s) => s.code), leaveCodes = leaves.map((l) => l.code);
+      // ไฟล์ตารางวันหยุดของหัวหน้า (MASTER Schedule): แปลงเป็นรูปแบบของระบบ · W = วันทำงาน
+      const master = convertMasterSchedule(aoa, shifts.find((x) => x.active !== false)?.code || "D");
+      if (master) {
+        const fileYm = `${master.year}-${String(master.month).padStart(2, "0")}`;
+        if (fileYm !== ym) { setYm(fileYm); app.flash(`ไฟล์นี้เป็นตารางเดือน ${fmtMonth(master.year, master.month)} สลับไปเดือนนั้นแล้ว กด "นำเข้า" อีกครั้ง`); return; }
+        aoa = master.aoa;
+      }
       const items = scanRoster(aoa, { shiftCodes, leaveCodes });
       if (!items.length) { showPreview(file, aoa, shiftCodes, leaveCodes); return; }
       setAsk({

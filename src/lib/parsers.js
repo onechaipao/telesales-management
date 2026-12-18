@@ -331,6 +331,31 @@ export function buildRosterAoa({ year, month, employees, rosterByKey, teamName, 
   ]);
   return [head, ...body];
 }
+// ตารางวันหยุดแบบ Excel ของหัวหน้า ("MASTER Schedule"): คอลัมน์ B = "ATLS_0001/ชื่อ (เล่น)", แถวถัดจากหัวตาราง = วันที่ของแต่ละคอลัมน์,
+// ช่อง = W (ทำงาน) / OFF / EXOFF / SL / BL / VAC ... -> แปลงเป็นรูปแบบมาตรฐาน (รหัสพนักงาน + คอลัมน์วันที่ 1..31)
+// W แปลงเป็นรหัสวันทำงานของระบบ (workCode) · แถวหัวหน้างาน (ไม่มีรหัสพนักงาน) ข้าม · อ่านเฉพาะตารางแรกของชีต
+const xlDate = (v) => {
+  if (v instanceof Date) return new Date(Date.UTC(v.getFullYear(), v.getMonth(), v.getDate()));
+  if (typeof v === "number" && v > 30000 && v < 80000) return new Date(Math.round((v - 25569) * 864e5));
+  const m = typeof v === "string" && v.match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])) : null;
+};
+export function convertMasterSchedule(aoa, workCode = "D") {
+  const h = aoa.findIndex((r, i) => r && /ชื่อ-นามสกุล/.test(txt(r[1])) && (aoa[i + 1] || []).filter((c) => xlDate(c)).length >= 20);
+  if (h < 0) return null;
+  const cols = (aoa[h + 1] || []).map((c, i) => ({ i, d: xlDate(c) })).filter((x) => x.d && x.i >= 2);
+  const first = cols[0].d, year = first.getUTCFullYear(), month = first.getUTCMonth() + 1;
+  const days = cols.filter((x) => x.d.getUTCFullYear() === year && x.d.getUTCMonth() + 1 === month);
+  const head = ["รหัสพนักงาน", ...days.map((x) => String(x.d.getUTCDate()))], body = [];
+  for (let r = h + 2; r < aoa.length; r++) {
+    const row = aoa[r] || [];
+    if (/ชื่อ-นามสกุล/.test(txt(row[1]))) break;          // ตารางถัดไป (หัวหน้างาน / สรุป) หยุดอ่าน
+    const m = txt(row[1]).match(/^([A-Za-z]+_\d+)\s*\//);
+    if (!m) continue;
+    body.push([m[1].toUpperCase(), ...days.map((x) => { const v = txt(row[x.i]).toUpperCase(); return v === "W" ? workCode : v; })]);
+  }
+  return { aoa: [head, ...body], year, month, people: body.length };
+}
+
 // -> { changes: [{work_date, employee_id, shift_code|null, leave_code|null, work_mode|null}], clears: [...], errors: [] }
 export function parseRosterAoa(aoa, { year, month, employeesByCode, shiftCodes, leaveCodes }) {
   const errors = [], changes = [], clears = [];

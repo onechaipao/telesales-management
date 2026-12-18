@@ -188,10 +188,18 @@ export function RunratImport({ app, onImported }) {
       // 4) ตารางวันหยุดของวันที่ผ่านมาแล้ว ให้ตรงกับข้อมูลจริง
       if (syncRoster) {
         const leaveCodes = new Set(app.m.leaves.map((l) => l.code)), today = todayIso();
+        // ตารางที่หัวหน้าจัดไว้: ถ้าวันนั้นเป็นวันหยุด (OFF / EXOFF) แต่มียอดขาย = ทำงานในวันหยุด (WO)
+        const offCodes = new Set(app.m.leaves.filter((l) => l.is_day_off).map((l) => l.code));
+        const { data: plan, error: pe } = await fetchAll(() => sb.from("roster").select("id,work_date,employee_id,leave_code").gte("work_date", pv.lo).lte("work_date", pv.hi).order("id"));
+        if (pe) throw pe;
+        const planned = new Map((plan || []).map((x) => [`${x.work_date}|${x.employee_id}`, x.leave_code]));
+        const hasWO = app.m.shifts.some((x) => x.code === "WO");
         const ros = keep.filter((r) => r.work_date < today && idOf.get(r.emp_code)).map((r) => {
           const base = { work_date: r.work_date, employee_id: idOf.get(r.emp_code), note: "ตามข้อมูล Runrat" };
           if (r.status_code) return leaveCodes.has(r.status_code) ? { ...base, shift_code: null, leave_code: r.status_code, work_mode: null } : null;
-          return r.sales != null || r.answered ? { ...base, shift_code: "D", leave_code: null, work_mode: "OFFICE" } : null;
+          const worked = r.sales != null || r.answered;
+          if (worked && hasWO && offCodes.has(planned.get(`${r.work_date}|${base.employee_id}`))) return { ...base, shift_code: "WO", leave_code: null, work_mode: "OFFICE", note: "ทำงานในวันหยุด (ตามข้อมูล Runrat)" };
+          return worked ? { ...base, shift_code: "D", leave_code: null, work_mode: "OFFICE" } : null;
         }).filter(Boolean);
         for (const [i, part] of chunk(ros, CHUNK).entries()) {
           setBusy(`กำลังอัปเดตตารางวันหยุด ${Math.min((i + 1) * CHUNK, ros.length)}/${ros.length}…`);
