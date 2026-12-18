@@ -123,6 +123,7 @@ export function MyPerformance({ supabase, viewing = false, go }) {
   const [rankPos, setRankPos] = useState(null);
   const [rk, setRk] = useState(null); // อันดับ (ตามออเดอร์) · ระยะห่างจากอันดับก่อนหน้า · อันดับเมื่อวันข้อมูลก่อนหน้า
   const [missions, setMissions] = useState([]);
+  const [live, setLive] = useState(null); // ยอดที่บันทึกในลีดวันนี้ (BC เข้าช้า 1 วัน)
   const [err, setErr] = useState("");
   useEffect(() => {
     Promise.all([
@@ -133,8 +134,10 @@ export function MyPerformance({ supabase, viewing = false, go }) {
       supabase.rpc("my_callbacks", { p_from: t, p_to: t }),
       supabase.rpc("my_leaderboard", { p_period: "month" }),
       supabase.rpc("my_missions"),
-    ]).then(([a, b, c, d, e, f, mi]) => {
+      supabase.rpc("my_today_leads"),
+    ]).then(([a, b, c, d, e, f, mi, lv]) => {
       setMissions(mi.data || []);
+      setLive(lv?.data || null);
       if (!viewing && (mi.data || []).some((m) => m.new)) supabase.rpc("my_missions_seen");
       if (a.error) setErr(a.error.message); else setG(a.data);
       setRows((b.data || []).map((r) => ({ ...r, employee_id: r.who }))); setTg(c.data || []);
@@ -166,7 +169,8 @@ export function MyPerformance({ supabase, viewing = false, go }) {
   const left = Math.max(0, tgAll - sales), perShift = future ? left / future : null;
   const daily = mine.map((r) => ({ d: +r.work_date.slice(8), sales: +r.sales || 0, target: tgBy.get(r.work_date) }));
   const best = daily.reduce((m, x) => Math.max(m, x.sales), 0);
-  const lastSales = +mine.at(-1)?.sales || 0, lastTg = tgBy.get(last);
+  const lastSales = +mine.at(-1)?.sales || 0;
+  const todaySales = +live?.amt || 0, todayTg = tgBy.get(t), todayLabel = `${+t.slice(8)}/${+t.slice(5, 7)}`;
   // วันทำงานล่าสุด 7 วัน: ถึงเป้าไหม (สำหรับแถบ Streak) และสถิติ Streak สูงสุดเดือนนี้
   const hits = mine.filter((r) => tgBy.has(r.work_date)).map((r) => +r.sales >= tgBy.get(r.work_date));
   let bestStreak = 0, run = 0; for (const h of hits) { run = h ? run + 1 : 0; bestStreak = Math.max(bestStreak, run); }
@@ -176,7 +180,7 @@ export function MyPerformance({ supabase, viewing = false, go }) {
   const nextStreak = Math.ceil((g.streak + 1) / 5) * 5, cbDone = cb.filter((c) => c.done).length;
   const lastLabel = last ? `${+last.slice(8)}/${+last.slice(5, 7)}` : "";
   const challenges = [
-    lastTg ? { k: "day", pct: (lastSales / lastTg) * 100, color: "#0F766E", label: `${Math.min(999, Math.round((lastSales / lastTg) * 100))}%`, title: lastSales >= lastTg ? "ถึงเป้ารายวันแล้ว" : `ขาดอีก ${money(lastTg - lastSales)}`, sub: `เป้ารายวัน (${lastLabel})`, reward: "ได้สูงสุด +150 EXP" } : null,
+    todayTg ? { k: "day", pct: (todaySales / todayTg) * 100, color: "#0F766E", label: `${Math.min(999, Math.round((todaySales / todayTg) * 100))}%`, title: todaySales >= todayTg ? "ถึงเป้ารายวันแล้ว" : `ขาดอีก ${money(todayTg - todaySales)}`, sub: `เป้าวันนี้ (${todayLabel}) · ยอดจากลีดภายในวัน`, reward: "ได้สูงสุด +150 EXP" } : null,
     best > 0 ? { k: "best", pct: (lastSales / best) * 100, color: "#2563EB", label: `${Math.round((lastSales / best) * 100)}%`, title: "ทำลายสถิติตัวเอง", sub: `${money(lastSales)} / ${money(best)}`, reward: "สถิติใหม่ = ภูมิใจเต็มๆ" } : null,
     cb.length ? { k: "cb", pct: (cbDone / cb.length) * 100, color: "#7C3AED", label: `${cbDone}/${cb.length}`, title: "โทรกลับตามนัดให้ครบ", sub: `นัดวันนี้ ${cb.length} ราย`, reward: "ครบ รับ +10 EXP" }
       : tgAll ? { k: "month", pct: (sales / tgAll) * 100, color: "#7C3AED", label: `${Math.round((sales / tgAll) * 100)}%`, title: "ถึงเป้าทั้งเดือน", sub: `${money(sales)} / ${money(tgAll)}`, reward: "ถึงเป้า รับ +500 EXP" } : null,

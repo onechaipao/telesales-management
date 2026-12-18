@@ -143,7 +143,7 @@ export function Leaderboard({ supabase, podium = false }) {
           {noData.length > 0 && list.length > 0 && <li className="muted small board-nodata">ยังไม่มีข้อมูล: {noData.map((r) => r.nickname).join(", ")}</li>}
         </ol></>
       )}
-      <p className="muted small">กระดานนี้ไม่แสดงยอดขายของแต่ละคน{key.startsWith("return_rate") ? " · ตีกลับยิ่งต่ำยิ่งดี" : ""}</p>
+      <p className="muted small">กระดานนี้ไม่แสดงยอดขายของแต่ละคน{period === "day" && (key === "orders" || key === "pct_target") ? " · วันนี้ ข้อมูลดึงจากลีดภายในวัน" : ""}{key.startsWith("return_rate") ? " · ตีกลับยิ่งต่ำยิ่งดี" : ""}</p>
     </div>
   );
 }

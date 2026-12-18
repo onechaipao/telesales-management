@@ -37,6 +37,7 @@ out=$($DB -f sales.sql 2>&1) || { echo "$out" | grep -E "FAIL|ERROR"; exit 1; }
 echo "$out" | grep -E "OK"
 out=$($DB -f arena.sql 2>&1) || { echo "$out" | grep -E "FAIL|ERROR"; exit 1; }
 out2=$($DB -f arena_nowin.sql 2>&1) || { echo "$out2" | grep -E "FAIL|ERROR"; exit 1; }; echo "$out2" | grep -E "OK"
+out3=$($DB -f today_leads.sql 2>&1) || { echo "$out3" | grep -E "FAIL|ERROR"; exit 1; }; echo "$out3" | grep -E "OK"
 echo "$out" | grep -E "OK"
 out=$($DB -f promo.sql 2>&1) || { echo "$out" | grep -E "FAIL|ERROR"; exit 1; }
 echo "$out" | grep -E "OK"
