@@ -278,7 +278,7 @@ function MissionTile({ m }) {
       <div>
         <b>{m.title}{m.new && <span className="new-dot">ใหม่</span>}</b>
         <span>{team ? (m.team === "*" ? "ทั้งบริษัทรวมกัน · " : `ทีม${m.team ? " " + m.team : ""} รวมกัน · `) : ""}{metricName(m.metric)}{isLead(m.metric) && m.params?.product ? ` (${m.params.product})` : ""} {fmtMetric(m.metric, v)} / {fmtMetric(m.metric, m.target)}</span>
-        <span>{when} · จาก {m.by || "หัวหน้า"}</span>
+        <span>{when} · จาก {m.by || "หัวหน้า"}{m.d_from === m.d_to && (isLead(m.metric) || ["sales", "orders", "pct_target"].includes(m.metric)) ? " · ยอดจากลีดภายในวัน" : ""}</span>
         {m.note && <span className="mission-msg">“{m.note}”</span>}
         <em>{done ? `สำเร็จแล้ว ได้ +${m.exp} EXP` : ended ? "ไม่สำเร็จ ครั้งหน้าเอาใหม่" : p >= 100 ? `ถึงเป้าแล้ว! รับ +${m.exp} EXP ตอนระบบคำนวณคืนนี้` : `สำเร็จ รับ +${m.exp} EXP`}</em>
       </div>
