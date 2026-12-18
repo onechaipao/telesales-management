@@ -62,6 +62,3 @@ function Reported({ supabase, fail }) {
     </div>
   );
 }
-
-// นำเข้าตีกลับจาก BC: ไฟล์ที่มี รหัสพนักงาน · จำนวนออเดอร์ · จำนวนตีกลับ (ต่อคน ต่อเดือน)
-const pick = (hs, re) => hs.findIndex((h) => re.test(String(h || "").replace(/\s+/g, "")));
