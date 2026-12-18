@@ -2108,3 +2108,39 @@ button.hero-stat { cursor:pointer; } button.hero-stat:hover { transform:translat
 .tk-cat-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .tk-cat-row input[type=text] { flex:1 1 260px; min-width:0; }
 .tk-cat-row.off input[type=text] { color:#98A2B3; text-decoration:line-through; }
+/* Ticket ของฉัน (พนักงาน): รายการซ้าย บทสนทนาขวา · มือถือเปิดทีละเรื่อง */
+.tk-mine { grid-template-columns:minmax(320px, 0.9fr) minmax(0, 1.4fr); }
+.tk-side { min-width:0; }
+.tk-rows { display:flex; flex-direction:column; gap:8px; }
+.tk-row { display:flex; flex-direction:column; gap:5px; width:100%; padding:10px 12px; border:1px solid #E4E7EC; border-left:4px solid #3E7CB1; border-radius:10px; background:#fff; font:inherit; text-align:left; cursor:pointer; }
+.tk-row:hover { border-color:#B2CCFF; } .tk-row.on { background:#F0F6FF; border-color:#84ADFF; }
+.tk-row:focus-visible { outline:2px solid #2E90FA; outline-offset:2px; }
+.tk-row-top { display:flex; align-items:center; gap:8px; }
+.tk-row-subj { font-size:15px; line-height:1.35; color:var(--ink, #101828); overflow:hidden; text-overflow:ellipsis; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+.tk-row-meta { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; }
+.tk-row-sub { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tk-d-title { margin:0; font-size:18px; line-height:1.35; }
+.tk-back { display:none; margin:0 0 8px; }
+.tk-mine .seg-btn b { margin-left:4px; }
+@media (max-width: 1100px) {
+  .tk-mine { grid-template-columns:1fr; }
+  .tk-mine.has-sel .tk-side { display:none; }
+  .tk-mine:not(.has-sel) .tk-detail { display:none; }
+  .tk-mine .tk-back { display:inline-flex; align-items:center; gap:6px; }
+}
+/* ฟอร์มเปิด Ticket */
+.tkf { display:flex; flex-direction:column; gap:12px; min-width:min(520px, 80vw); }
+.tkf-l { display:flex; flex-direction:column; gap:6px; font-size:13px; font-weight:600; }
+.tkf-l .muted { font-weight:400; }
+.tkf-l input[type=text], .tkf-l select, .tkf-l textarea { width:100%; box-sizing:border-box; font-weight:400; }
+.tkf-chips { display:flex; flex-wrap:wrap; gap:6px; }
+.tkf-chip { display:inline-flex; align-items:center; gap:4px; padding:3px 6px 3px 10px; border-radius:999px; background:#EEF4FF; border:1px solid #C7D7FE; font-weight:600; font-size:13px; }
+.tkf-chip button { display:inline-flex; border:0; background:none; padding:2px; cursor:pointer; color:#475467; border-radius:50%; }
+.tkf-chip button:hover { background:#D1E0FF; }
+.tkf-search { display:flex; align-items:center; gap:6px; border:1px solid #D0D5DD; border-radius:8px; padding:0 8px; font-weight:400; }
+.tkf-search input { flex:1; border:0; outline:0; padding:8px 0; min-width:0; font:inherit; }
+.tkf-hits { display:flex; flex-wrap:wrap; gap:6px; font-weight:400; }
+.tkf-hits button { display:inline-flex; align-items:center; gap:4px; padding:4px 10px; border:1px dashed #84ADFF; border-radius:999px; background:#fff; font:inherit; font-size:13px; cursor:pointer; }
+.tkf-hits button:hover { background:#F0F6FF; }
+.tkf-acts { display:flex; gap:8px; justify-content:flex-end; }
+.tk-bar.tk-done { background:#05603A; }

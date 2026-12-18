@@ -22,6 +22,7 @@ import { TeamFeed } from "./StaffTeam";
 import { Chat } from "./Chat";
 import StaffLeads from "./StaffLeads";
 import StaffOrderStatus from "./StaffOrderStatus";
+import StaffTickets from "./StaffTickets";
 import { TsmHome, TsmDayDetail } from "./StaffTsmParts";
 import { CommissionCard, Knowledge, newsWhen, CopyPages } from "./StaffParts";
 import { STATUS, PSTAT } from "./StaffRequests";
@@ -384,11 +385,12 @@ function NewsList({ news, onRead }) {
 /* ---------------- shell ---------------- */
 // เมนูด้านซ้ายแบ่งกลุ่ม ให้พอดีความสูงจอ (ปุ่มย่อตามพื้นที่ ไม่มีแถบเลื่อน)
 const SECTIONS = {
-  home: [HomeIcon, "หน้าแรก"], leads: [PhoneCall, "ลีดของฉัน"], perf: [TrendingUp, "ผลงานของฉัน"], orders: [Truck, "สถานะออเดอร์"], deep: [BarChart3, "วิเคราะห์เชิงลึก"], qa: [ShieldCheck, "คุณภาพการขาย"],
+  home: [HomeIcon, "หน้าแรก"], leads: [PhoneCall, "ลีดของฉัน"], perf: [TrendingUp, "ผลงานของฉัน"], orders: [Truck, "สถานะออเดอร์"], tickets: [TicketIcon, "Ticket ของฉัน"], deep: [BarChart3, "วิเคราะห์เชิงลึก"], qa: [ShieldCheck, "คุณภาพการขาย"],
   roster: [CalendarDays, "ปฏิทินของฉัน"], team: [UsersIcon, "ทีมของฉัน"], chat: [MessageCircle, "แชท"], req: [Inbox, "ขอลา / สลับวันหยุด"], arena: [Swords, "Telesale Arena"], stock: [Package, "สต็อกสินค้า"], promos: [Gift, "โปรโมชั่น"], kb: [BookOpen, "คลังความรู้"], news: [Megaphone, "ข่าวสาร"], acc: [Settings, "โปรไฟล์ / ตั้งค่า"],
 };
 const SUBTITLE = {
-  orders: "ออเดอร์ของฉันที่ยังไม่สำเร็จ พร้อมคำแนะนำ · เทียบค่าเฉลี่ยทีมเป็น %",
+  orders: "ออเดอร์ของฉันที่ยังไม่สำเร็จ พร้อมคำแนะนำ · เทียบค่าเฉลี่ยทีมเป็น % · ติ๊กเลือกออเดอร์เพื่อเปิด Ticket ถึงหัวหน้า",
+  tickets: "แจ้งเรื่องถึงหัวหน้า ติดตามคำตอบ และปิดเรื่องที่จบแล้ว",
   home: "ภาพรวมวันนี้และเดือนนี้", leads: "ลีดในมือ วางแผนโทรเอง กดแถวเพื่อบันทึกผล", qa: "ส่วนที่ดี ส่วนที่ต้องปรับปรุง และคำแนะนำ · จากระบบ QAM ทุกวัน 19:00", perf: "เลเวลอาชีพ ความท้าทาย ไต่อันดับ และคำแนะนำจากผลงาน", roster: "วันทำงาน วันหยุด ยอดรายวัน และนัดโทรกลับ",
   deep: "จุดแข็ง จุดอ่อน แนวโน้ม และอันดับในทีม", team: "ความเคลื่อนไหวในทีม ปรบมือ และส่งกำลังใจ", chat: "คุยกับทีม ปรึกษาซุป และแชทส่วนตัว",
   stock: "สต็อกสินค้าในลีดของฉันและสต็อกทั้งหมด · ก่อนเสนอขายเช็กว่ายังมีของ", promos: "โปรโมชั่นและเซ็ตสินค้าที่ใช้ได้วันนี้", arena: "ศึกทีม ลีก อันดับทั้งบริษัท ความเคลื่อนไหวรวม และท้าดวลข้ามทีม", pages: "เพจที่ได้รับมอบหมายในแต่ละวัน", req: "ยื่นและติดตามคำขอลา / สลับวันหยุด", kb: "สคริปต์ ข้อมูลสินค้า และวิธีทำงาน", news: "ประกาศจากหัวหน้าและผู้ดูแล", acc: "ข้อมูลของฉัน และการเปลี่ยนรหัสผ่าน",
@@ -428,6 +430,7 @@ export default function StaffApp({ supabase, onLogout, viewAs = null }) {
   const loadIncoming = useCallback(() => supabase.rpc("my_incoming_requests").then(({ data }) => setIncoming(data || [])), [supabase]);
   const [tkBadge, setTkBadge] = useState(0);
   const [tkFocus, setTkFocus] = useState(0);
+  const [tkOpen, setTkOpen] = useState(null);
   const [sp, setSp] = useState({});
   useEffect(() => { if (info) supabase.rpc("my_staff_perms").then(({ data }) => setSp(data || {}), () => {}); }, [info, supabase]);
   const loadTkBadge = useCallback(() => supabase.rpc("my_ticket_badge").then(({ data }) => setTkBadge(+data || 0), () => {}), [supabase]);
@@ -450,7 +453,7 @@ export default function StaffApp({ supabase, onLogout, viewAs = null }) {
   const popup = !shield && !info.must_change_password ? unread.find((a) => a.important) : null;
   const bar = (news || []).find((a) => !a.is_read) || (news || []).find((a) => a.pinned);
   const toAnswer = (incoming || []).filter((r) => r.status === "pending" && r.partner_status === "pending").length;
-  const badge = { news: unread.length, req: toAnswer, chat: chatUnread, perf: newMissions, orders: tkBadge };
+  const badge = { news: unread.length, req: toAnswer, chat: chatUnread, perf: newMissions, tickets: tkBadge };
   const [Icon, title] = SECTIONS[view];
   const initial = (info.nickname || info.emp_code || "?").slice(0, 1);
   const forced = info.must_change_password;
@@ -483,7 +486,7 @@ export default function StaffApp({ supabase, onLogout, viewAs = null }) {
             <div className="sx-title"><Icon size={20} /><div><h1>{forced ? "ตั้งรหัสผ่านใหม่" : title}</h1>{!forced && <span>{SUBTITLE[view]}</span>}</div></div>
           {!forced && <div className="sx-top-icons">
               <button className={"top-ico" + (tab === "chat" ? " on" : "")} aria-label={`แชท${chatUnread ? ` ยังไม่อ่าน ${chatUnread}` : ""}`} onClick={() => setTab("chat")}><MessageCircle size={19} />{chatUnread > 0 && <b className="nav-badge">{chatUnread}</b>}</button>
-              {shown("orders") && <button className={"top-ico tk-ico" + (tkBadge > 0 ? " hot" : "")} aria-label={`Ticket ของฉัน${tkBadge ? ` หัวหน้าตอบใหม่ ${tkBadge}` : ""}`} title={tkBadge ? `หัวหน้าตอบ Ticket ใหม่ ${tkBadge} รายการ` : "Ticket ของฉัน"} onClick={() => { setTab("orders"); setTkFocus((n) => n + 1); }}><TicketIcon size={19} />{tkBadge > 0 && <b className="nav-badge">{tkBadge > 99 ? "99+" : tkBadge}</b>}</button>}
+              {shown("tickets") && <button className={"top-ico tk-ico" + (tkBadge > 0 ? " hot" : "")} aria-label={`Ticket ของฉัน${tkBadge ? ` หัวหน้าตอบใหม่ ${tkBadge}` : ""}`} title={tkBadge ? `หัวหน้าตอบ Ticket ใหม่ ${tkBadge} รายการ` : "Ticket ของฉัน"} onClick={() => { setTab("tickets"); setTkFocus((n) => n + 1); }}><TicketIcon size={19} />{tkBadge > 0 && <b className="nav-badge">{tkBadge > 99 ? "99+" : tkBadge}</b>}</button>}
               <button className={"top-ico" + (tab === "news" ? " on" : "")} aria-label={`ประกาศ${unread.length ? ` ยังไม่อ่าน ${unread.length}` : ""}`} onClick={() => setTab("news")}><Bell size={19} />{unread.length > 0 && <b className="nav-badge">{unread.length}</b>}</button>
             </div>}
           </header>
@@ -496,7 +499,8 @@ export default function StaffApp({ supabase, onLogout, viewAs = null }) {
               {view === "news" && <NewsList news={news} onRead={readNews} />}
               {view === "leads" && <StaffLeads supabase={supabase} />}
               {view === "qa" && <SalesQuality supabase={supabase} askSup={askSup} />}
-              {view === "orders" && <StaffOrderStatus supabase={supabase} onTickets={loadTkBadge} canTicket={sp.ticketOpen !== false} canClose={sp.ticketClose !== false} focusTk={tkFocus} onFocusDone={() => setTkFocus(0)} />}
+              {view === "orders" && <StaffOrderStatus supabase={supabase} onTickets={loadTkBadge} canTicket={sp.ticketOpen !== false} onOpenTicket={(id) => { setTkOpen(id); setTab("tickets"); }} />}
+              {view === "tickets" && <StaffTickets supabase={supabase} onTickets={loadTkBadge} canTicket={sp.ticketOpen !== false && !(sp.hideMenus || []).includes("orders")} canClose={sp.ticketClose !== false} focusTk={tkFocus} onFocusDone={() => setTkFocus(0)} openId={tkOpen} onOpenDone={() => setTkOpen(null)} />}
               {view === "perf" && <MyPerformance supabase={supabase} viewing={!!viewAs} go={setTab} />}
               {view === "deep" && <MyDeep supabase={supabase} />}
               {view === "roster" && <MyCalendar supabase={supabase} openDay={setDay} goLeads={() => setTab("leads")} />}
