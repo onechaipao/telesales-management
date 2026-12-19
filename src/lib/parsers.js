@@ -71,10 +71,38 @@ export function parseSalesperson(raw) {
   return { code, first: first || "", last: last.join(" "), nickname: txt(nick), team: team.toUpperCase() };
 }
 
+// ---- ไฟล์ Sales Lines แบบรายบรรทัด (View "QA & Training Export" → Analysis/Open in Excel) ----------------
+// แปลงเป็นตารางแบบเดียวกับไฟล์ BC export (คน × เพจ × "<วันที่> ยอดขาย" / "<วันที่> ออเดอร์") เพื่อใช้ตัวอ่านเดิม
+// นับเฉพาะ Document Type = Order · ไม่นับบรรทัด Cancelled · ยอดขาย = Amount Including VAT · ออเดอร์ = Document No. ไม่ซ้ำ
+const hk = (v) => txt(v).toLowerCase().replace(/[^a-z0-9]/g, "");
+export function flatSalesToPivot(rows) {
+  const need = { type: ["documenttype"], doc: ["documentno"], date: ["orderdate"], sp: ["dimsalespersonname", "salespersonname"], shop: ["shopname"], amt: ["amountincludingvat", "amountinclvat"], st: ["ordermanagementstatus"] };
+  const hIdx = rows.findIndex((r) => r && ["doc", "date", "sp", "shop", "amt"].every((k) => r.some((c) => need[k].includes(hk(c)))));
+  if (hIdx < 0) return null;
+  const h = rows[hIdx].map(hk), col = Object.fromEntries(Object.entries(need).map(([k, ns]) => [k, h.findIndex((x) => ns.includes(x))]));
+  const agg = new Map(), dates = new Set();
+  for (let r = hIdx + 1; r < rows.length; r++) {
+    const row = rows[r] || [];
+    if (col.type >= 0 && txt(row[col.type]) && !/^order$/i.test(txt(row[col.type]))) continue;
+    if (col.st >= 0 && /cancel/i.test(txt(row[col.st]))) continue;
+    const d = parseDate(row[col.date]), sp = txt(row[col.sp]), shop = txt(row[col.shop]);
+    if (!d || !sp || !shop) continue;
+    const k = `${sp}\u0001${shop}`; if (!agg.has(k)) agg.set(k, { sp, shop, by: new Map() });
+    const by = agg.get(k).by; if (!by.has(d)) by.set(d, { sales: 0, docs: new Set() });
+    const x = by.get(d); x.sales += num(row[col.amt]); if (txt(row[col.doc])) x.docs.add(txt(row[col.doc]));
+    dates.add(d);
+  }
+  const ds = [...dates].sort(), dmy = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
+  const head = ["Dim Salesperson Name", "Shop Name", ...ds.flatMap((d) => [`${dmy(d)} ยอดขาย`, `${dmy(d)} ออเดอร์`])];
+  const body = [...agg.values()].map((g) => [g.sp, g.shop, ...ds.flatMap((d) => { const x = g.by.get(d); return x ? [Math.round(x.sales * 100) / 100, x.docs.size] : ["", ""]; })]);
+  return [head, ...body];
+}
+
 export function parseBcWorkbook(wb) {
   const warnings = [];
   for (const name of wb.SheetNames) {
-    const rows = sheetRows(wb.Sheets[name]);
+    const raw = sheetRows(wb.Sheets[name]);
+    const rows = flatSalesToPivot(raw) || raw;
     const hIdx = rows.findIndex((r) => r && r.some((c) => /shop\s*name/i.test(txt(c))) && r.some((c) => /salesperson/i.test(txt(c))));
     if (hIdx < 0) continue;
     const header = rows[hIdx];

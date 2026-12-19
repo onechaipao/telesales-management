@@ -158,7 +158,7 @@ export default function Imports({ app }) {
       <div>
         <div className="card">
           <h4><FileSpreadsheet size={16} style={{ verticalAlign: -3 }} /> ไฟล์ BC export (ใช้กระทบยอดขายกับระบบออเดอร์)</h4>
-          <p className="muted small">ไฟล์ .csv หรือ .xlsx ที่มีคอลัมน์ <code>Dim Salesperson Name</code>, <code>Shop Name</code> และคอลัมน์วันที่ (เช่น 01/11/2026 หรือคู่ "01/11/2026 ยอดขาย" + "01/11/2026 ออเดอร์") — รหัสหน้าชื่อ (ATLS_0001/…) ใช้ผูกกับพนักงาน</p>
+          <p className="muted small">ไฟล์ .csv หรือ .xlsx ที่มีคอลัมน์ <code>Dim Salesperson Name</code>, <code>Shop Name</code> และคอลัมน์วันที่ (เช่น 01/11/2026 หรือคู่ "01/11/2026 ยอดขาย" + "01/11/2026 ออเดอร์") — รหัสหน้าชื่อ (ATLS_0001/…) ใช้ผูกกับพนักงาน · หรือใช้ไฟล์ Sales Lines จาก View <b>QA &amp; Training Export</b> ใน BC (Open in Excel) ได้เลย ระบบรวมยอดและนับออเดอร์ไม่ซ้ำให้เอง ไม่นับใบตีกลับและบรรทัดที่ยกเลิก</p>
           {can && <FileButton label="เลือกไฟล์ BC" icon={Upload} accept=".csv,.xlsx,.xls" disabled={working} onFile={pickBc} />}
         </div>
       </div>
