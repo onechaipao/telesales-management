@@ -1,5 +1,5 @@
 // Telesale Arena: แข่งและมีปฏิสัมพันธ์ข้ามทีม A/B/C · ศึกทีม (สด + ลีก) · อันดับทั้งบริษัท · ความเคลื่อนไหวรวม · ท้าดวล
-// พนักงานไม่เห็นยอดขายเป็นบาทของคนอื่น (ออเดอร์ / % เป้า / Conversion / QA / ตีกลับ / เลเวล)
+// พนักงานไม่เห็นยอดขายเป็นบาทของคนอื่น (ออเดอร์ / % เป้า / Conversion / QA / ตีกลับ / เลเวล) · ข้อยกเว้นเดียว: ท้าดวลที่วัด "ยอดขาย" แสดงยอดเงินจริงของทั้งสองฝั่ง (ผู้ใช้เลือก 19 ธ.ค.)
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { Swords, Trophy, Heart, HandHeart, Crown, Flame, Check, X, Plus, Save } from "lucide-react";
 import { Modal } from "../ui";
@@ -170,10 +170,10 @@ function Feed({ supabase, viewing }) {
 // ---------- ท้าดวล ----------
 // พนักงานท้ากันเอง (ตัวต่อตัว) · ผู้ดูแล/หัวหน้าไม่ลงดวลเอง แต่ "เสนอท้าดวล" จัดคู่ให้พนักงาน
 const KINDS = [["person", "คนกับคน"], ["team", "ทีมกับทีม"], ["p_team", "คนกับค่าเฉลี่ยทีม"], ["team_co", "ทีมกับค่าเฉลี่ยบริษัท"], ["group", "ดวลกลุ่ม"]];
-const PROPOSE_METRICS = ["orders", "pct_target", "conversion", "lead_calls", "promo_orders", "lead_called", "lead_sold", "lead_close", "answered", "called", "days_hit", "callbacks"];
-const STAFF_METRICS = ["orders", "pct_target", "conversion", "answered", "called", "lead_sold", "days_hit"];
-// ตัววัดทั้งหมดที่ระบบตัดสินดวลได้ (ไม่มีตัววัดเงินบาท เพราะพนักงานห้ามเห็นยอดเงินของคนอื่น) · ต้องตรงกับ _duel_metric_ok
-export const DUEL_METRICS = ["orders", "pct_target", "conversion", "answered", "called", "days_hit", "talk_hours", "callbacks", "lead_called", "lead_sold", "lead_close", "lead_calls", "promo_orders"];
+const PROPOSE_METRICS = ["orders", "sales", "pct_target", "conversion", "lead_calls", "promo_orders", "lead_called", "lead_sold", "lead_close", "answered", "called", "days_hit", "callbacks"];
+const STAFF_METRICS = ["orders", "sales", "pct_target", "conversion", "answered", "called", "lead_sold", "days_hit"];
+// ตัววัดทั้งหมดที่ระบบตัดสินดวลได้ · ต้องตรงกับ _duel_metric_ok · ยอดขายแสดงยอดเงินจริงเฉพาะในท้าดวล (หน้าอื่นยังซ่อนยอดเงินของคนอื่น)
+export const DUEL_METRICS = ["orders", "sales", "pct_target", "conversion", "answered", "called", "days_hit", "talk_hours", "callbacks", "lead_called", "lead_sold", "lead_close", "lead_calls", "promo_orders"];
 const okList = (l, dflt) => (Array.isArray(l) ? l : dflt).filter((m) => DUEL_METRICS.includes(m));
 
 // ตรวจก่อนส่ง: ใครไม่ได้ทำงาน (หยุด/ลา) วันไหนในช่วงดวล · ใครไม่มีเป้า (ตัววัดที่ใช้เป้า)
@@ -427,7 +427,7 @@ function ArenaSettings({ supabase, flash, fail }) {
         <label className="field"><span>ดวลค้างได้ต่อคน</span><input type="number" value={c.duels?.max_open ?? 3} onChange={(e) => set(["duels", "max_open"], num(e.target.value))} /></label>
         <label className="field"><span>ดวลที่หัวหน้าเสนอ นานสุด (วัน)</span><input type="number" value={c.duels?.propose_max_days ?? 62} onChange={(e) => set(["duels", "propose_max_days"], num(e.target.value))} /></label>
       </div></div>
-      <div className="card"><h4>ตัววัดที่ใช้ดวลได้</h4><p className="muted small" style={{ marginTop: 0 }}>ไม่มีตัววัดที่เป็นเงินบาท เพราะพนักงานไม่เห็นยอดเงินของคนอื่น</p>
+      <div className="card"><h4>ตัววัดที่ใช้ดวลได้</h4><p className="muted small" style={{ marginTop: 0 }}>ยอดขายแสดงยอดเงินจริงของทั้งสองฝั่งเฉพาะในท้าดวล หน้าอื่นยังไม่แสดงยอดเงินของคนอื่น</p>
         {[["metrics", "พนักงานท้ากันเอง", STAFF_METRICS], ["propose_metrics", "หัวหน้าเสนอท้าดวล", PROPOSE_METRICS]].map(([k, l, dflt]) => { const cur = okList(c.duels?.[k], dflt);
           return <div key={k} className="field"><span>{l} ({cur.length})</span><div className="ar-togs">{DUEL_METRICS.map((m) => <label key={m} className="ar-tog"><input type="checkbox" checked={cur.includes(m)}
             onChange={(e) => set(["duels", k], e.target.checked ? [...cur, m] : cur.filter((x) => x !== m))} /> {metricName(m)}</label>)}</div></div>; })}

@@ -12,7 +12,7 @@ do $$ declare j jsonb; d1 uuid; d2 uuid; d3 uuid; d4 uuid; d5 uuid; d6 uuid; s t
   perform pg_temp.as_user('a0000000-0000-0000-0000-000000000003');
   perform pg_temp.fails($q$select public.duel_propose('{"kind":"person","a_emp":"e0000000-0000-0000-0000-000000000003","b_emp":"e0000000-0000-0000-0000-000000000004","metric":"orders"}')$q$, 'สิทธิ์เสนอท้าดวล');
   perform pg_temp.as_user('a0000000-0000-0000-0000-000000000001');
-  perform pg_temp.fails($q$select public.duel_propose('{"kind":"person","a_emp":"e0000000-0000-0000-0000-000000000003","b_emp":"e0000000-0000-0000-0000-000000000004","metric":"sales"}')$q$, 'ท้าดวลไม่ได้');
+  perform pg_temp.fails($q$select public.duel_propose('{"kind":"person","a_emp":"e0000000-0000-0000-0000-000000000003","b_emp":"e0000000-0000-0000-0000-000000000004","metric":"basket"}')$q$, 'ท้าดวลไม่ได้');
   perform pg_temp.fails($q$select public.duel_create('{"b_emp":"e0000000-0000-0000-0000-000000000004","metric":"orders"}')$q$, 'เสนอท้าดวล');
   perform pg_temp.fails($q$select public.duel_propose('{"kind":"group","members":["e0000000-0000-0000-0000-000000000003","e0000000-0000-0000-0000-000000000004"],"metric":"orders"}')$q$, 'อย่างน้อย 3 คน');
   -- 1) คนกับคน แบบรับ/ปฏิเสธได้: ต้องรับทั้งสองคน
@@ -160,3 +160,24 @@ do $$ declare j jsonb; e uuid := 'e0000000-0000-0000-0000-000000000004'; begin
   raise notice 'OK duel rules: team = avg per worker + frozen members, reply by end of start day, group starts with accepters, no cancel after end, leave warning, per-role perms, metric lists';
 end $$;
 reset role;
+-- v1.33.39 ยอดขายใช้ท้าดวลได้ (ยอดเงินจริงเฉพาะในดวล) · ลีด = ยอดรายการขายในลีด
+set role authenticated;
+do $$ declare d uuid; v numeric; begin
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000003');
+  d := public.duel_create('{"b_emp":"e0000000-0000-0000-0000-000000000006","metric":"sales"}');
+  if (select x ->> 'source' from jsonb_array_elements(public.arena_duels()) x where (x ->> 'id')::uuid = d) <> 'lead' then raise exception 'FAIL sales default source'; end if;
+  perform pg_temp.as_user('a0000000-0000-0000-0000-000000000001');
+  d := public.duel_propose('{"kind":"team","a_team":"A","b_team":"C","metric":"sales","source":"bc"}');
+  if (select x ->> 'source' from jsonb_array_elements(public.arena_duels()) x where (x ->> 'id')::uuid = d) <> 'bc' then raise exception 'FAIL sales bc source'; end if;
+  perform public.duel_cancel(d);
+  raise notice 'OK duel sales: staff + supervisor can duel on sales, lead default / BC choosable';
+end $$;
+reset role;
+do $$ declare e uuid; v1 numeric; v2 numeric; begin
+  select employee_id into e from public.lead_sales where deleted_at is null group by 1 order by count(*) desc limit 1;
+  if e is not null then
+    select coalesce(sum(total), 0) into v2 from public.lead_sales where employee_id = e and deleted_at is null and (created_at at time zone 'Asia/Bangkok')::date between current_date - 30 and current_date;
+    v1 := public._duel_value(array[e], 'sales', current_date - 30, current_date, 'lead');
+    if v1 < v2 then raise exception 'FAIL sales from leads % < recorded %', v1, v2; end if;
+  end if;
+end $$;
